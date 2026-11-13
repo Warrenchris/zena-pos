@@ -194,7 +194,7 @@ function Toast({ type = 'info', title, message, duration = 4000, onClose }) {
         <div className="flex flex-shrink-0 ml-1">
           <button
             type="button"
-            className="inline-flex rounded-lg p-1.5 text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
+            className="touch-target inline-flex rounded-lg p-2.5 text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
             onClick={onClose}
             aria-label="Dismiss notification"
           >

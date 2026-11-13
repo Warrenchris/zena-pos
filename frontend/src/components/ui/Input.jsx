@@ -158,7 +158,7 @@ export default function Input({
             type="button"
             onClick={() => setShowPassword(!showPassword)}
             tabIndex={-1}
-            className="absolute right-3.5 text-text-muted hover:text-text-primary transition-colors focus:outline-none"
+            className="touch-target absolute right-1 inline-flex items-center justify-center rounded-xl text-text-muted hover:text-text-primary transition-colors focus:outline-none"
             aria-label={showPassword ? 'Hide password' : 'Show password'}
           >
             {showPassword ? (

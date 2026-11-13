@@ -209,7 +209,7 @@ export default function ExpenseTable({
                         <button
                           type="button"
                           onClick={() => onEdit?.(e)}
-                          className="touch-target p-1.5 rounded-xl border border-border-default bg-surface text-text-secondary hover:text-primary hover:border-primary/40 hover:bg-primary/5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                          className="touch-target p-2.5 rounded-xl border border-border-default bg-surface text-text-secondary hover:text-primary hover:border-primary/40 hover:bg-primary/5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                           aria-label={`Edit expense ${e.description}`}
                           title="Edit expense"
                         >
@@ -218,7 +218,7 @@ export default function ExpenseTable({
                         <button
                           type="button"
                           onClick={() => onDelete?.(e)}
-                          className="touch-target p-1.5 rounded-xl border border-border-default bg-surface text-text-secondary hover:text-danger hover:border-danger/40 hover:bg-danger/5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
+                          className="touch-target p-2.5 rounded-xl border border-border-default bg-surface text-text-secondary hover:text-danger hover:border-danger/40 hover:bg-danger/5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
                           aria-label={`Delete expense ${e.description}`}
                           title="Delete expense"
                         >

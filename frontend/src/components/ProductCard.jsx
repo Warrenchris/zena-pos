@@ -23,7 +23,7 @@ export default function ProductCard({ product, onAddToCart }) {
         {/* Quick Add Button */}
         <button
           onClick={() => onAddToCart(product)}
-          className="absolute bottom-2 right-2 bg-brand-yellow text-black p-2 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity duration-300 hover:bg-yellow-400"
+          className="touch-target inline-flex items-center justify-center absolute bottom-2 right-2 bg-brand-yellow text-black p-2.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity duration-300 hover:bg-yellow-400"
         >
           <PlusIcon className="h-5 w-5" />
         </button>

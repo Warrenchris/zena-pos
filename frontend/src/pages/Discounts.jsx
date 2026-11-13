@@ -398,7 +398,7 @@ export default function Discounts() {
           <button
             type="button"
             onClick={(e) => handleToggleStatus(row, e)}
-            className={`p-1.5 rounded-lg transition-colors ${row.isActive ? 'text-success hover:bg-success/10' : 'text-text-muted hover:bg-surface-2'}`}
+            className={`touch-target inline-flex items-center justify-center p-2.5 rounded-lg transition-colors ${row.isActive ? 'text-success hover:bg-success/10' : 'text-text-muted hover:bg-surface-2'}`}
             title={row.isActive ? 'Disable Rule' : 'Enable Rule'}
           >
             {row.isActive ? <CheckCircleIcon className="h-4 w-4" /> : <XCircleIcon className="h-4 w-4" />}
@@ -407,7 +407,7 @@ export default function Discounts() {
           <button
             type="button"
             onClick={(e) => handleOpenEditModal(row, e)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="Edit Rule"
           >
             <PencilSquareIcon className="h-4 w-4" />
@@ -416,7 +416,7 @@ export default function Discounts() {
           <button
             type="button"
             onClick={(e) => handleDeleteDiscount(row.id, row.name, e)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
             title="Delete Rule"
           >
             <TrashIcon className="h-4 w-4" />

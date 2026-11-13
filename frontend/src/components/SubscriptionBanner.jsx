@@ -175,7 +175,7 @@ export default function SubscriptionBanner() {
             type="button"
             onClick={handleDismiss}
             aria-label="Dismiss subscription notification"
-            className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             <XMarkIcon className="h-4 w-4" aria-hidden="true" />
           </button>

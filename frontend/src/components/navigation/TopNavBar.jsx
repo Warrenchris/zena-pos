@@ -38,7 +38,7 @@ const TopNavBar = ({ onMenuClick, className = '', isSidebarOpen }) => {
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
-            className="lg:hidden p-2 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
+            className="touch-target lg:hidden p-2.5 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
             onClick={() => onMenuClick && onMenuClick()}
             aria-label="Open navigation menu"
             aria-expanded={Boolean(isSidebarOpen)}

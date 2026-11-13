@@ -216,7 +216,7 @@ export default function Sales() {
         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
           <button
             onClick={() => setSelectedSale(row)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="View Sale Details"
           >
             <EyeIcon className="h-4 w-4" />
@@ -228,7 +228,7 @@ export default function Sales() {
               showToast,
               formatMoney: formatCurrency,
             })}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="Print Receipt"
           >
             <PrinterIcon className="h-4 w-4" />

@@ -88,21 +88,21 @@ const InvoiceDetailDrawer = ({ invoice, isOpen, onClose, onDownload, onPrint }) 
                 <div className="flex items-center space-x-2">
                   <button
                     onClick={handlePrint}
-                    className="p-2 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors"
+                    className="touch-target inline-flex items-center justify-center p-2.5 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors"
                     title="Print PDF"
                   >
                     <PrinterIcon className="h-5 w-5" />
                   </button>
                   <button
                     onClick={handleDownload}
-                    className="p-2 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors"
+                    className="touch-target inline-flex items-center justify-center p-2.5 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors"
                     title="Download PDF"
                   >
                     <ArrowDownTrayIcon className="h-5 w-5" />
                   </button>
                   <button
                     onClick={onClose}
-                    className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+                    className="touch-target inline-flex items-center justify-center p-2.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
                   >
                     <XMarkIcon className="h-5 w-5" />
                   </button>
@@ -451,21 +451,21 @@ export default function Invoices() {
         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
           <button
             onClick={() => handleSelectInvoice(row.id)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="View Details"
           >
             <EyeIcon className="h-4 w-4" />
           </button>
           <button
             onClick={(e) => handleRowPrint(row, e)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="Print PDF"
           >
             <PrinterIcon className="h-4 w-4" />
           </button>
           <button
             onClick={(e) => handleRowDownload(row, e)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="Download PDF"
           >
             <ArrowDownTrayIcon className="h-4 w-4" />

@@ -128,7 +128,7 @@ const Categories = () => {
             {hasChildren && (
               <button
                 onClick={() => toggleExpand(category.id)}
-                className="p-1.5 rounded-lg hover:bg-surface-3 transition-colors mr-1"
+                className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg hover:bg-surface-3 transition-colors mr-1"
                 title={isExpanded ? 'Collapse' : 'Expand'}
               >
                 {isExpanded ? (
@@ -166,21 +166,21 @@ const Categories = () => {
                 setDefaultParentId(category.id);
                 setShowModal(true);
               }}
-              className="p-2 text-text-secondary hover:text-primary hover:bg-surface-3 rounded-full transition-colors"
+              className="touch-target inline-flex items-center justify-center p-2.5 text-text-secondary hover:text-primary hover:bg-surface-3 rounded-full transition-colors"
               title="Add subcategory"
             >
               <PlusIcon className="h-4 w-4" />
             </button>
             <button
               onClick={() => handleEdit(category)}
-              className="p-2 text-text-secondary hover:text-primary hover:bg-surface-3 rounded-full transition-colors"
+              className="touch-target inline-flex items-center justify-center p-2.5 text-text-secondary hover:text-primary hover:bg-surface-3 rounded-full transition-colors"
               title="Edit category"
             >
               <PencilIcon className="h-4 w-4" />
             </button>
             <button
               onClick={() => handleDelete(category.id)}
-              className="p-2 text-text-secondary hover:text-danger-text hover:bg-surface-3 rounded-full transition-colors"
+              className="touch-target inline-flex items-center justify-center p-2.5 text-text-secondary hover:text-danger-text hover:bg-surface-3 rounded-full transition-colors"
               title="Delete category"
             >
               <TrashIcon className="h-4 w-4" />

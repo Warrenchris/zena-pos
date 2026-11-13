@@ -198,7 +198,7 @@ export default function EmailVerificationBanner() {
             type="button"
             onClick={handleDismiss}
             aria-label="Dismiss banner for this session"
-            className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-text-muted hover:text-text-primary transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-text-muted hover:text-text-primary transition-colors"
           >
             <XMarkIcon className="w-4 h-4" />
           </button>

@@ -61,7 +61,7 @@ export default function PlatformLayout({ children }) {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
+              className="touch-target md:hidden p-2.5 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
               aria-label="Toggle platform menu"
               aria-expanded={mobileMenuOpen}
             >

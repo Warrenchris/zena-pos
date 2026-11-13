@@ -614,7 +614,7 @@ function ProductsContent() {
                           
                           <button
                             onClick={() => handleDelete(product.id, product.name)}
-                            className="p-1.5 rounded-xl bg-danger/10 hover:bg-danger/20 text-danger transition-colors"
+                            className="touch-target inline-flex items-center justify-center p-2.5 rounded-xl bg-danger/10 hover:bg-danger/20 text-danger transition-colors"
                             title="Remove from this branch"
                           >
                             <TrashIcon className="h-4 w-4" />
@@ -723,7 +723,7 @@ function ProductsContent() {
                             <div className="flex justify-end items-center gap-2">
                               <button
                                 onClick={() => handleEditProduct(product)}
-                                className="p-1.5 rounded-lg bg-surface-2 hover:bg-surface-3 text-text-primary border border-border-default transition-colors"
+                                className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg bg-surface-2 hover:bg-surface-3 text-text-primary border border-border-default transition-colors"
                                 title="Edit Product"
                               >
                                 <PencilIcon className="h-4 w-4 text-text-secondary" />
@@ -750,7 +750,7 @@ function ProductsContent() {
                               )}
                               <button
                                 onClick={() => handleDelete(product.id, product.name)}
-                                className="p-1.5 rounded-lg bg-danger/10 hover:bg-danger/20 text-danger transition-colors"
+                                className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg bg-danger/10 hover:bg-danger/20 text-danger transition-colors"
                                 title="Remove from this branch"
                               >
                                 <TrashIcon className="h-4 w-4" />
@@ -758,7 +758,7 @@ function ProductsContent() {
                               {isAdmin && (
                                 <button
                                   onClick={() => handleDeactivateOrgWide(product.id, product.name)}
-                                  className="p-1.5 rounded-lg bg-gray-500/10 hover:bg-gray-500/20 text-gray-500 transition-colors"
+                                  className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg bg-gray-500/10 hover:bg-gray-500/20 text-gray-500 transition-colors"
                                   title="Deactivate org-wide (all branches)"
                                 >
                                   <EyeSlashIcon className="h-4 w-4" />

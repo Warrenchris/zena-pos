@@ -277,7 +277,7 @@ export default function POSModal({ products = [], customers = [], onClose }) {
             </div>
             <button
               onClick={onClose}
-              className="lg:hidden p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2"
+              className="touch-target lg:hidden p-2.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2"
             >
               <XMarkIcon className="h-5 w-5" />
             </button>
@@ -346,7 +346,7 @@ export default function POSModal({ products = [], customers = [], onClose }) {
             </div>
             <button
               onClick={onClose}
-              className="hidden lg:block p-1.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2"
+              className="touch-target hidden lg:block p-2.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2"
             >
               <XMarkIcon className="h-5 w-5" />
             </button>
@@ -393,7 +393,7 @@ export default function POSModal({ products = [], customers = [], onClose }) {
                       </button>
                       <button
                         onClick={() => removeFromCart(item.productId)}
-                        className="text-danger p-1 hover:bg-danger/10 rounded-lg transition-colors ml-1"
+                        className="touch-target inline-flex items-center justify-center text-danger p-2.5 hover:bg-danger/10 rounded-lg transition-colors ml-1"
                       >
                         <TrashIcon className="h-4 w-4" />
                       </button>

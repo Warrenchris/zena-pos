@@ -132,7 +132,7 @@ const AdminSidebar = ({ isOpen, onClose, user, variant = 'admin' }) => {
             </div>
             <button
               onClick={onClose}
-              className="lg:hidden p-2 rounded-lg text-gray-200 hover:text-gray-100"
+              className="touch-target lg:hidden p-2.5 rounded-lg text-gray-200 hover:text-gray-100"
             >
               <XMarkIcon className="h-6 w-6" />
             </button>

@@ -96,7 +96,7 @@ const DateRangePicker = ({ startDate, endDate, onChange, renderTrigger, align = 
                     <button
                       type="button"
                       onClick={() => close()}
-                      className="p-1.5 rounded-lg hover:bg-surface-2 text-text-muted hover:text-text-primary transition-colors"
+                      className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg hover:bg-surface-2 text-text-muted hover:text-text-primary transition-colors"
                       aria-label="Close calendar"
                     >
                       <FaTimes className="h-3.5 w-3.5" />

@@ -115,7 +115,7 @@ export default function ImportProductsModal({ onClose, onImportComplete, onImpor
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none"
             aria-label="Close dialog"
           >
             <XMarkIcon className="h-5 w-5" />

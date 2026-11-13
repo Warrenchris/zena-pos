@@ -125,7 +125,7 @@ export default function CustomerDetailsCard({ customer, onClose }) {
                       </p>
                     </div>
                   </div>
-                  <button onClick={onClose} className="p-2 rounded-lg hover:bg-surface-3 text-text-secondary hover:text-text-primary transition-colors">
+                  <button onClick={onClose} className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg hover:bg-surface-3 text-text-secondary hover:text-text-primary transition-colors">
                     <XMarkIcon className="h-6 w-6" />
                   </button>
                 </div>
@@ -235,14 +235,14 @@ export default function CustomerDetailsCard({ customer, onClose }) {
                           <button
                             disabled={currentPage === 1}
                             onClick={() => setCurrentPage(p => Math.max(p - 1, 1))}
-                            className="p-1 rounded bg-surface-2 hover:bg-surface-3 disabled:opacity-30"
+                            className="touch-target inline-flex items-center justify-center p-2.5 rounded bg-surface-2 hover:bg-surface-3 disabled:opacity-30"
                           >
                             <ChevronLeftIcon className="h-4 w-4" />
                           </button>
                           <button
                             disabled={currentPage === pagination.totalPages}
                             onClick={() => setCurrentPage(p => Math.min(p + 1, pagination.totalPages))}
-                            className="p-1 rounded bg-surface-2 hover:bg-surface-3 disabled:opacity-30"
+                            className="touch-target inline-flex items-center justify-center p-2.5 rounded bg-surface-2 hover:bg-surface-3 disabled:opacity-30"
                           >
                             <ChevronRightIcon className="h-4 w-4" />
                           </button>

@@ -312,7 +312,7 @@ const Settings = () => {
                   handleInputChange('businessLogo', null);
                   setLogoWarning(null);
                 }}
-                className="absolute -top-2 -right-2 bg-danger text-white rounded-full p-1 hover:bg-danger/90 focus:outline-none shadow-sm"
+                className="touch-target inline-flex items-center justify-center absolute -top-2 -right-2 bg-danger text-white rounded-full p-2.5 hover:bg-danger/90 focus:outline-none shadow-sm"
                 title="Remove logo"
               >
                 <XMarkIcon className="h-4 w-4" />
