@@ -1,4 +1,5 @@
 import { prepareSalePayload } from '../prepareSalePayload';
+import { submitSaleWithReceiptRetry } from '../../pages/CashierDashboard';
 
 /**
  * Regression test for the receipt-collision bounded-retry fix.
@@ -62,40 +63,18 @@ describe('POS-P0-02 Regression: CashierDashboard receipt-collision bounded-retry
     currentSale.receiptToken = receiptToken;
     currentSale.idempotencyKey = idempotencyKey;
 
-    // --- FIXED bounded-retry loop ---
-    const MAX_RECEIPT_RETRIES = 5;
+    // --- FIXED bounded-retry loop (imported from CashierDashboard) ---
     let finalReceiptNumber = receiptNumber;
     try {
-      let response;
-      let attempt = 0;
-      let attemptData = saleData;
-      let attemptReceiptNumber = receiptNumber;
-      while (true) {
-        try {
-          response = await api.post('/api/sales', attemptData, {
-            headers: { 'Idempotency-Key': idempotencyKey }
-          });
-          currentSale.receiptNumber = attemptReceiptNumber;
-          finalReceiptNumber = attemptReceiptNumber;
-          break;
-        } catch (postErr) {
-          const isCollision = postErr.response?.status === 409 &&
-            (postErr.response?.data?.code === 'RECEIPT_NUMBER_ALREADY_EXISTS' ||
-             String(postErr.response?.data?.error || postErr.response?.data?.message || '').toLowerCase().includes('receipt number'));
-          if (isCollision && attempt < MAX_RECEIPT_RETRIES) {
-            attempt++;
-            const bumped = await bumpAndGetNextReceiptNumberFn();
-            currentSale.receiptNumber = bumped;
-            attemptReceiptNumber = bumped;
-            attemptData = { ...saleData, receiptNumber: bumped };
-          } else if (isCollision) {
-            currentSale.receiptNumber = null;
-            throw postErr;
-          } else {
-            throw postErr;
-          }
-        }
-      }
+      const { response, finalReceiptNumber: successfulReceiptNumber } = await submitSaleWithReceiptRetry({
+        api,
+        saleData,
+        idempotencyKey,
+        receiptNumber,
+        currentSale,
+        bumpAndGetNextReceiptNumber: bumpAndGetNextReceiptNumberFn
+      });
+      finalReceiptNumber = successfulReceiptNumber;
 
       if (setCompletedSale) {
         setCompletedSale({

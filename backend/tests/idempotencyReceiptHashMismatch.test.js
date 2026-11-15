@@ -190,4 +190,150 @@ describe('Item 5: Idempotency Key Reused with Different Payload on Receipt/Token
     expect(thrownError.statusCode).toBe(409);
     expect(thrownError.code).toBe('IDEMPOTENCY_KEY_REUSED');
   });
+
+  it('3. Split sale race: returns existing sale when first idempotency lookup misses, no transaction leak', async () => {
+    const key = `race-idem-key-${Date.now()}`;
+    const receiptNum = 'R-RACE-000001';
+
+    const splitBody = {
+      items: [{ productId: product1.id, quantity: 1, price: 50.0 }],
+      payments: [
+        { paymentMethod: 'cash', amount: 25.0 },
+        { paymentMethod: 'card', amount: 25.0, gatewayRef: `ref-race1-${Date.now()}` }
+      ],
+      total: 50.0,
+      receiptNumber: receiptNum,
+      idempotencyKey: key
+    };
+
+    const req = { user: testUser, shopId: shop.id, organizationId: org.id, header: () => null };
+
+    // Pre-insert a sale with the same idempotencyKey, receiptNumber, and matching requestHash
+    const { generateSaleFingerprint } = require('../src/utils/idempotencyUtils');
+    const requestHash = generateSaleFingerprint({ ...splitBody, payments: splitBody.payments, paymentMethod: 'split' }, shop.id);
+
+    const preInserted = await Sale.create({
+      shopId: shop.id,
+      organizationId: org.id,
+      invoiceNumber: `20261115-RACE-${Date.now()}`,
+      receiptNumber: receiptNum,
+      idempotencyKey: key,
+      status: 'completed',
+      saleStatus: 'completed',
+      total: 50.0,
+      paymentAmount: 50.0,
+      paymentMethod: 'split',
+      metadata: { requestHash }
+    });
+
+    // Stub Sale.findOne so the FIRST lookup by idempotencyKey returns null
+    const originalFindOne = Sale.findOne;
+    let firstCall = true;
+    jest.spyOn(Sale, 'findOne').mockImplementation(async function (options) {
+      if (firstCall && options?.where?.idempotencyKey === key) {
+        firstCall = false;
+        return null;
+      }
+      return originalFindOne.apply(this, arguments);
+    });
+
+    try {
+      // (1) Call createSplitPaymentSale - must return existing sale
+      const result = await EnhancedSaleService.createSplitPaymentSale(splitBody, req);
+      expect(result).toBeDefined();
+      expect(result.id).toBe(preInserted.id);
+
+      // (2) A second, normal createSplitPaymentSale on the same shop and same products
+      // then commits within 2 seconds (no lock wait)
+      const secondBody = {
+        items: [{ productId: product1.id, quantity: 1, price: 50.0 }],
+        payments: [
+          { paymentMethod: 'cash', amount: 25.0 },
+          { paymentMethod: 'card', amount: 25.0, gatewayRef: `ref-second-${Date.now()}` }
+        ],
+        total: 50.0,
+        idempotencyKey: `race-second-${Date.now()}`
+      };
+
+      const start = Date.now();
+      const secondSale = await EnhancedSaleService.createSplitPaymentSale(secondBody, req);
+      const duration = Date.now() - start;
+
+      expect(secondSale).toBeDefined();
+      expect(duration).toBeLessThan(2000);
+
+      // (3) Assert SELECT COUNT(*) FROM information_schema.innodb_trx shows no leftover open transaction
+      const [trxRows] = await sequelize.query(
+        'SELECT * FROM information_schema.innodb_trx WHERE trx_mysql_thread_id = CONNECTION_ID()'
+      );
+      expect(trxRows.length).toBe(0);
+    } finally {
+      Sale.findOne.mockRestore();
+    }
+  });
+
+  it('4. Split sale race: throws 409 IDEMPOTENCY_KEY_REUSED on hash mismatch with no leftover transaction', async () => {
+    const key = `race-mismatch-key-${Date.now()}`;
+    const receiptNum = 'R-RACE-000002';
+
+    const splitBody = {
+      items: [{ productId: product1.id, quantity: 1, price: 50.0 }],
+      payments: [
+        { paymentMethod: 'cash', amount: 25.0 },
+        { paymentMethod: 'card', amount: 25.0, gatewayRef: `ref-race2-${Date.now()}` }
+      ],
+      total: 50.0,
+      receiptNumber: receiptNum,
+      idempotencyKey: key
+    };
+
+    const req = { user: testUser, shopId: shop.id, organizationId: org.id, header: () => null };
+
+    // Pre-insert with a DIFFERENT requestHash
+    await Sale.create({
+      shopId: shop.id,
+      organizationId: org.id,
+      invoiceNumber: `20261115-RACE2-${Date.now()}`,
+      receiptNumber: receiptNum,
+      idempotencyKey: key,
+      status: 'completed',
+      saleStatus: 'completed',
+      total: 50.0,
+      paymentAmount: 50.0,
+      paymentMethod: 'split',
+      metadata: { requestHash: 'completely-different-hash-value' }
+    });
+
+    // Stub Sale.findOne so the FIRST lookup by idempotencyKey returns null
+    const originalFindOne = Sale.findOne;
+    let firstCall = true;
+    jest.spyOn(Sale, 'findOne').mockImplementation(async function (options) {
+      if (firstCall && options?.where?.idempotencyKey === key) {
+        firstCall = false;
+        return null;
+      }
+      return originalFindOne.apply(this, arguments);
+    });
+
+    let threw = false;
+    let thrownError = null;
+    try {
+      await EnhancedSaleService.createSplitPaymentSale(splitBody, req);
+    } catch (err) {
+      threw = true;
+      thrownError = err;
+    } finally {
+      Sale.findOne.mockRestore();
+    }
+
+    expect(threw).toBe(true);
+    expect(thrownError.statusCode).toBe(409);
+    expect(thrownError.code).toBe('IDEMPOTENCY_KEY_REUSED');
+
+    // Assert no leftover transaction in innodb_trx
+    const [trxRows] = await sequelize.query(
+      'SELECT * FROM information_schema.innodb_trx WHERE trx_mysql_thread_id = CONNECTION_ID()'
+    );
+    expect(trxRows.length).toBe(0);
+  });
 });

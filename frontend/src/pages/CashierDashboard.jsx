@@ -59,6 +59,54 @@ import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 
+export const MAX_RECEIPT_RETRIES = 5;
+
+export async function submitSaleWithReceiptRetry({
+  api,
+  saleData,
+  idempotencyKey,
+  receiptNumber,
+  currentSale,
+  bumpAndGetNextReceiptNumber,
+  maxRetries = MAX_RECEIPT_RETRIES,
+  endpoint = '/api/sales'
+}) {
+  let attempt = 0;
+  let attemptData = saleData;
+  let attemptReceiptNumber = receiptNumber;
+  while (true) {
+    try {
+      const response = await api.post(endpoint, attemptData, {
+        headers: { 'Idempotency-Key': idempotencyKey }
+      });
+      if (currentSale) {
+        currentSale.receiptNumber = attemptReceiptNumber;
+      }
+      return { response, finalReceiptNumber: attemptReceiptNumber };
+    } catch (postErr) {
+      const isCollision = postErr.response?.status === 409 &&
+        (postErr.response?.data?.code === 'RECEIPT_NUMBER_ALREADY_EXISTS' ||
+         String(postErr.response?.data?.error || postErr.response?.data?.message || '').toLowerCase().includes('receipt number'));
+      if (isCollision && attempt < maxRetries) {
+        attempt++;
+        const bumped = await bumpAndGetNextReceiptNumber();
+        if (currentSale) {
+          currentSale.receiptNumber = bumped;
+        }
+        attemptReceiptNumber = bumped;
+        attemptData = { ...saleData, receiptNumber: bumped };
+      } else if (isCollision) {
+        if (currentSale) {
+          currentSale.receiptNumber = null;
+        }
+        throw postErr;
+      } else {
+        throw postErr;
+      }
+    }
+  }
+}
+
 export default function CashierDashboard() {
   const { format: formatCurrency } = useCurrency();
   const navigate = useNavigate();
@@ -1116,40 +1164,15 @@ export default function CashierDashboard() {
 
     let finalReceiptNumber = receiptNumber;
     try {
-      const MAX_RECEIPT_RETRIES = 5;
-      let response;
-      let attempt = 0;
-      let attemptData = saleData;
-      let attemptReceiptNumber = receiptNumber;
-      while (true) {
-        try {
-          response = await api.post('/api/sales', attemptData, {
-            headers: { 'Idempotency-Key': idempotencyKey }
-          });
-          // Success: write the number that actually worked back to currentSale
-          currentSale.receiptNumber = attemptReceiptNumber;
-          finalReceiptNumber = attemptReceiptNumber;
-          break;
-        } catch (postErr) {
-          const isCollision = postErr.response?.status === 409 &&
-            (postErr.response?.data?.code === 'RECEIPT_NUMBER_ALREADY_EXISTS' ||
-             String(postErr.response?.data?.error || postErr.response?.data?.message || '').toLowerCase().includes('receipt number'));
-          if (isCollision && attempt < MAX_RECEIPT_RETRIES) {
-            attempt++;
-            const bumped = await bumpAndGetNextReceiptNumber();
-            // Write bumped number to currentSale BEFORE retrying
-            currentSale.receiptNumber = bumped;
-            attemptReceiptNumber = bumped;
-            attemptData = { ...saleData, receiptNumber: bumped };
-          } else if (isCollision) {
-            // Exhausted retries — clear so next click allocates fresh
-            currentSale.receiptNumber = null;
-            throw postErr;
-          } else {
-            throw postErr;
-          }
-        }
-      }
+      const { response, finalReceiptNumber: successfulReceiptNumber } = await submitSaleWithReceiptRetry({
+        api,
+        saleData,
+        idempotencyKey,
+        receiptNumber,
+        currentSale,
+        bumpAndGetNextReceiptNumber
+      });
+      finalReceiptNumber = successfulReceiptNumber;
 
       // Success — snapshot sale data for receipt screen before resetting
       setCompletedSale({
