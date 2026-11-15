@@ -29,6 +29,19 @@ async function generateNextInvoiceNumber({ shopId, transaction, date = new Date(
   const d = date instanceof Date ? date : new Date(date);
   const dateStr = d.toISOString().slice(0, 10).replace(/-/g, '');
 
+  const sequelize = InvoiceSequence.sequelize || (models && models.sequelize);
+  if (sequelize && typeof sequelize.query === 'function') {
+    await sequelize.query(
+      `INSERT INTO InvoiceSequences (shopId, date, currentSequence, createdAt, updatedAt)
+       VALUES (:shopId, :dateStr, 0, NOW(), NOW())
+       ON DUPLICATE KEY UPDATE id=id`,
+      {
+        replacements: { shopId, dateStr },
+        transaction
+      }
+    );
+  }
+
   // 1. Lock existing sequence row with SELECT ... FOR UPDATE
   let seqRecord = await InvoiceSequence.findOne({
     where: { shopId, date: dateStr },
@@ -36,7 +49,7 @@ async function generateNextInvoiceNumber({ shopId, transaction, date = new Date(
     transaction
   });
 
-  // 2. If row does not exist for this shop + date, create it atomically
+  // 2. If row does not exist for this shop + date (e.g. in unit test mock stores), create it
   if (!seqRecord) {
     try {
       seqRecord = await InvoiceSequence.create({

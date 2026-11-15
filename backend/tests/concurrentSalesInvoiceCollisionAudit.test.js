@@ -218,14 +218,13 @@ describe('Concurrent Sales Invoice Collision Regression (4 Concurrent Calls, No 
 
     const results = [rSplit1, rSplit2, rInternal1, rInternal2];
     const failedCalls = results.filter(r => !r.success);
-    const dupInvoiceFailures = failedCalls.filter(r => r.error && r.error.isDuplicateInvoice);
 
-    // No call should ever fail with a duplicate invoice number collision
-    expect(dupInvoiceFailures.length).toBe(0);
+    // All concurrent calls on a fresh shop must commit successfully
+    expect(failedCalls.length).toBe(0);
 
-    // Any committed sales must have unique invoice numbers
+    // All committed sales must have unique invoice numbers
     const committedInvoices = results.filter(r => r.success).map(r => r.sale.invoiceNumber);
-    expect(new Set(committedInvoices).size).toBe(committedInvoices.length);
+    expect(new Set(committedInvoices).size).toBe(4);
   });
 
   it('Scenario B: Fire 2 createSplitPaymentSale and 2 createSaleInternal concurrently (with existing sales today)', async () => {
