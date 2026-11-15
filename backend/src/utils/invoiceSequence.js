@@ -57,8 +57,8 @@ async function generateNextInvoiceNumber({ shopId, transaction, date = new Date(
     }
   }
 
-  // 3. Backward compatibility: if sequence is 0, check if sales already exist today
-  if (seqRecord.currentSequence === 0 && Sale) {
+  // 3. Self-heal: always reconcile with the highest existing Sale for this shop+date
+  if (Sale) {
     const [lastSale] = await Sale.findAll({
       where: {
         invoiceNumber: { [Op.like]: `${dateStr}-%` },
@@ -74,7 +74,7 @@ async function generateNextInvoiceNumber({ shopId, transaction, date = new Date(
       const parts = lastSale.invoiceNumber.split('-');
       const lastSeq = parseInt(parts[1], 10);
       if (!isNaN(lastSeq) && lastSeq > 0) {
-        seqRecord.currentSequence = lastSeq;
+        seqRecord.currentSequence = Math.max(seqRecord.currentSequence, lastSeq);
       }
     }
   }

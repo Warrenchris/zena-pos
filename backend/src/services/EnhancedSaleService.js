@@ -15,6 +15,7 @@ const { WALK_IN_CUSTOMER_NAME } = require('../constants/customer');
 const { discountRequiresApproval, verifyDiscountApprovalIfNeeded } = require('../utils/discountApproval');
 const { invalidateShopProductCache } = require('./productCache');
 const { normalizeIdempotencyKey, generateSaleFingerprint, isIdempotencyUniqueError } = require('../utils/idempotencyUtils');
+const { generateNextInvoiceNumber } = require('../utils/invoiceSequence');
 
 class EnhancedSaleService {
   constructor() {
@@ -273,27 +274,8 @@ class EnhancedSaleService {
         throw err;
       }
 
-      // Generate invoiceNumber
-      const date = new Date();
-      const dateStr = date.toISOString().slice(0, 10).replace(/-/g, '');
-
-      const [lastSale] = await Sale.findAll({
-        where: {
-          invoiceNumber: { [Op.like]: `${dateStr}-%` },
-          shopId
-        },
-        order: [['invoiceNumber', 'DESC']],
-        limit: 1,
-        lock: t.LOCK.UPDATE,
-        transaction: t
-      });
-
-      let sequence = '0001';
-      if (lastSale) {
-        const lastSequence = parseInt(lastSale.invoiceNumber.split('-')[1], 10);
-        sequence = String(lastSequence + 1).padStart(4, '0');
-      }
-      const invoiceNumber = `${dateStr}-${sequence}`;
+      // Generate invoiceNumber using atomic sequence utility
+      const invoiceNumber = await generateNextInvoiceNumber({ shopId, transaction: t });
 
       // Resolve userId
       const jwtId = user?.id;
