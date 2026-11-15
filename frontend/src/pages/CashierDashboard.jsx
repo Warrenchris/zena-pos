@@ -1116,24 +1116,38 @@ export default function CashierDashboard() {
 
     let finalReceiptNumber = receiptNumber;
     try {
+      const MAX_RECEIPT_RETRIES = 5;
       let response;
-      try {
-        // Call API with Idempotency-Key header
-        response = await api.post('/api/sales', saleData, {
-          headers: { 'Idempotency-Key': idempotencyKey }
-        });
-      } catch (postErr) {
-        const isCollision = postErr.response?.status === 409 &&
-          (postErr.response?.data?.code === 'RECEIPT_NUMBER_ALREADY_EXISTS' ||
-           String(postErr.response?.data?.error || postErr.response?.data?.message || '').toLowerCase().includes('receipt number'));
-        if (isCollision) {
-          finalReceiptNumber = await bumpAndGetNextReceiptNumber();
-          const retriedSaleData = { ...saleData, receiptNumber: finalReceiptNumber };
-          response = await api.post('/api/sales', retriedSaleData, {
+      let attempt = 0;
+      let attemptData = saleData;
+      let attemptReceiptNumber = receiptNumber;
+      while (true) {
+        try {
+          response = await api.post('/api/sales', attemptData, {
             headers: { 'Idempotency-Key': idempotencyKey }
           });
-        } else {
-          throw postErr;
+          // Success: write the number that actually worked back to currentSale
+          currentSale.receiptNumber = attemptReceiptNumber;
+          finalReceiptNumber = attemptReceiptNumber;
+          break;
+        } catch (postErr) {
+          const isCollision = postErr.response?.status === 409 &&
+            (postErr.response?.data?.code === 'RECEIPT_NUMBER_ALREADY_EXISTS' ||
+             String(postErr.response?.data?.error || postErr.response?.data?.message || '').toLowerCase().includes('receipt number'));
+          if (isCollision && attempt < MAX_RECEIPT_RETRIES) {
+            attempt++;
+            const bumped = await bumpAndGetNextReceiptNumber();
+            // Write bumped number to currentSale BEFORE retrying
+            currentSale.receiptNumber = bumped;
+            attemptReceiptNumber = bumped;
+            attemptData = { ...saleData, receiptNumber: bumped };
+          } else if (isCollision) {
+            // Exhausted retries — clear so next click allocates fresh
+            currentSale.receiptNumber = null;
+            throw postErr;
+          } else {
+            throw postErr;
+          }
         }
       }
 
