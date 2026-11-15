@@ -494,8 +494,6 @@ export const salesAPI = {
       headers: key ? { 'Idempotency-Key': key } : {}
     });
   },
-  updatePaymentStatus: (id, paymentStatus) =>
-    api.put(`/api/sales/${id}/payment-status`, { paymentStatus }),
   getStatistics: (params) =>
     api.get('/api/sales/statistics', { params }),
   // Admin endpoints

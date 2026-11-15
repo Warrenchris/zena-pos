@@ -966,6 +966,8 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
         : null;
 
     const sale = await Sale.create({
+      status: 'completed',
+      saleStatus: 'completed',
       invoiceNumber,
       receiptNumber: receiptNumber || null,
       receiptTokenHash: receiptTokenHash || null,
@@ -1184,31 +1186,6 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
   });
 
   return completeSale;
-};
-
-// Update sale payment status
-exports.updatePaymentStatus = async (req, res) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
-
-    const { paymentStatus } = req.body;
-    const sale = await Sale.findOne({
-      where: { id: req.params.id, shopId: req.shopId || req.user.shopId }
-    });
-
-    if (!sale) {
-      return res.status(404).json({ error: 'Sale not found' });
-    }
-
-    await sale.update({ paymentStatus });
-    invalidateAnalyticsCache(sale.shopId || req.shopId || req.user.shopId);
-    res.json(sale);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to update payment status' });
-  }
 };
 
 // Get cashier-specific sales statistics

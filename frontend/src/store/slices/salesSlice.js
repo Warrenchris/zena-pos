@@ -58,14 +58,6 @@ export const createSale = createAsyncThunk(
   }
 )
 
-export const updatePaymentStatus = createAsyncThunk(
-  'sales/updatePaymentStatus',
-  async ({ id, paymentStatus }) => {
-    const response = await salesAPI.updatePaymentStatus(id, paymentStatus)
-    return response.data
-  }
-)
-
 export const fetchSalesStatistics = createAsyncThunk(
   'sales/fetchSalesStatistics',
   async (params) => {
@@ -214,16 +206,6 @@ const salesSlice = createSlice({
       // Create sale
       .addCase(createSale.fulfilled, (state, action) => {
         state.sales.unshift(action.payload)
-      })
-      // Update payment status
-      .addCase(updatePaymentStatus.fulfilled, (state, action) => {
-        const index = state.sales.findIndex(s => s.id === action.payload.id)
-        if (index !== -1) {
-          state.sales[index] = action.payload
-        }
-        if (state.currentSale?.id === action.payload.id) {
-          state.currentSale = action.payload
-        }
       })
       // Fetch sales statistics
       .addCase(fetchSalesStatistics.fulfilled, (state, action) => {

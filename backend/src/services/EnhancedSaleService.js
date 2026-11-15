@@ -287,6 +287,8 @@ class EnhancedSaleService {
 
       // Insert Sales row
       const newSale = await Sale.create({
+        status: 'completed',
+        saleStatus: 'completed',
         receiptNumber: body.receiptNumber || null,
         receiptTokenHash,
         cashierName: cashierNameSnapshot,
