@@ -780,6 +780,13 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
     const existingByReceipt = await Sale.findOne({ where: { shopId, receiptNumber } });
     if (existingByReceipt) {
       if (cleanIdempotencyKey && existingByReceipt.idempotencyKey === cleanIdempotencyKey) {
+        const existingHash = existingByReceipt.metadata?.requestHash;
+        if (existingHash && existingHash !== requestHash) {
+          const err = new Error('The idempotency key was already used with a different request.');
+          err.statusCode = 409;
+          err.code = 'IDEMPOTENCY_KEY_REUSED';
+          throw err;
+        }
         return existingByReceipt;
       }
       const err = new Error("Receipt number '" + receiptNumber + "' already exists for this shop with a different idempotency key.");
@@ -801,6 +808,13 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
     const existingByToken = await Sale.findOne({ where: { receiptTokenHash } });
     if (existingByToken) {
       if (cleanIdempotencyKey && existingByToken.idempotencyKey === cleanIdempotencyKey) {
+        const existingHash = existingByToken.metadata?.requestHash;
+        if (existingHash && existingHash !== requestHash) {
+          const err = new Error('The idempotency key was already used with a different request.');
+          err.statusCode = 409;
+          err.code = 'IDEMPOTENCY_KEY_REUSED';
+          throw err;
+        }
         return existingByToken;
       }
       const err = new Error("Receipt token already exists with a different idempotency key.");
