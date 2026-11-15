@@ -16,6 +16,7 @@ const { discountRequiresApproval, verifyDiscountApprovalIfNeeded } = require('..
 const { invalidateShopProductCache } = require('./productCache');
 const { normalizeIdempotencyKey, generateSaleFingerprint, isIdempotencyUniqueError } = require('../utils/idempotencyUtils');
 const { generateNextInvoiceNumber } = require('../utils/invoiceSequence');
+const { aggregateAndLockInventory, decrementAggregatedInventory } = require('../utils/inventoryHelpers');
 
 class EnhancedSaleService {
   constructor() {
@@ -169,49 +170,21 @@ class EnhancedSaleService {
     const t = await sequelize.transaction();
     try {
       // Calculate serverTotal and verify stock
+      const { lockedProducts, productMap } = await aggregateAndLockInventory({
+        shopId,
+        organizationId,
+        items,
+        transaction: t
+      });
+
       let subtotal = 0;
-      const lockedProducts = [];
       const saleItems = [];
 
       for (const item of items) {
-        const product = await Product.findOne({
-          where: organizationId ? { id: item.productId, active: true, organizationId } : { id: item.productId, active: true, shopId },
-          transaction: t
-        });
-
-        if (!product) {
-          const err = new Error(`Product ${item.productId} not found`);
-          err.statusCode = 400;
-          throw err;
-        }
-
-        let inventory = await Inventory.findOne({
-          where: { productId: product.id, shopId },
-          lock: t.LOCK.UPDATE,
-          transaction: t
-        });
-
-        if (!inventory) {
-          logger.warn(`[EnhancedSaleService] No inventory row found for productId ${product.id} and shopId ${shopId}. Creating explicit default.`);
-          inventory = await Inventory.create({
-            productId: product.id,
-            shopId,
-            stockQuantity: 0,
-            reorderPoint: 10
-          }, { transaction: t });
-        }
-
-        if (inventory.stockQuantity < item.quantity) {
-          const err = new Error(`Insufficient stock for product: ${product.name}`);
-          err.statusCode = 409;
-          throw err;
-        }
-
+        const product = productMap.get(Number(item.productId));
         const itemPrice = product.price;
         const itemSubtotal = itemPrice * item.quantity;
         subtotal += itemSubtotal;
-
-        lockedProducts.push({ product, inventory, item, itemPrice, itemSubtotal });
 
         const itemDiscountAmount = parseFloat(item.discount || 0);
         saleItems.push({
@@ -358,27 +331,15 @@ class EnhancedSaleService {
         }, { transaction: t })
       ));
 
-      // Decrement stock on Inventory
-      for (const { product, inventory, item } of lockedProducts) {
-        const prevStock = parseFloat(inventory.stockQuantity || 0);
-        const newStock = prevStock - item.quantity;
-        await inventory.update({ stockQuantity: newStock }, { transaction: t });
-
-        const validUserId = (!user?.isEmployee && typeof user?.id === 'number') ? user.id : null;
-        const validEmployeeId = user?.isEmployee ? user.id : null;
-        await StockMovement.create({
-          shopId,
-          organizationId: organizationId || product.organizationId,
-          productId: product.id,
-          quantity: -item.quantity,
-          previousStock: prevStock,
-          newStock: newStock,
-          type: 'SALE',
-          reference: invoiceNumber,
-          userId: validUserId,
-          employeeId: validEmployeeId
-        }, { transaction: t });
-      }
+      // Decrement stock on Inventory once per aggregated product
+      await decrementAggregatedInventory({
+        lockedProducts,
+        shopId,
+        organizationId,
+        invoiceNumber,
+        user,
+        transaction: t
+      });
 
       // Insert SalePayments rows
       await Promise.all(payments.map(pay =>
