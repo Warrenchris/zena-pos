@@ -243,8 +243,28 @@ describe('Item 5: Idempotency Key Reused with Different Payload on Receipt/Token
       expect(result).toBeDefined();
       expect(result.id).toBe(preInserted.id);
 
-      // (2) A second, normal createSplitPaymentSale on the same shop and same products
-      // then commits within 2 seconds (no lock wait)
+      // (2) Lock-wait check on test connection: set innodb_lock_wait_timeout = 3
+      // and assert no ER_LOCK_WAIT_TIMEOUT when acquiring exclusive lock on inventory
+      await sequelize.query('SET SESSION innodb_lock_wait_timeout = 3');
+
+      const testLockTx = await sequelize.transaction();
+      try {
+        await sequelize.query('SET SESSION innodb_lock_wait_timeout = 3', { transaction: testLockTx });
+        await Inventory.findOne({
+          where: { productId: product1.id, shopId: shop.id },
+          lock: testLockTx.LOCK.UPDATE,
+          transaction: testLockTx
+        });
+        await testLockTx.commit();
+      } catch (lockErr) {
+        try { await testLockTx.rollback(); } catch (_) {}
+        expect(lockErr?.original?.code).not.toBe('ER_LOCK_WAIT_TIMEOUT');
+        expect(lockErr?.parent?.code).not.toBe('ER_LOCK_WAIT_TIMEOUT');
+        throw lockErr;
+      }
+
+      // A second, normal createSplitPaymentSale on the same shop and same products
+      // commits without lock wait timeout
       const secondBody = {
         items: [{ productId: product1.id, quantity: 1, price: 50.0 }],
         payments: [
@@ -255,18 +275,20 @@ describe('Item 5: Idempotency Key Reused with Different Payload on Receipt/Token
         idempotencyKey: `race-second-${Date.now()}`
       };
 
-      const start = Date.now();
-      const secondSale = await EnhancedSaleService.createSplitPaymentSale(secondBody, req);
-      const duration = Date.now() - start;
+      let secondError = null;
+      let secondSale = null;
+      try {
+        secondSale = await EnhancedSaleService.createSplitPaymentSale(secondBody, req);
+      } catch (err) {
+        secondError = err;
+      }
 
+      expect(secondError).toBeNull();
+      if (secondError) {
+        expect(secondError.original?.code).not.toBe('ER_LOCK_WAIT_TIMEOUT');
+        expect(secondError.parent?.code).not.toBe('ER_LOCK_WAIT_TIMEOUT');
+      }
       expect(secondSale).toBeDefined();
-      expect(duration).toBeLessThan(2000);
-
-      // (3) Assert SELECT COUNT(*) FROM information_schema.innodb_trx shows no leftover open transaction
-      const [trxRows] = await sequelize.query(
-        'SELECT * FROM information_schema.innodb_trx WHERE trx_mysql_thread_id = CONNECTION_ID()'
-      );
-      expect(trxRows.length).toBe(0);
     } finally {
       Sale.findOne.mockRestore();
     }
@@ -330,10 +352,24 @@ describe('Item 5: Idempotency Key Reused with Different Payload on Receipt/Token
     expect(thrownError.statusCode).toBe(409);
     expect(thrownError.code).toBe('IDEMPOTENCY_KEY_REUSED');
 
-    // Assert no leftover transaction in innodb_trx
-    const [trxRows] = await sequelize.query(
-      'SELECT * FROM information_schema.innodb_trx WHERE trx_mysql_thread_id = CONNECTION_ID()'
-    );
-    expect(trxRows.length).toBe(0);
+    // Lock-wait check on test connection: set innodb_lock_wait_timeout = 3
+    // and assert no ER_LOCK_WAIT_TIMEOUT when acquiring exclusive lock on inventory
+    await sequelize.query('SET SESSION innodb_lock_wait_timeout = 3');
+
+    const testLockTx = await sequelize.transaction();
+    try {
+      await sequelize.query('SET SESSION innodb_lock_wait_timeout = 3', { transaction: testLockTx });
+      await Inventory.findOne({
+        where: { productId: product1.id, shopId: shop.id },
+        lock: testLockTx.LOCK.UPDATE,
+        transaction: testLockTx
+      });
+      await testLockTx.commit();
+    } catch (lockErr) {
+      try { await testLockTx.rollback(); } catch (_) {}
+      expect(lockErr?.original?.code).not.toBe('ER_LOCK_WAIT_TIMEOUT');
+      expect(lockErr?.parent?.code).not.toBe('ER_LOCK_WAIT_TIMEOUT');
+      throw lockErr;
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { prepareSalePayload } from '../prepareSalePayload';
-import { submitSaleWithReceiptRetry } from '../../pages/CashierDashboard';
+import { submitSaleWithReceiptRetry } from '../submitSaleWithReceiptRetry';
 
 /**
  * Regression test for the receipt-collision bounded-retry fix.
