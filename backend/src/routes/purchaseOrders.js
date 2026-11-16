@@ -13,18 +13,12 @@ const {
   validatePurchasePayment
 } = require('../services/purchaseService');
 const { invalidateShopInsightsCache } = require('../services/insightsCacheService');
+const { generateUniqueReference } = require('../utils/referenceNumbers');
 
 // All routes require authentication, canonical authorization context, and active subscription
 router.use(auth);
 router.use(authzContext);
 router.use(requireActiveSubscription());
-
-// Helper to generate PO numbers
-const generatePoNumber = async () => {
-  const timestamp = Date.now().toString().slice(-4);
-  const random = Math.floor(100 + Math.random() * 900);
-  return `PO-2026-${timestamp}${random}`;
-};
 
 // GET /api/purchase-orders — List all POs with pagination & server-side summary KPIs
 router.get('/',
@@ -235,13 +229,23 @@ router.post('/',
     }
 
     const totalAmount = Math.round(validatedItems.reduce((sum, item) => sum + item.subtotal, 0) * 100) / 100;
-    const poNumber = customPo ? customPo.trim() : await generatePoNumber();
-
-    // Check duplicate PO number (within this shop)
-    const existingPo = await PurchaseOrder.findOne({ where: { poNumber, shopId }, transaction });
-    if (existingPo) {
-      await transaction.rollback();
-      return res.status(409).json({ error: `Purchase Order number '${poNumber}' already exists in this shop` });
+    let poNumber;
+    if (customPo) {
+      poNumber = customPo.trim();
+      // Check duplicate PO number (within this shop)
+      const existingPo = await PurchaseOrder.findOne({ where: { poNumber, shopId }, transaction });
+      if (existingPo) {
+        await transaction.rollback();
+        return res.status(409).json({ error: `Purchase Order number '${poNumber}' already exists in this shop` });
+      }
+    } else {
+      poNumber = await generateUniqueReference({
+        prefix: 'PO',
+        exists: async candidate => Boolean(await PurchaseOrder.findOne({
+          where: { poNumber: candidate, shopId },
+          transaction
+        }))
+      });
     }
 
     // Explicit supplier validation if supplierId provided
@@ -325,7 +329,7 @@ router.post('/',
     if (error.name === 'SequelizeUniqueConstraintError') {
       return res.status(409).json({ error: 'Duplicate purchase order number' });
     }
-    res.status(500).json({ error: error.message || 'Failed to create purchase order' });
+    res.status(500).json({ error: 'Failed to create purchase order' });
   }
 });
 
@@ -656,9 +660,6 @@ async function handleReceiveOperation(req, res) {
       organizationId
     }, transaction);
 
-    await invalidateShopProductCache(shopId);
-    await invalidateShopInsightsCache(organizationId, shopId);
-
     // Auto-create a linked Purchase record representing this receiving batch
     const purchaseRef = `PUR-${po.poNumber.replace('PO-', '')}-${Date.now().toString().slice(-4)}`;
 
@@ -714,6 +715,12 @@ async function handleReceiveOperation(req, res) {
     }, transaction);
 
     await transaction.commit();
+    try {
+      await invalidateShopProductCache(shopId);
+      await invalidateShopInsightsCache(organizationId, shopId);
+    } catch (cacheError) {
+      console.error('Error invalidating caches after purchase order receipt:', cacheError);
+    }
 
     // Reload with updated lineItems
     const updatedPo = await PurchaseOrder.findOne({
@@ -727,7 +734,7 @@ async function handleReceiveOperation(req, res) {
       await transaction.rollback();
     }
     console.error('Error receiving purchase order:', error);
-    res.status(500).json({ error: error.message || 'Failed to receive purchase order' });
+    res.status(500).json({ error: 'Failed to receive purchase order' });
   }
 }
 
