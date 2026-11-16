@@ -15,6 +15,7 @@ const {
   User,
   Inventory
 } = require('../src/models');
+const { buildReferenceNo, generateUniqueReference } = require('../src/utils/referenceNumbers');
 
 function tokenFor(user) {
   const jwt = require('jsonwebtoken');
@@ -152,6 +153,93 @@ describe('Purchases & Purchase Orders Production Remediation Tests', () => {
     });
     invShop2.stockQuantity = 50;
     await invShop2.save();
+  });
+
+  test('BATCH B — reference numbers use the supplied year and preserve digit lengths', () => {
+    expect(buildReferenceNo('PUR', new Date(2026, 11, 31), () => 0.5)).toMatch(/^PUR-2026-\d{7}$/);
+    expect(buildReferenceNo('PUR', new Date(2027, 0, 2), () => 0.5)).toMatch(/^PUR-2027-\d{7}$/);
+    expect(buildReferenceNo('PO', new Date(2027, 0, 2), () => 0.5)).toMatch(/^PO-2027-\d{7}$/);
+  });
+
+  test('BATCH B — generated reference collisions retry and stop after the attempt limit', async () => {
+    const candidates = [];
+    let randomValue = 0;
+    const reference = await generateUniqueReference({
+      prefix: 'PUR',
+      now: () => new Date(2026, 0, 1),
+      rng: () => {
+        randomValue += 0.1;
+        return randomValue;
+      },
+      exists: async candidate => {
+        candidates.push(candidate);
+        return candidates.length < 3;
+      }
+    });
+
+    expect(candidates).toHaveLength(3);
+    expect(new Set(candidates).size).toBe(3);
+    expect(reference).toBe(candidates[2]);
+
+    let attempts = 0;
+    await expect(generateUniqueReference({
+      prefix: 'PO',
+      maxAttempts: 4,
+      now: () => new Date(2027, 0, 2),
+      rng: () => 0.5,
+      exists: async () => {
+        attempts += 1;
+        return true;
+      }
+    })).rejects.toThrow('Unable to generate a unique PO reference after 4 attempts');
+    expect(attempts).toBe(4);
+  });
+
+  test('BATCH B — generated purchase and PO numbers use the current year', async () => {
+    const currentYear = new Date().getFullYear();
+    const purchase = await request(app)
+      .post('/api/purchases')
+      .set('Authorization', adminTokenShop1)
+      .send({
+        supplierName: 'BATCH B Generated Purchase Supplier',
+        status: 'PENDING',
+        paymentStatus: 'UNPAID',
+        items: [{ productId: prodShop1.id, quantity: 1, unitCost: 10 }]
+      });
+    expect(purchase.status).toBe(201);
+    expect(purchase.body.referenceNo).toMatch(new RegExp(`^PUR-${currentYear}-\\d{7}$`));
+
+    const purchaseOrder = await request(app)
+      .post('/api/purchase-orders')
+      .set('Authorization', adminTokenShop1)
+      .send({
+        supplierName: 'BATCH B Generated PO Supplier',
+        items: [{ productId: prodShop1.id, quantityOrdered: 1, unitCost: 10 }]
+      });
+    expect(purchaseOrder.status).toBe(201);
+    expect(purchaseOrder.body.poNumber).toMatch(new RegExp(`^PO-${currentYear}-\\d{7}$`));
+  });
+
+  test('BATCH B — purchase creation hides internal error details from 500 responses', async () => {
+    const createSpy = jest.spyOn(Purchase, 'create').mockRejectedValueOnce(new Error('SQL secret detail'));
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await request(app)
+        .post('/api/purchases')
+        .set('Authorization', adminTokenShop1)
+        .send({
+          supplierName: 'BATCH B Generic Error Supplier',
+          status: 'PENDING',
+          paymentStatus: 'UNPAID',
+          items: [{ productId: prodShop1.id, quantity: 1, unitCost: 10 }]
+        });
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: 'Failed to create purchase' });
+      expect(JSON.stringify(response.body)).not.toContain('SQL secret detail');
+    } finally {
+      createSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 
   // -------------------------------------------------------------

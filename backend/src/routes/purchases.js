@@ -15,18 +15,12 @@ const {
   invalidateShopProductCache
 } = require('../services/purchaseService');
 const { invalidateShopInsightsCache } = require('../services/insightsCacheService');
+const { generateUniqueReference } = require('../utils/referenceNumbers');
 
 // All routes require authentication, canonical authorization context, and active subscription
 router.use(auth);
 router.use(authzContext);
 router.use(requireActiveSubscription());
-
-// Helper to generate reference numbers
-const generateRefNo = async () => {
-  const timestamp = Date.now().toString().slice(-4);
-  const random = Math.floor(100 + Math.random() * 900);
-  return `PUR-2026-${timestamp}${random}`;
-};
 
 // GET /api/purchases — List paginated purchases with server-side KPIs
 router.get('/',
@@ -260,13 +254,23 @@ router.post('/',
 
     // Calculate total amount
     const totalAmount = Math.round(validatedItems.reduce((sum, item) => sum + item.totalCost, 0) * 100) / 100;
-    const referenceNo = customRef ? customRef.trim() : await generateRefNo();
-
-    // Check duplicate reference number (within this shop)
-    const existingRef = await Purchase.findOne({ where: { referenceNo, shopId }, transaction });
-    if (existingRef) {
-      await transaction.rollback();
-      return res.status(409).json({ error: `Purchase reference '${referenceNo}' already exists in this shop` });
+    let referenceNo;
+    if (customRef) {
+      referenceNo = customRef.trim();
+      // Check duplicate reference number (within this shop)
+      const existingRef = await Purchase.findOne({ where: { referenceNo, shopId }, transaction });
+      if (existingRef) {
+        await transaction.rollback();
+        return res.status(409).json({ error: `Purchase reference '${referenceNo}' already exists in this shop` });
+      }
+    } else {
+      referenceNo = await generateUniqueReference({
+        prefix: 'PUR',
+        exists: async candidate => Boolean(await Purchase.findOne({
+          where: { referenceNo: candidate, shopId },
+          transaction
+        }))
+      });
     }
 
     const paymentValidation = validatePurchasePayment({
@@ -341,8 +345,6 @@ router.post('/',
         userId: req.user?.id,
         organizationId
       }, transaction);
-      await invalidateShopProductCache(shopId);
-      await invalidateShopInsightsCache(organizationId, shopId);
     }
 
     // If payment was made, record in financial ledger (Expenses)
@@ -370,6 +372,15 @@ router.post('/',
 
     await transaction.commit();
 
+    if (status === 'RECEIVED') {
+      try {
+        await invalidateShopProductCache(shopId);
+        await invalidateShopInsightsCache(organizationId, shopId);
+      } catch (cacheError) {
+        console.error('Error invalidating caches after purchase creation:', cacheError);
+      }
+    }
+
     // Reload with associations for clean response
     const completePurchase = await Purchase.findOne({
       where: { id: purchase.id, shopId },
@@ -386,7 +397,7 @@ router.post('/',
     if (error.name === 'SequelizeUniqueConstraintError') {
       return res.status(409).json({ error: 'Duplicate purchase reference number' });
     }
-    res.status(500).json({ error: error.message || 'Failed to create purchase' });
+    res.status(500).json({ error: 'Failed to create purchase' });
   }
 });
 
@@ -497,9 +508,6 @@ router.patch('/:id/receive',
     purchase.status = 'RECEIVED';
     await purchase.save({ transaction });
 
-    await invalidateShopProductCache(shopId);
-    await invalidateShopInsightsCache(organizationId, shopId);
-
     await logActivity({
       shopId,
       performedBy: req.user?.id,
@@ -511,13 +519,19 @@ router.patch('/:id/receive',
     }, transaction);
 
     await transaction.commit();
+    try {
+      await invalidateShopProductCache(shopId);
+      await invalidateShopInsightsCache(organizationId, shopId);
+    } catch (cacheError) {
+      console.error('Error invalidating caches after purchase receipt:', cacheError);
+    }
     res.json(purchase);
   } catch (error) {
     if (transaction.finished !== 'commit' && transaction.finished !== 'rollback') {
       await transaction.rollback();
     }
     console.error('Error receiving purchase stock:', error);
-    res.status(500).json({ error: error.message || 'Failed to receive purchase' });
+    res.status(500).json({ error: 'Failed to receive purchase' });
   }
 });
 
@@ -614,7 +628,7 @@ router.post('/:id/payments',
       await transaction.rollback();
     }
     console.error('Error recording purchase payment:', error);
-    res.status(500).json({ error: error.message || 'Failed to record payment' });
+    res.status(500).json({ error: 'Failed to record payment' });
   }
 });
 
@@ -664,6 +678,7 @@ router.patch('/:id/cancel',
     await reversePurchaseOrderReceipt({ purchase, items: itemsToReverse, shopId, transaction });
 
     // If stock was previously received, atomically reverse inventory & record reversal movements
+    const purchaseWasReceived = purchase.status === 'RECEIVED';
     if (purchase.status === 'RECEIVED') {
       await reverseStockReceipt({
         shopId,
@@ -672,9 +687,6 @@ router.patch('/:id/cancel',
         userId: req.user?.id,
         organizationId
       }, transaction);
-
-      await invalidateShopProductCache(shopId);
-      await invalidateShopInsightsCache(organizationId, shopId);
     }
 
     await reversePaymentExpense({ shopId, organizationId, purchase, userId: req.user?.id }, transaction);
@@ -693,15 +705,26 @@ router.patch('/:id/cancel',
     }, transaction);
 
     await transaction.commit();
+    if (purchaseWasReceived) {
+      try {
+        await invalidateShopProductCache(shopId);
+        await invalidateShopInsightsCache(organizationId, shopId);
+      } catch (cacheError) {
+        console.error('Error invalidating caches after purchase cancellation:', cacheError);
+      }
+    }
     res.json({ message: 'Purchase cancelled and stock reversed successfully', purchase });
   } catch (error) {
     if (transaction.finished !== 'commit' && transaction.finished !== 'rollback') {
       await transaction.rollback();
     }
     console.error('Error cancelling purchase:', error);
-    const response = { error: error.message || 'Failed to cancel purchase' };
-    if (error.shortages) response.shortages = error.shortages;
-    res.status(error.statusCode || 500).json(response);
+    if (error.statusCode && error.statusCode < 500) {
+      const response = { error: error.message || 'Failed to cancel purchase' };
+      if (error.shortages) response.shortages = error.shortages;
+      return res.status(error.statusCode).json(response);
+    }
+    res.status(500).json({ error: 'Failed to cancel purchase' });
   }
 });
 
