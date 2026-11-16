@@ -16,6 +16,8 @@ import { downloadCSV } from '../../utils/csv';
 import { resolveBusinessIdentity } from '../../utils/businessIdentity';
 import { PrintableDocumentContainer } from '../documents/PrintableDocumentContainer';
 
+export const MAX_RECORDS = 10000;
+
 export default function ExportButtons({
   expenses = [],
   formatCurrency,
@@ -43,6 +45,13 @@ export default function ExportButtons({
     }
 
     if (typeof total === 'number' && total > 0 && total <= expenses.length) {
+      if (expenses.length > MAX_RECORDS) {
+        toast.info(`Exported the first 10,000 of ${total.toLocaleString()} expenses`);
+        const capped = expenses.slice(0, MAX_RECORDS);
+        capped.isCapped = true;
+        capped.totalCount = total;
+        return capped;
+      }
       return expenses;
     }
 
@@ -102,13 +111,19 @@ export default function ExportButtons({
       }
 
       // Check authoritative termination conditions:
-      // 1. Authoritative total count reached
+      // 1. Cap at MAX_RECORDS
+      if (fetchedRows.length >= MAX_RECORDS) {
+        hasMore = false;
+        break;
+      }
+
+      // 2. Authoritative total count reached
       if (expectedTotal !== null && fetchedRows.length >= expectedTotal) {
         hasMore = false;
         break;
       }
 
-      // 2. Authoritative totalPages reached
+      // 3. Authoritative totalPages reached
       if (expectedTotalPages !== null && currentPage >= expectedTotalPages) {
         hasMore = false;
         break;
@@ -118,13 +133,22 @@ export default function ExportButtons({
     }
 
     // Completeness verification: abort if declared authoritative total was not fully retrieved
-    if (expectedTotal !== null && expectedTotal > 0 && fetchedRows.length < expectedTotal) {
+    const targetCount = expectedTotal !== null ? Math.min(expectedTotal, MAX_RECORDS) : null;
+    if (targetCount !== null && targetCount > 0 && fetchedRows.length < targetCount) {
       throw new Error(
-        `Incomplete financial dataset: expected ${expectedTotal} records but retrieved ${fetchedRows.length}. Export aborted.`
+        `Incomplete financial dataset: expected ${targetCount} records but retrieved ${fetchedRows.length}. Export aborted.`
       );
     }
 
-    return fetchedRows;
+    const isCapped = expectedTotal !== null && expectedTotal > MAX_RECORDS;
+    if (isCapped) {
+      toast.info(`Exported the first 10,000 of ${expectedTotal.toLocaleString()} expenses`);
+    }
+
+    const result = fetchedRows.slice(0, MAX_RECORDS);
+    result.isCapped = isCapped;
+    result.totalCount = expectedTotal;
+    return result;
   };
 
   const exportCSV = async () => {
@@ -159,7 +183,9 @@ export default function ExportButtons({
 
       const today = new Date().toISOString().split('T')[0];
       downloadCSV(`expenses-${today}.csv`, rows);
-      toast.success(`Exported ${records.length} expense records to CSV`);
+      if (!records.isCapped) {
+        toast.success(`Exported ${records.length} expense records to CSV`);
+      }
     } catch (err) {
       console.error('CSV export failed:', err);
       toast.error(err.message || 'Failed to export expenses to CSV');
@@ -229,7 +255,9 @@ export default function ExportButtons({
         totalsRow,
       });
 
-      toast.success(`Exported ${records.length} expense records to Excel`);
+      if (!records.isCapped) {
+        toast.success(`Exported ${records.length} expense records to Excel`);
+      }
     } catch (err) {
       console.error('Excel export failed:', err);
       toast.error(err.message || 'Failed to export expenses to Excel');
@@ -332,7 +360,9 @@ export default function ExportButtons({
         orientation: 'landscape',
       });
 
-      toast.success(`Exported ${records.length} expense records to PDF`);
+      if (!records.isCapped) {
+        toast.success(`Exported ${records.length} expense records to PDF`);
+      }
     } catch (err) {
       console.error('PDF export failed:', err);
       toast.error(err.message || 'Failed to export expenses to PDF');

@@ -33,6 +33,7 @@ jest.mock('../../../utils/toast', () => ({
   toast: {
     success: jest.fn(),
     error: jest.fn(),
+    info: jest.fn(),
   },
 }));
 
@@ -123,6 +124,7 @@ describe('ExportButtons Component UDDS Phase 2 - Pagination & Integrity', () => 
     generatePDF.mockResolvedValue({ success: true });
     toast.success.mockReset();
     toast.error.mockReset();
+    toast.info.mockReset();
     window.print = jest.fn();
     expensesAPI.getAll.mockReset();
     expensesAPI.getAll.mockResolvedValue({
@@ -478,6 +480,81 @@ describe('ExportButtons Component UDDS Phase 2 - Pagination & Integrity', () => 
     await waitFor(() => {
       expect(expensesAPI.getAll).toHaveBeenCalled();
       expect(window.print).toHaveBeenCalled();
+    });
+  });
+
+  // 14. Ceiling cap at 10,000 records
+  describe('Export ceiling at 10,000 records', () => {
+    test('caps pagination at 10,000 records (20 pages of 500) when total is 12,000 and displays ceiling toast', async () => {
+      for (let p = 1; p <= 20; p++) {
+        const batch = createMockBatch((p - 1) * 500 + 1, 500);
+        expensesAPI.getAll.mockResolvedValueOnce({
+          data: { expenses: batch, total: 12000, totalPages: 24, currentPage: p },
+        });
+      }
+
+      renderExportButtons({ total: 12000, expenses: [] });
+
+      const csvBtn = screen.getByTitle('Export CSV');
+      fireEvent.click(csvBtn);
+
+      await waitFor(() => {
+        expect(expensesAPI.getAll).toHaveBeenCalledTimes(20);
+        expect(downloadCSV).toHaveBeenCalledTimes(1);
+      });
+
+      const [, rows] = downloadCSV.mock.calls[0];
+      // 10,000 data rows + 1 TOTAL row
+      expect(rows.length).toBe(10001);
+      expect(toast.info).toHaveBeenCalledWith('Exported the first 10,000 of 12,000 expenses');
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    test('truncates excess records to exactly 10,000 if page boundary returns more than 10,000', async () => {
+      for (let p = 1; p <= 19; p++) {
+        const batch = createMockBatch((p - 1) * 500 + 1, 500);
+        expensesAPI.getAll.mockResolvedValueOnce({
+          data: { expenses: batch, total: 15000, totalPages: 30, currentPage: p },
+        });
+      }
+      const page20 = createMockBatch(9501, 600);
+      expensesAPI.getAll.mockResolvedValueOnce({
+        data: { expenses: page20, total: 15000, totalPages: 30, currentPage: 20 },
+      });
+
+      renderExportButtons({ total: 15000, expenses: [] });
+
+      const csvBtn = screen.getByTitle('Export CSV');
+      fireEvent.click(csvBtn);
+
+      await waitFor(() => {
+        expect(downloadCSV).toHaveBeenCalledTimes(1);
+      });
+
+      const [, rows] = downloadCSV.mock.calls[0];
+      expect(rows.length).toBe(10001); // 10,000 records + 1 TOTAL
+      expect(toast.info).toHaveBeenCalledWith('Exported the first 10,000 of 15,000 expenses');
+    });
+
+    test('does not show ceiling toast when dataset is exactly 10,000 records', async () => {
+      for (let p = 1; p <= 20; p++) {
+        const batch = createMockBatch((p - 1) * 500 + 1, 500);
+        expensesAPI.getAll.mockResolvedValueOnce({
+          data: { expenses: batch, total: 10000, totalPages: 20, currentPage: p },
+        });
+      }
+
+      renderExportButtons({ total: 10000, expenses: [] });
+
+      const csvBtn = screen.getByTitle('Export CSV');
+      fireEvent.click(csvBtn);
+
+      await waitFor(() => {
+        expect(downloadCSV).toHaveBeenCalledTimes(1);
+      });
+
+      expect(toast.info).not.toHaveBeenCalled();
+      expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/exported 10000 expense records to csv/i));
     });
   });
 });
