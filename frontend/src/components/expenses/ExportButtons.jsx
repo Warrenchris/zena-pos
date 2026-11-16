@@ -413,7 +413,7 @@ export default function ExportButtons({
           className="flex items-center gap-1.5"
           title="Print Expenses"
         >
-          <PrinterIcon className="w-4 h-4 text-slate-600" />
+          <PrinterIcon className="w-4 h-4 text-text-secondary" />
           <span>{exporting === 'print' ? 'Preparing...' : 'Print'}</span>
         </Button>
       </div>
@@ -434,20 +434,20 @@ export default function ExportButtons({
         >
           <div className="space-y-6">
             {/* Summary Cards */}
-            <div className="grid grid-cols-3 gap-4 p-4 bg-slate-50 rounded border border-slate-200">
+            <div className="grid grid-cols-3 gap-4 p-4 bg-surface-2 rounded border border-border-default">
               <div>
-                <div className="text-xs uppercase text-slate-500 font-semibold">Total Expenses</div>
-                <div className="text-lg font-bold text-slate-800">
+                <div className="text-xs uppercase text-text-muted font-semibold">Total Expenses</div>
+                <div className="text-lg font-bold text-text-primary">
                   {formatCurrency ? formatCurrency(printTotalAmount) : printTotalAmount}
                 </div>
               </div>
               <div>
-                <div className="text-xs uppercase text-slate-500 font-semibold">Expense Count</div>
-                <div className="text-lg font-bold text-slate-800">{activePrintRecords.length}</div>
+                <div className="text-xs uppercase text-text-muted font-semibold">Expense Count</div>
+                <div className="text-lg font-bold text-text-primary">{activePrintRecords.length}</div>
               </div>
               <div>
-                <div className="text-xs uppercase text-slate-500 font-semibold">Average Expense</div>
-                <div className="text-lg font-bold text-slate-800">
+                <div className="text-xs uppercase text-text-muted font-semibold">Average Expense</div>
+                <div className="text-lg font-bold text-text-primary">
                   {formatCurrency ? formatCurrency(printAvgExpense) : printAvgExpense.toFixed(2)}
                 </div>
               </div>
@@ -455,46 +455,46 @@ export default function ExportButtons({
 
             {/* Table of Records */}
             <div>
-              <table className="w-full text-xs text-left border-collapse border border-slate-200">
+              <table className="w-full text-xs text-left border-collapse border border-border-default">
                 <thead>
-                  <tr className="bg-slate-100 text-slate-700">
-                    <th className="p-2 border border-slate-200">Date</th>
-                    <th className="p-2 border border-slate-200">Category</th>
-                    <th className="p-2 border border-slate-200">Description</th>
-                    <th className="p-2 border border-slate-200 text-right">Amount</th>
-                    <th className="p-2 border border-slate-200">Payment</th>
-                    <th className="p-2 border border-slate-200">Recorded By</th>
+                  <tr className="bg-surface-2 text-text-secondary">
+                    <th className="p-2 border border-border-default">Date</th>
+                    <th className="p-2 border border-border-default">Category</th>
+                    <th className="p-2 border border-border-default">Description</th>
+                    <th className="p-2 border border-border-default text-right">Amount</th>
+                    <th className="p-2 border border-border-default">Payment</th>
+                    <th className="p-2 border border-border-default">Recorded By</th>
                   </tr>
                 </thead>
                 <tbody>
                   {activePrintRecords.map((e, idx) => (
-                    <tr key={e.id || idx} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
-                      <td className="p-2 border border-slate-200">
+                    <tr key={e.id || idx} className={idx % 2 === 1 ? 'bg-surface-2' : 'bg-surface'}>
+                      <td className="p-2 border border-border-default">
                         {e.date ? new Date(e.date).toLocaleDateString() : '—'}
                       </td>
-                      <td className="p-2 border border-slate-200 capitalize">
+                      <td className="p-2 border border-border-default capitalize">
                         {(e.category || '').replace(/_/g, ' ')}
                       </td>
-                      <td className="p-2 border border-slate-200">{e.description || '—'}</td>
-                      <td className="p-2 border border-slate-200 text-right font-medium">
+                      <td className="p-2 border border-border-default">{e.description || '—'}</td>
+                      <td className="p-2 border border-border-default text-right font-medium">
                         {formatCurrency ? formatCurrency(e.amount || 0) : String(e.amount || 0)}
                       </td>
-                      <td className="p-2 border border-slate-200 capitalize">
+                      <td className="p-2 border border-border-default capitalize">
                         {(e.paymentMethod || '').replace(/_/g, ' ')}
                       </td>
-                      <td className="p-2 border border-slate-200">
+                      <td className="p-2 border border-border-default">
                         {e.recordedBy?.name || e.employee?.firstName || e.user?.name || '—'}
                       </td>
                     </tr>
                   ))}
-                  <tr className="bg-slate-100 font-bold">
-                    <td className="p-2 border border-slate-200" colSpan="3">
+                  <tr className="bg-surface-2 font-bold">
+                    <td className="p-2 border border-border-default" colSpan="3">
                       TOTAL
                     </td>
-                    <td className="p-2 border border-slate-200 text-right">
+                    <td className="p-2 border border-border-default text-right">
                       {formatCurrency ? formatCurrency(printTotalAmount) : printTotalAmount}
                     </td>
-                    <td className="p-2 border border-slate-200" colSpan="2" />
+                    <td className="p-2 border border-border-default" colSpan="2" />
                   </tr>
                 </tbody>
               </table>
