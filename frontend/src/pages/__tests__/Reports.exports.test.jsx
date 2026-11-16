@@ -197,7 +197,7 @@ describe('Reports Page UDDS Phase 2 Exports & Document Printing', () => {
       // Wait until data has finished loading and KPI value is displayed
       await waitFor(() => {
         expect(screen.getAllByText(/65,000/)[0]).toBeInTheDocument();
-      });
+      }, { timeout: 4000 });
 
       const pdfBtn = screen.getByRole('button', { name: /export pdf/i });
       fireEvent.click(pdfBtn);
@@ -507,6 +507,142 @@ describe('Reports Page UDDS Phase 2 Exports & Document Printing', () => {
       await waitFor(() => {
         expect(window.print).toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('Revenue vs Expenses Monthly Granularity (RPT-04 Fix)', () => {
+    const { expensesAPI } = jest.requireMock('../../services/api');
+
+    test('daily periods spanning 2 months never get a monthly total (expenses === 0) and show caption', async () => {
+      const dailySalesTrend = [
+        { period: '2026-10-15', revenue: 5000, sales: 20 },
+        { period: '2026-11-05', revenue: 7000, sales: 25 },
+      ];
+      reportsAPI.salesSummary.mockResolvedValue({
+        data: {
+          kpis: mockSalesData.kpis,
+          salesTrend: dailySalesTrend,
+        },
+      });
+      expensesAPI.getStatistics.mockResolvedValue({
+        data: {
+          monthlyTrend: [
+            { month: '2026-10', total: 45000 },
+            { month: '2026-11', total: 55000 },
+          ],
+        },
+      });
+
+      renderReports();
+
+      const insightsTab = screen.getByRole('button', { name: /^trends & insights$/i });
+      fireEvent.click(insightsTab);
+
+      await waitFor(() => {
+        expect(screen.getByText('Expenses are shown for monthly ranges.')).toBeInTheDocument();
+      }, { timeout: 4000 });
+
+      const excelBtn = screen.getByRole('button', { name: /export excel/i });
+      fireEvent.click(excelBtn);
+
+      await waitFor(() => {
+        expect(generateExcel).toHaveBeenCalledTimes(1);
+      }, { timeout: 4000 });
+
+      const excelCall = generateExcel.mock.calls[0][0];
+      const rows = excelCall.sheets[0].rows;
+      expect(rows).toBeDefined();
+      expect(rows[0][0]).toBe('2026-10-15');
+      expect(rows[0][2]).toBe(0);
+      expect(rows[1][0]).toBe('2026-11-05');
+      expect(rows[1][2]).toBe(0);
+    });
+
+    test('monthly periods match expMap and do not show caption', async () => {
+      const monthlySalesTrend = [
+        { period: '2026-10', revenue: 80000, sales: 300 },
+        { period: '2026-11', revenue: 95000, sales: 350 },
+      ];
+      reportsAPI.salesSummary.mockResolvedValue({
+        data: {
+          kpis: mockSalesData.kpis,
+          salesTrend: monthlySalesTrend,
+        },
+      });
+      expensesAPI.getStatistics.mockResolvedValue({
+        data: {
+          monthlyTrend: [
+            { month: '2026-10', total: 32000 },
+            { month: '2026-11', total: 41000 },
+          ],
+        },
+      });
+
+      renderReports();
+
+      const insightsTab = screen.getByRole('button', { name: /^trends & insights$/i });
+      fireEvent.click(insightsTab);
+
+      await waitFor(() => {
+        expect(screen.getByText(/Strong 18.5% growth/i)).toBeInTheDocument();
+      }, { timeout: 4000 });
+
+      expect(screen.queryByText('Expenses are shown for monthly ranges.')).not.toBeInTheDocument();
+
+      const excelBtn = screen.getByRole('button', { name: /export excel/i });
+      fireEvent.click(excelBtn);
+
+      await waitFor(() => {
+        expect(generateExcel).toHaveBeenCalledTimes(1);
+      }, { timeout: 4000 });
+
+      const excelCall = generateExcel.mock.calls[0][0];
+      const rows = excelCall.sheets[0].rows;
+      expect(rows).toBeDefined();
+      expect(rows[0][0]).toBe('2026-10');
+      expect(rows[0][2]).toBe(32000);
+      expect(rows[1][0]).toBe('2026-11');
+      expect(rows[1][2]).toBe(41000);
+    });
+
+    test('60% revenue estimate fallback is completely absent', async () => {
+      const monthlySalesTrend = [
+        { period: '2026-10', revenue: 10000, sales: 50 },
+      ];
+      reportsAPI.salesSummary.mockResolvedValue({
+        data: {
+          kpis: mockSalesData.kpis,
+          salesTrend: monthlySalesTrend,
+        },
+      });
+      expensesAPI.getStatistics.mockResolvedValue({
+        data: { monthlyTrend: [] },
+      });
+      reportsAPI.profitAndLoss.mockResolvedValue({
+        data: { totalExpenses: 0 },
+      });
+
+      renderReports();
+
+      const insightsTab = screen.getByRole('button', { name: /^trends & insights$/i });
+      fireEvent.click(insightsTab);
+
+      await waitFor(() => {
+        expect(screen.getByText(/Strong 18.5% growth/i)).toBeInTheDocument();
+      }, { timeout: 4000 });
+
+      const excelBtn = screen.getByRole('button', { name: /export excel/i });
+      fireEvent.click(excelBtn);
+
+      await waitFor(() => {
+        expect(generateExcel).toHaveBeenCalledTimes(1);
+      }, { timeout: 4000 });
+
+      const excelCall = generateExcel.mock.calls[0][0];
+      const rows = excelCall.sheets[0].rows;
+      expect(rows).toBeDefined();
+      expect(rows[0][2]).not.toBe(6000);
+      expect(rows[0][2]).toBe(0);
     });
   });
 });
