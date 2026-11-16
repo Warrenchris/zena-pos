@@ -19,7 +19,7 @@ export async function submitSaleWithReceiptRetry({
   let attempt = 0;
   let attemptData = saleData;
   let attemptReceiptNumber = receiptNumber;
-  while (true) {
+  for (;;) {
     try {
       const response = await api.post(endpoint, attemptData, {
         headers: { 'Idempotency-Key': idempotencyKey }
