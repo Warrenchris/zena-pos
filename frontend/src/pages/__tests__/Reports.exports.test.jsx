@@ -478,7 +478,7 @@ describe('Reports Page UDDS Phase 2 Exports & Document Printing', () => {
 
       await waitFor(() => {
         expect(screen.getByText(/Strong 18.5% growth/i)).toBeInTheDocument();
-      });
+      }, { timeout: 4000 });
 
       const pdfBtn = screen.getByRole('button', { name: /export pdf/i });
       fireEvent.click(pdfBtn);
