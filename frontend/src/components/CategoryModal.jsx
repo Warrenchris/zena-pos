@@ -146,7 +146,7 @@ export default function CategoryModal({ category, onClose, defaultParentId = nul
             </h3>
             <button
               onClick={onClose}
-              className="text-white/60 hover:text-white/90 rounded-lg p-1.5 hover:bg-white/10"
+              className="touch-target inline-flex items-center justify-center text-white/60 hover:text-white/90 rounded-lg p-2.5 hover:bg-white/10"
               aria-label="Close"
               title="Close"
             >

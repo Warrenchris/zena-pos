@@ -430,7 +430,7 @@ export default function DashboardInsightsCarousel({
                 type="button"
                 onClick={handlePrev}
                 aria-label="Previous insight"
-                className="p-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 <ChevronLeftIcon className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -438,7 +438,7 @@ export default function DashboardInsightsCarousel({
                 type="button"
                 onClick={handleNext}
                 aria-label="Next insight"
-                className="p-1 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 <ChevronRightIcon className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

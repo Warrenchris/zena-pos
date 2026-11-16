@@ -37,6 +37,7 @@ const {
 const { isIntegerId } = require('../utils/idKind');
 const { REALIZED_SALE_FILTER, withSaleFilter } = require('../constants/saleFilters');
 const { generateNextInvoiceNumber } = require('../utils/invoiceSequence');
+const { aggregateAndLockInventory, decrementAggregatedInventory } = require('../utils/inventoryHelpers');
 
 const round2 = (num) => Math.round((parseFloat(num || 0) + Number.EPSILON) * 100) / 100;
 
@@ -779,6 +780,13 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
     const existingByReceipt = await Sale.findOne({ where: { shopId, receiptNumber } });
     if (existingByReceipt) {
       if (cleanIdempotencyKey && existingByReceipt.idempotencyKey === cleanIdempotencyKey) {
+        const existingHash = existingByReceipt.metadata?.requestHash;
+        if (existingHash && existingHash !== requestHash) {
+          const err = new Error('The idempotency key was already used with a different request.');
+          err.statusCode = 409;
+          err.code = 'IDEMPOTENCY_KEY_REUSED';
+          throw err;
+        }
         return existingByReceipt;
       }
       const err = new Error("Receipt number '" + receiptNumber + "' already exists for this shop with a different idempotency key.");
@@ -800,6 +808,13 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
     const existingByToken = await Sale.findOne({ where: { receiptTokenHash } });
     if (existingByToken) {
       if (cleanIdempotencyKey && existingByToken.idempotencyKey === cleanIdempotencyKey) {
+        const existingHash = existingByToken.metadata?.requestHash;
+        if (existingHash && existingHash !== requestHash) {
+          const err = new Error('The idempotency key was already used with a different request.');
+          err.statusCode = 409;
+          err.code = 'IDEMPOTENCY_KEY_REUSED';
+          throw err;
+        }
         return existingByToken;
       }
       const err = new Error("Receipt token already exists with a different idempotency key.");
@@ -834,51 +849,17 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
 
   const executeSaleCreation = async (t) => {
     let grossSubtotal = 0;
-    const lockedProducts = [];
     const intermediateItems = [];
 
-    // Sort items by productId ascending before acquiring Inventory row locks.
-    // This matches the lock-acquisition order used by processRefund and
-    // restoreSaleInventoryIfNeeded, preventing lock-inversion deadlocks when
-    // a concurrent checkout and refund/cancellation share overlapping products (H-01).
-    // A shallow copy is used so the caller's original array is never mutated in place.
-    const sortedItems = [...items].sort((a, b) => Number(a.productId) - Number(b.productId));
+    const { lockedProducts, productMap } = await aggregateAndLockInventory({
+      shopId,
+      organizationId,
+      items,
+      transaction: t
+    });
 
-    for (const item of sortedItems) {
-      const product = await Product.findOne({
-        where: organizationId ? { id: item.productId, active: true, organizationId } : { id: item.productId, active: true, shopId },
-        include: [{ model: Category, attributes: ['id', 'taxCategory'] }],
-        transaction: t
-      });
-
-      if (!product) {
-        const err = new Error(`Product ${item.productId} not found`);
-        err.statusCode = 400;
-        throw err;
-      }
-
-      let inventory = await Inventory.findOne({
-        where: { productId: product.id, shopId },
-        lock: t.LOCK.UPDATE,
-        transaction: t
-      });
-
-      if (!inventory) {
-        logger.warn(`[createSaleInternal] No inventory row found for productId ${product.id} and shopId ${shopId}. Creating explicit default.`);
-        inventory = await Inventory.create({
-          productId: product.id,
-          shopId,
-          stockQuantity: 0,
-          reorderPoint: 10
-        }, { transaction: t });
-      }
-
-      if (inventory.stockQuantity < item.quantity) {
-        const err = new Error(`Insufficient stock for product: ${product.name}`);
-        err.statusCode = 409;
-        throw err;
-      }
-
+    for (const item of items) {
+      const product = productMap.get(Number(item.productId));
       const itemPrice = parseFloat(product.price);
       const itemQuantity = parseInt(item.quantity, 10);
       const itemGross = itemPrice * itemQuantity;
@@ -889,8 +870,6 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       // Determine effective tax category and tax rate (Product -> Category -> 'standard')
       const effectiveTaxCategory = product.taxCategory || product.Category?.taxCategory || 'standard';
       const itemTaxRate = effectiveTaxCategory === 'standard' ? shopTaxRate : 0.00;
-
-      lockedProducts.push({ product, inventory, item, itemPrice, itemSubtotal: itemGross });
 
       intermediateItems.push({
         product,
@@ -1001,6 +980,8 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
         : null;
 
     const sale = await Sale.create({
+      status: 'completed',
+      saleStatus: 'completed',
       invoiceNumber,
       receiptNumber: receiptNumber || null,
       receiptTokenHash: receiptTokenHash || null,
@@ -1064,25 +1045,15 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       }, { transaction: t })
     ));
 
-    // Decrement stock on Inventory
-    for (const { product, inventory, item } of lockedProducts) {
-      const prevStock = parseFloat(inventory.stockQuantity || 0);
-      const newStock = prevStock - item.quantity;
-      await inventory.update({ stockQuantity: newStock }, { transaction: t });
-
-      await StockMovement.create({
-        shopId,
-        organizationId: organizationId || product.organizationId,
-        productId: product.id,
-        quantity: -item.quantity,
-        previousStock: prevStock,
-        newStock: newStock,
-        type: 'SALE',
-        reference: invoiceNumber,
-        userId: !user?.isEmployee ? resolvedUserId : null,
-        employeeId: user?.isEmployee ? user.id : null
-      }, { transaction: t });
-    }
+    // Decrement stock on Inventory once per aggregated product
+    await decrementAggregatedInventory({
+      lockedProducts,
+      shopId,
+      organizationId,
+      invoiceNumber,
+      user,
+      transaction: t
+    });
 
     const SalePayment = require('../models/SalePayment');
     await SalePayment.create({
@@ -1229,31 +1200,6 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
   });
 
   return completeSale;
-};
-
-// Update sale payment status
-exports.updatePaymentStatus = async (req, res) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({ errors: errors.array() });
-    }
-
-    const { paymentStatus } = req.body;
-    const sale = await Sale.findOne({
-      where: { id: req.params.id, shopId: req.shopId || req.user.shopId }
-    });
-
-    if (!sale) {
-      return res.status(404).json({ error: 'Sale not found' });
-    }
-
-    await sale.update({ paymentStatus });
-    invalidateAnalyticsCache(sale.shopId || req.shopId || req.user.shopId);
-    res.json(sale);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to update payment status' });
-  }
 };
 
 // Get cashier-specific sales statistics

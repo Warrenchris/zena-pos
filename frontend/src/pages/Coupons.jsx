@@ -360,7 +360,7 @@ export default function Coupons() {
           <button
             type="button"
             onClick={(e) => handleCopyCode(val, e)}
-            className="p-1 text-text-muted hover:text-primary transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 text-text-muted hover:text-primary transition-colors"
             title="Copy Code"
           >
             {copiedCode === val ? (
@@ -446,7 +446,7 @@ export default function Coupons() {
           <button
             type="button"
             onClick={(e) => handleToggleStatus(row, e)}
-            className={`p-1.5 rounded-lg transition-colors ${row.isActive ? 'text-success hover:bg-success/10' : 'text-text-muted hover:bg-surface-2'}`}
+            className={`touch-target inline-flex items-center justify-center p-2.5 rounded-lg transition-colors ${row.isActive ? 'text-success hover:bg-success/10' : 'text-text-muted hover:bg-surface-2'}`}
             title={row.isActive ? 'Deactivate Coupon' : 'Activate Coupon'}
           >
             {row.isActive ? <CheckCircleIcon className="h-4 w-4" /> : <XCircleIcon className="h-4 w-4" />}
@@ -455,7 +455,7 @@ export default function Coupons() {
           <button
             type="button"
             onClick={(e) => handleOpenEditModal(row, e)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="Edit Coupon"
           >
             <PencilSquareIcon className="h-4 w-4" />
@@ -464,7 +464,7 @@ export default function Coupons() {
           <button
             type="button"
             onClick={(e) => handleDeleteCoupon(row.id, row.code, e)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
             title="Delete Coupon"
           >
             <TrashIcon className="h-4 w-4" />

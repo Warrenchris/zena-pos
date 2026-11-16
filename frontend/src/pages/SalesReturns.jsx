@@ -617,14 +617,14 @@ export default function SalesReturns() {
         <div className="flex items-center space-x-2">
           <button
             onClick={() => setSelectedReturn(row)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="View Return Details"
           >
             <EyeIcon className="h-4 w-4" />
           </button>
           <button
             onClick={() => handleFetchCreditNote(row.saleId)}
-            className="p-1.5 rounded-lg text-primary hover:bg-primary/10 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-primary hover:bg-primary/10 transition-colors"
             title="View Credit Note"
           >
             <DocumentTextIcon className="h-4 w-4" />

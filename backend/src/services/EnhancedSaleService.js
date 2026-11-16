@@ -15,6 +15,8 @@ const { WALK_IN_CUSTOMER_NAME } = require('../constants/customer');
 const { discountRequiresApproval, verifyDiscountApprovalIfNeeded } = require('../utils/discountApproval');
 const { invalidateShopProductCache } = require('./productCache');
 const { normalizeIdempotencyKey, generateSaleFingerprint, isIdempotencyUniqueError } = require('../utils/idempotencyUtils');
+const { generateNextInvoiceNumber } = require('../utils/invoiceSequence');
+const { aggregateAndLockInventory, decrementAggregatedInventory } = require('../utils/inventoryHelpers');
 
 class EnhancedSaleService {
   constructor() {
@@ -168,49 +170,21 @@ class EnhancedSaleService {
     const t = await sequelize.transaction();
     try {
       // Calculate serverTotal and verify stock
+      const { lockedProducts, productMap } = await aggregateAndLockInventory({
+        shopId,
+        organizationId,
+        items,
+        transaction: t
+      });
+
       let subtotal = 0;
-      const lockedProducts = [];
       const saleItems = [];
 
       for (const item of items) {
-        const product = await Product.findOne({
-          where: organizationId ? { id: item.productId, active: true, organizationId } : { id: item.productId, active: true, shopId },
-          transaction: t
-        });
-
-        if (!product) {
-          const err = new Error(`Product ${item.productId} not found`);
-          err.statusCode = 400;
-          throw err;
-        }
-
-        let inventory = await Inventory.findOne({
-          where: { productId: product.id, shopId },
-          lock: t.LOCK.UPDATE,
-          transaction: t
-        });
-
-        if (!inventory) {
-          logger.warn(`[EnhancedSaleService] No inventory row found for productId ${product.id} and shopId ${shopId}. Creating explicit default.`);
-          inventory = await Inventory.create({
-            productId: product.id,
-            shopId,
-            stockQuantity: 0,
-            reorderPoint: 10
-          }, { transaction: t });
-        }
-
-        if (inventory.stockQuantity < item.quantity) {
-          const err = new Error(`Insufficient stock for product: ${product.name}`);
-          err.statusCode = 409;
-          throw err;
-        }
-
+        const product = productMap.get(Number(item.productId));
         const itemPrice = product.price;
         const itemSubtotal = itemPrice * item.quantity;
         subtotal += itemSubtotal;
-
-        lockedProducts.push({ product, inventory, item, itemPrice, itemSubtotal });
 
         const itemDiscountAmount = parseFloat(item.discount || 0);
         saleItems.push({
@@ -273,27 +247,8 @@ class EnhancedSaleService {
         throw err;
       }
 
-      // Generate invoiceNumber
-      const date = new Date();
-      const dateStr = date.toISOString().slice(0, 10).replace(/-/g, '');
-
-      const [lastSale] = await Sale.findAll({
-        where: {
-          invoiceNumber: { [Op.like]: `${dateStr}-%` },
-          shopId
-        },
-        order: [['invoiceNumber', 'DESC']],
-        limit: 1,
-        lock: t.LOCK.UPDATE,
-        transaction: t
-      });
-
-      let sequence = '0001';
-      if (lastSale) {
-        const lastSequence = parseInt(lastSale.invoiceNumber.split('-')[1], 10);
-        sequence = String(lastSequence + 1).padStart(4, '0');
-      }
-      const invoiceNumber = `${dateStr}-${sequence}`;
+      // Generate invoiceNumber using atomic sequence utility
+      const invoiceNumber = await generateNextInvoiceNumber({ shopId, transaction: t });
 
       // Resolve userId
       const jwtId = user?.id;
@@ -320,10 +275,20 @@ class EnhancedSaleService {
           throw err;
         }
         const existingByReceipt = await Sale.findOne({ where: { shopId, receiptNumber: body.receiptNumber } });
-        if (existingByReceipt && (!idempotencyKey || existingByReceipt.idempotencyKey !== idempotencyKey)) {
+        if (existingByReceipt && (!cleanIdempotencyKey || existingByReceipt.idempotencyKey !== cleanIdempotencyKey)) {
           const err = new Error(`Receipt number '${body.receiptNumber}' already exists for this shop with a different idempotency key.`);
           err.statusCode = 409;
           err.code = 'RECEIPT_NUMBER_ALREADY_EXISTS';
+          throw err;
+        }
+      }
+
+      if (receiptTokenHash) {
+        const existingByToken = await Sale.findOne({ where: { receiptTokenHash } });
+        if (existingByToken && (!cleanIdempotencyKey || existingByToken.idempotencyKey !== cleanIdempotencyKey)) {
+          const err = new Error('Receipt token already exists with a different idempotency key.');
+          err.statusCode = 409;
+          err.code = 'RECEIPT_TOKEN_ALREADY_EXISTS';
           throw err;
         }
       }
@@ -332,6 +297,8 @@ class EnhancedSaleService {
 
       // Insert Sales row
       const newSale = await Sale.create({
+        status: 'completed',
+        saleStatus: 'completed',
         receiptNumber: body.receiptNumber || null,
         receiptTokenHash,
         cashierName: cashierNameSnapshot,
@@ -376,27 +343,15 @@ class EnhancedSaleService {
         }, { transaction: t })
       ));
 
-      // Decrement stock on Inventory
-      for (const { product, inventory, item } of lockedProducts) {
-        const prevStock = parseFloat(inventory.stockQuantity || 0);
-        const newStock = prevStock - item.quantity;
-        await inventory.update({ stockQuantity: newStock }, { transaction: t });
-
-        const validUserId = (!user?.isEmployee && typeof user?.id === 'number') ? user.id : null;
-        const validEmployeeId = user?.isEmployee ? user.id : null;
-        await StockMovement.create({
-          shopId,
-          organizationId: organizationId || product.organizationId,
-          productId: product.id,
-          quantity: -item.quantity,
-          previousStock: prevStock,
-          newStock: newStock,
-          type: 'SALE',
-          reference: invoiceNumber,
-          userId: validUserId,
-          employeeId: validEmployeeId
-        }, { transaction: t });
-      }
+      // Decrement stock on Inventory once per aggregated product
+      await decrementAggregatedInventory({
+        lockedProducts,
+        shopId,
+        organizationId,
+        invoiceNumber,
+        user,
+        transaction: t
+      });
 
       // Insert SalePayments rows
       await Promise.all(payments.map(pay =>
@@ -506,7 +461,7 @@ class EnhancedSaleService {
       } catch (rollbackErr) {
         // Ignore rollback failure to let the original error propagate
       }
-      if (cleanIdempotencyKey && isIdempotencyUniqueError(error)) {
+      if (cleanIdempotencyKey && (isIdempotencyUniqueError(error) || error.name === 'SequelizeUniqueConstraintError' || error.parent?.code === 'ER_DUP_ENTRY' || error.original?.code === 'ER_DUP_ENTRY')) {
         const concurrentSale = await Sale.findOne({
           where: { idempotencyKey: cleanIdempotencyKey, shopId },
           include: this.defaultIncludes

@@ -65,14 +65,14 @@ export default function CartPanel({
                   <button
                     onClick={() => onUpdateQuantity(item, item.quantity - 1)}
                     disabled={item.quantity <= 1}
-                    className="p-1 rounded-lg bg-gray-800 text-gray-400 hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg bg-gray-800 text-gray-400 hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <MinusIcon className="h-4 w-4" />
                   </button>
                   <span className="w-8 text-center text-gray-300">{item.quantity}</span>
                   <button
                     onClick={() => onUpdateQuantity(item, item.quantity + 1)}
-                    className="p-1 rounded-lg bg-gray-800 text-gray-400 hover:bg-gray-700"
+                    className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg bg-gray-800 text-gray-400 hover:bg-gray-700"
                   >
                     <PlusIcon className="h-4 w-4" />
                   </button>

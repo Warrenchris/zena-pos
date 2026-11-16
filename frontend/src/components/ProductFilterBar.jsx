@@ -34,13 +34,13 @@ export default function ProductFilterBar({ categories, selectedCategory, onCateg
       {/* View Controls */}
       <div className="flex items-center space-x-2">
         <button
-          className="p-2 rounded-lg bg-black/30 text-gray-300 hover:bg-brand-yellow/20 transition-colors duration-300"
+          className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg bg-black/30 text-gray-300 hover:bg-brand-yellow/20 transition-colors duration-300"
           onClick={() => onViewChange('grid')}
         >
           <ViewColumnsIcon className="h-5 w-5" />
         </button>
         <button
-          className="p-2 rounded-lg bg-black/30 text-gray-300 hover:bg-brand-yellow/20 transition-colors duration-300"
+          className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg bg-black/30 text-gray-300 hover:bg-brand-yellow/20 transition-colors duration-300"
           onClick={() => onViewChange('list')}
         >
           <FunnelIcon className="h-5 w-5" />

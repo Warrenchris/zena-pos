@@ -44,7 +44,7 @@ export default function CustomerDetailModal({ customer, onClose }) {
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-2 text-yellow-400/70 hover:text-yellow-300 hover:bg-yellow-500/10 transition-colors"
+            className="touch-target inline-flex items-center justify-center rounded-lg p-2.5 text-yellow-400/70 hover:text-yellow-300 hover:bg-yellow-500/10 transition-colors"
             aria-label="Close"
           >
             <XMarkIcon className="h-5 w-5" />

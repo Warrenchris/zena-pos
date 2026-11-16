@@ -638,7 +638,7 @@ export default function PurchaseOrders() {
                               setSelectedPo(po);
                               setShowDetailModal(true);
                             }}
-                            className="p-1.5 rounded-lg text-text-muted hover:text-primary hover:bg-primary/10 transition-colors"
+                            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-primary hover:bg-primary/10 transition-colors"
                             title="View Details"
                           >
                             <EyeIcon className="h-4 w-4" />
@@ -647,7 +647,7 @@ export default function PurchaseOrders() {
                             <button
                               type="button"
                               onClick={() => handleCancelPo(po)}
-                              className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+                              className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
                               title="Cancel PO"
                             >
                               <XMarkIcon className="h-4 w-4" />
@@ -657,7 +657,7 @@ export default function PurchaseOrders() {
                             <button
                               type="button"
                               onClick={() => handleDeletePo(po)}
-                              className="p-1.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
+                              className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-danger hover:bg-danger/10 transition-colors"
                               title="Delete PO"
                             >
                               <TrashIcon className="h-4 w-4" />
@@ -876,7 +876,7 @@ export default function PurchaseOrders() {
                           <button
                             type="button"
                             onClick={() => handleRemoveLineItem(idx)}
-                            className="text-danger hover:bg-danger/10 p-1 rounded-lg"
+                            className="touch-target inline-flex items-center justify-center text-danger hover:bg-danger/10 p-2.5 rounded-lg"
                           >
                             <XMarkIcon className="h-4 w-4" />
                           </button>

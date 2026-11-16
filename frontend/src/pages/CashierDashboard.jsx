@@ -50,6 +50,7 @@ import MetricCard from '../components/pos/MetricCard';
 import { usePersistedCart } from '../hooks/usePersistedCart';
 import { getNextReceiptNumber, bumpAndGetNextReceiptNumber } from '../offline/offlineNumbering';
 import { prepareSalePayload } from '../sales/prepareSalePayload';
+import { submitSaleWithReceiptRetry } from '../sales/submitSaleWithReceiptRetry';
 import { saleWithLinkedCustomer } from '../sales/linkedCustomer';
 import { generateReceiptToken } from '../utils/receiptToken';
 import { calculateChange, roundToTwoDecimals, isCashPaymentValid } from '../utils/changeCalculation';
@@ -1116,26 +1117,15 @@ export default function CashierDashboard() {
 
     let finalReceiptNumber = receiptNumber;
     try {
-      let response;
-      try {
-        // Call API with Idempotency-Key header
-        response = await api.post('/api/sales', saleData, {
-          headers: { 'Idempotency-Key': idempotencyKey }
-        });
-      } catch (postErr) {
-        const isCollision = postErr.response?.status === 409 &&
-          (postErr.response?.data?.code === 'RECEIPT_NUMBER_ALREADY_EXISTS' ||
-           String(postErr.response?.data?.error || postErr.response?.data?.message || '').toLowerCase().includes('receipt number'));
-        if (isCollision) {
-          finalReceiptNumber = await bumpAndGetNextReceiptNumber();
-          const retriedSaleData = { ...saleData, receiptNumber: finalReceiptNumber };
-          response = await api.post('/api/sales', retriedSaleData, {
-            headers: { 'Idempotency-Key': idempotencyKey }
-          });
-        } else {
-          throw postErr;
-        }
-      }
+      const { response, finalReceiptNumber: successfulReceiptNumber } = await submitSaleWithReceiptRetry({
+        api,
+        saleData,
+        idempotencyKey,
+        receiptNumber,
+        currentSale,
+        bumpAndGetNextReceiptNumber
+      });
+      finalReceiptNumber = successfulReceiptNumber;
 
       // Success — snapshot sale data for receipt screen before resetting
       setCompletedSale({
@@ -1508,7 +1498,7 @@ export default function CashierDashboard() {
                           <button
                             type="button"
                             onClick={() => setShowCustomerModal(true)}
-                            className="text-[11px] font-semibold text-primary bg-primary/10 hover:bg-primary/20 px-2 py-0.5 rounded-md transition-colors flex items-center space-x-1 shrink-0 whitespace-nowrap"
+                            className="relative after:content-[''] after:absolute after:-inset-x-2 after:-inset-y-3 text-[11px] font-semibold text-primary bg-primary/10 hover:bg-primary/20 px-2 py-0.5 rounded-md transition-colors flex items-center space-x-1 shrink-0 whitespace-nowrap"
                             title="Set or change customer info"
                           >
                             <PencilSquareIcon className="h-3 w-3" />
@@ -1763,7 +1753,7 @@ export default function CashierDashboard() {
                       <button
                         type="button"
                         onClick={() => handleClearCart(false)}
-                        className="p-2 text-text-muted hover:text-danger hover:bg-danger/10 rounded-xl transition-colors"
+                        className="touch-target inline-flex items-center justify-center p-2.5 text-text-muted hover:text-danger hover:bg-danger/10 rounded-xl transition-colors"
                         title="Clear cart"
                       >
                         <TrashIcon className="h-5 w-5" />
@@ -1796,7 +1786,7 @@ export default function CashierDashboard() {
                                   <button
                                     type="button"
                                     onClick={() => handleOpenItemDiscount(item)}
-                                    className="text-[11px] font-semibold text-success bg-success/15 px-1.5 py-0.5 rounded-md hover:bg-success/25 transition-colors flex items-center space-x-1"
+                                    className="relative after:content-[''] after:absolute after:-inset-x-2 after:-inset-y-3 text-[11px] font-semibold text-success bg-success/15 px-1.5 py-0.5 rounded-md hover:bg-success/25 transition-colors flex items-center space-x-1"
                                     title="Edit item discount"
                                   >
                                     <TagIcon className="h-3 w-3 inline" />
@@ -1806,7 +1796,7 @@ export default function CashierDashboard() {
                                   <button
                                     type="button"
                                     onClick={() => handleOpenItemDiscount(item)}
-                                    className="text-[11px] text-text-muted hover:text-primary hover:underline transition-colors"
+                                    className="relative after:content-[''] after:absolute after:-inset-x-2 after:-inset-y-3 text-[11px] text-text-muted hover:text-primary hover:underline transition-colors"
                                     title="Add discount to this line item"
                                   >
                                     + Discount
@@ -1836,7 +1826,7 @@ export default function CashierDashboard() {
                               <button
                                 type="button"
                                 onClick={withTrustedClick(() => removeFromCart(item.id))}
-                                className="p-1 text-danger hover:bg-danger/10 rounded-lg transition-colors ml-1"
+                                className="touch-target inline-flex items-center justify-center p-2.5 text-danger hover:bg-danger/10 rounded-lg transition-colors ml-1"
                               >
                                 <XMarkIcon className="h-4 w-4" />
                               </button>
@@ -1882,7 +1872,7 @@ export default function CashierDashboard() {
                         <button
                           type="button"
                           onClick={() => commitRemoval(undoToast.itemId)}
-                          className="text-text-secondary hover:text-text-primary p-1"
+                          className="touch-target inline-flex items-center justify-center text-text-secondary hover:text-text-primary p-2.5"
                           title="Dismiss"
                         >
                           <XMarkIcon className="h-3.5 w-3.5" />
@@ -1913,7 +1903,7 @@ export default function CashierDashboard() {
                             <button
                               type="button"
                               onClick={handleRemoveCartDiscount}
-                              className="p-1 text-danger hover:bg-danger/10 rounded-lg transition-colors shrink-0"
+                              className="touch-target inline-flex items-center justify-center p-2.5 text-danger hover:bg-danger/10 rounded-lg transition-colors shrink-0"
                               title="Remove cart discount"
                             >
                               <XMarkIcon className="h-4 w-4" />
@@ -1931,7 +1921,7 @@ export default function CashierDashboard() {
                             <button
                               type="button"
                               onClick={handleRemoveCoupon}
-                              className="p-1 text-danger hover:bg-danger/10 rounded-lg transition-colors shrink-0"
+                              className="touch-target inline-flex items-center justify-center p-2.5 text-danger hover:bg-danger/10 rounded-lg transition-colors shrink-0"
                               title="Remove coupon"
                             >
                               <XMarkIcon className="h-4 w-4" />
@@ -1957,7 +1947,7 @@ export default function CashierDashboard() {
                             <button
                               type="button"
                               onClick={handleOpenCartDiscount}
-                              className="w-full text-center text-[11px] text-primary font-semibold hover:underline flex items-center justify-center space-x-1 py-1"
+                              className="touch-target w-full text-center text-[11px] text-primary font-semibold hover:underline flex items-center justify-center space-x-1 py-1"
                             >
                               <TagIcon className="h-3.5 w-3.5" />
                               <span>Apply Manual Discount to Cart</span>

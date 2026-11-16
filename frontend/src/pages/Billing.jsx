@@ -733,7 +733,7 @@ export default function Billing() {
             <button
               type="button"
               onClick={closeRenewalModal}
-              className="absolute top-4 right-4 text-text-muted hover:text-text-primary p-1 rounded-lg"
+              className="touch-target inline-flex items-center justify-center absolute top-4 right-4 text-text-muted hover:text-text-primary p-2.5 rounded-lg"
             >
               <XMarkIcon className="h-5 w-5" />
             </button>

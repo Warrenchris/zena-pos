@@ -17,8 +17,15 @@ router.post('/',
       const sale = await EnhancedSaleService.createSplitPaymentSale(req.body, req);
       res.status(201).json(sale);
     } catch (error) {
-      console.error('Error in split sale:', error);
-      res.status(error.statusCode || 500).json({ error: error.message || 'Failed to create split payment sale' });
+      const { UniqueConstraintError } = require('sequelize');
+      const status = error.statusCode
+        ? error.statusCode
+        : (error instanceof UniqueConstraintError || error.name === 'SequelizeUniqueConstraintError')
+          ? 409
+          : 500;
+      const body = { error: error.message || 'Failed to create split payment sale' };
+      if (error.code) body.code = error.code;
+      res.status(status).json(body);
     }
   }
 );

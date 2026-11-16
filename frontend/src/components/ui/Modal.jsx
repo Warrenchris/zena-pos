@@ -86,7 +86,7 @@ export default function Modal({
                       <button
                         type="button"
                         onClick={onClose}
-                        className="rounded-xl p-1.5 text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40"
+                        className="touch-target inline-flex items-center justify-center rounded-xl p-2.5 text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40"
                         aria-label="Close modal"
                       >
                         <XMarkIcon className="h-5 w-5" aria-hidden="true" />

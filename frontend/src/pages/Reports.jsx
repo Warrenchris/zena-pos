@@ -1040,7 +1040,7 @@ function IconButton({ title, onClick, icon }) {
       title={title}
       aria-label={title}
       onClick={onClick}
-      className="p-2 rounded-xl border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      className="touch-target inline-flex items-center justify-center p-2.5 rounded-xl border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
     >
       {icons[icon]}
     </button>

@@ -192,14 +192,14 @@ export default function Customers() {
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setSelectedCustomer(row)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="View Customer Profile"
           >
             <EyeIcon className="h-4 w-4" />
           </button>
           <button
             onClick={() => handleEdit(row)}
-            className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="Edit Customer"
           >
             <PencilIcon className="h-4 w-4" />
@@ -213,7 +213,7 @@ export default function Customers() {
           </button>
           <button
             onClick={() => handleDelete(row.id)}
-            className="p-1.5 rounded-lg text-danger hover:bg-danger/10 transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-danger hover:bg-danger/10 transition-colors"
             title="Delete Customer"
           >
             <TrashIcon className="h-4 w-4" />

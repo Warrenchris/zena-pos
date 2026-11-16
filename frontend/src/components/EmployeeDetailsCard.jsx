@@ -132,7 +132,7 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                   </div>
                   <button 
                     onClick={onClose} 
-                    className="p-2 rounded-lg hover:bg-surface-3 text-text-secondary hover:text-text-primary transition-colors" 
+                    className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg hover:bg-surface-3 text-text-secondary hover:text-text-primary transition-colors" 
                     aria-label="Close"
                   >
                     <XMarkIcon className="h-6 w-6" />
@@ -301,14 +301,14 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                                   <button
                                     onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                                     disabled={currentPage === 1}
-                                    className="p-1 rounded border border-border-input hover:bg-surface-3 disabled:opacity-50"
+                                    className="touch-target inline-flex items-center justify-center p-2.5 rounded border border-border-input hover:bg-surface-3 disabled:opacity-50"
                                   >
                                     <ChevronLeftIcon className="h-4 w-4" />
                                   </button>
                                   <button
                                     onClick={() => setCurrentPage(prev => Math.min(prev + 1, pagination.totalPages))}
                                     disabled={currentPage === pagination.totalPages}
-                                    className="p-1 rounded border border-border-input hover:bg-surface-3 disabled:opacity-50"
+                                    className="touch-target inline-flex items-center justify-center p-2.5 rounded border border-border-input hover:bg-surface-3 disabled:opacity-50"
                                   >
                                     <ChevronRightIcon className="h-4 w-4" />
                                   </button>

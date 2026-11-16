@@ -136,7 +136,7 @@ const NotificationDropdown = () => {
               )}
               <button
                 onClick={() => setIsOpen(false)}
-                className="text-text-muted hover:text-text-primary transition-colors p-1 rounded-md"
+                className="touch-target inline-flex items-center justify-center text-text-muted hover:text-text-primary transition-colors p-2.5 rounded-md"
               >
                 <XMarkIcon className="h-4 w-4" />
               </button>
@@ -179,7 +179,7 @@ const NotificationDropdown = () => {
                               {!notification.read && (
                                 <button
                                   onClick={() => handleMarkAsRead(notification.id)}
-                                  className="text-primary hover:text-primary-hover transition-colors p-1"
+                                  className="touch-target inline-flex items-center justify-center text-primary hover:text-primary-hover transition-colors p-2.5"
                                   title="Mark as read"
                                 >
                                   <CheckIcon className="h-4 w-4" />
@@ -187,7 +187,7 @@ const NotificationDropdown = () => {
                               )}
                               <button
                                 onClick={() => handleRemove(notification.id)}
-                                className="text-text-muted hover:text-danger transition-colors p-1"
+                                className="touch-target inline-flex items-center justify-center text-text-muted hover:text-danger transition-colors p-2.5"
                                 title="Remove"
                               >
                                 <XMarkIcon className="h-3.5 w-3.5" />

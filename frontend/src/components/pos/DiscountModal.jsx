@@ -169,7 +169,7 @@ export default function DiscountModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-text-muted hover:text-text-primary hover:bg-surface-2 rounded-xl transition-colors"
+            className="touch-target inline-flex items-center justify-center p-2.5 text-text-muted hover:text-text-primary hover:bg-surface-2 rounded-xl transition-colors"
           >
             <XMarkIcon className="h-5 w-5" />
           </button>

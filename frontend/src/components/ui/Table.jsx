@@ -32,14 +32,16 @@ export default function Table({
           <thead className="bg-surface-2/70 text-text-secondary text-caption font-semibold uppercase tracking-wider border-b border-border-default sticky top-0 z-10">
             <tr>
               {onSelectAll && (
-                <th scope="col" className="p-4 w-12 text-center">
-                  <input
-                    type="checkbox"
-                    checked={isAllSelected}
-                    onChange={onSelectAll}
-                    aria-label="Select all rows"
-                    className="rounded-md border-border-default text-primary focus:ring-primary/40 bg-surface"
-                  />
+                <th scope="col" className="p-2 w-14 text-center">
+                  <label className="touch-target inline-flex items-center justify-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isAllSelected}
+                      onChange={onSelectAll}
+                      aria-label="Select all rows"
+                      className="h-5 w-5 rounded-md border-border-default text-primary focus:ring-primary/40 bg-surface cursor-pointer"
+                    />
+                  </label>
                 </th>
               )}
               {columns.map((col) => {
@@ -106,14 +108,16 @@ export default function Table({
                     `}
                   >
                     {onSelectRow && (
-                      <td className="p-4 text-center">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => onSelectRow(row.id || rIdx)}
-                          aria-label={`Select row ${rIdx + 1}`}
-                          className="rounded-md border-border-default text-primary focus:ring-primary/40 bg-surface"
-                        />
+                      <td className="p-2 text-center">
+                        <label className="touch-target inline-flex items-center justify-center cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => onSelectRow(row.id || rIdx)}
+                            aria-label={`Select row ${rIdx + 1}`}
+                            className="h-5 w-5 rounded-md border-border-default text-primary focus:ring-primary/40 bg-surface cursor-pointer"
+                          />
+                        </label>
                       </td>
                     )}
                     {columns.map((col) => (

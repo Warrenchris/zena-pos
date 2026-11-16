@@ -156,7 +156,7 @@ export default function GettingStartedChecklist({
                 <button
                   type="button"
                   onClick={handleDismiss}
-                  className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
+                  className="touch-target inline-flex items-center justify-center p-2.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
                   title="Dismiss checklist"
                   aria-label="Dismiss checklist"
                 >

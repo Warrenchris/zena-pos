@@ -612,7 +612,7 @@ export default function PaymentModal({
             type="button"
             onClick={withTrustedClick(onClose)}
             disabled={paymentStatus === 'initiating' || paymentStatus === 'polling'}
-            className="p-1.5 text-text-muted hover:text-text-primary hover:bg-surface-2 rounded-xl transition-colors disabled:opacity-30"
+            className="touch-target inline-flex items-center justify-center p-2.5 text-text-muted hover:text-text-primary hover:bg-surface-2 rounded-xl transition-colors disabled:opacity-30"
           >
             <XMarkIcon className="h-5 w-5" />
           </button>
@@ -1019,7 +1019,7 @@ export default function PaymentModal({
                   </div>
 
                   {splitLegs.length > 2 && (
-                    <button type="button" onClick={() => removeSplitLeg(index)} className="text-danger p-1">
+                    <button type="button" onClick={() => removeSplitLeg(index)} className="touch-target inline-flex items-center justify-center text-danger p-2.5">
                       <XMarkIcon className="h-4 w-4" />
                     </button>
                   )}

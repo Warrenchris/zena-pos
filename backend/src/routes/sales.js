@@ -235,12 +235,6 @@ const validateSale = [
     .withMessage('Employee ID must be a string')
 ];
 
-const validatePaymentStatus = [
-  body('paymentStatus')
-    .isIn(['pending', 'completed', 'failed'])
-    .withMessage('Invalid payment status')
-];
-
 // Basic routes with central authorization primitive
 router.get('/',
   authorize({ permission: 'manage_sales', shopScope: 'current' }),
@@ -369,20 +363,6 @@ router.delete('/:id',
     }
   }),
   saleController.deleteSale
-);
-
-router.patch('/:id/payment-status',
-  authorize({
-    permission: 'manage_sales',
-    shopScope: 'current',
-    ownership: {
-      getResource: (req) => Sale.findByPk(req.params.id),
-      managerPermission: 'manage_sales',
-      antiOracle: true
-    }
-  }),
-  validatePaymentStatus,
-  saleController.updatePaymentStatus
 );
 
 // POST /api/sales/:saleId/refund - Process itemized refund
