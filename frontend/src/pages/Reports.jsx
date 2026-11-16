@@ -266,8 +266,9 @@ export default function Reports() {
           ? res.data.revVsExp
           : (Array.isArray(res.data?.salesTrend)
               ? res.data.salesTrend.map(r => {
-                  const pKey = String(r.period || '').substring(0, 7);
-                  const periodExpense = expMap.get(pKey) || (pl?.data?.totalExpenses ? Number(pl.data.totalExpenses) / Math.max(1, res.data.salesTrend.length) : 0);
+                  const pStr = String(r.period || '').trim();
+                  const isMonth = /^\d{4}-\d{2}$/.test(pStr);
+                  const periodExpense = isMonth ? Number(expMap.get(pStr) || 0) : 0;
                   return {
                     period: r.period,
                     revenue: Number(r.revenue || 0),
@@ -419,6 +420,11 @@ export default function Reports() {
     ensurePointsMemoized(revVsExp, ['revenue','expenses']), 
     [revVsExp, ensurePointsMemoized]
   );
+
+  const hasNonMonthlyRevVsExp = useMemo(() => {
+    if (!Array.isArray(revVsExp) || revVsExp.length === 0) return false;
+    return revVsExp.some((r) => !/^\d{4}-\d{2}$/.test(String(r.period || '').trim()));
+  }, [revVsExp]);
 
   // Check if dates are within 24 hours whenever they change
   useEffect(() => {
@@ -1326,6 +1332,9 @@ export default function Reports() {
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
+                  {hasNonMonthlyRevVsExp && (
+                    <p className="text-xs text-text-muted mt-2">Expenses are shown for monthly ranges.</p>
+                  )}
                 </ChartCard>
               </div>
             )}
@@ -1499,6 +1508,9 @@ export default function Reports() {
                         </LineChart>
                       </ResponsiveContainer>
                     </div>
+                    {hasNonMonthlyRevVsExp && (
+                      <p className="text-xs text-text-muted mt-2">Expenses are shown for monthly ranges.</p>
+                    )}
                   </ChartCard>
                 </div>
 
