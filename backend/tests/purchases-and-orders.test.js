@@ -17,13 +17,17 @@ const {
 } = require('../src/models');
 const { buildReferenceNo, generateUniqueReference } = require('../src/utils/referenceNumbers');
 
+if (process.env.JWT_PUBLIC_KEY) {
+  process.env.JWT_PUBLIC_KEY = process.env.JWT_PUBLIC_KEY.replace(/\\\r?\n/g, '\n').replace(/\\n/g, '\n');
+}
+
 function tokenFor(user) {
   const jwt = require('jsonwebtoken');
   const fs = require('fs');
   const path = require('path');
 
   const privateKey = process.env.JWT_PRIVATE_KEY
-    ? process.env.JWT_PRIVATE_KEY.replace(/\\n/g, '\n')
+    ? process.env.JWT_PRIVATE_KEY.replace(/\\\r?\n/g, '\n').replace(/\\n/g, '\n')
     : (fs.existsSync(path.join(__dirname, '../jwt_private_key.pem'))
       ? fs.readFileSync(path.join(__dirname, '../jwt_private_key.pem'), 'utf8')
       : '');
