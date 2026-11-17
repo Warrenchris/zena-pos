@@ -1,5 +1,7 @@
-import React, { useEffect, useId, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
+import { logout } from '../store/slices/authSlice';
 import BranchSwitcher from './navigation/BranchSwitcher';
 import { 
   HomeIcon,
@@ -37,7 +39,8 @@ import {
   ArrowUturnLeftIcon,
   ChartBarIcon,
   ChevronLeftIcon,
-  ChevronRightIcon as CollapseRightIcon
+  ChevronRightIcon as CollapseRightIcon,
+  ArrowRightOnRectangleIcon
 } from '@heroicons/react/24/outline';
 
 const ModernSidebar = ({
@@ -49,12 +52,27 @@ const ModernSidebar = ({
   onToggleCollapse
 }) => {
   const location = useLocation();
+  const navigate = useNavigate();
+  const dispatch = useDispatch();
   const [expandedSections, setExpandedSections] = useState({});
   const [isDesktop, setIsDesktop] = useState(
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : false
   );
   const [hoveredTooltip, setHoveredTooltip] = useState(null);
   const sidebarLabelId = useId();
+  const closeButtonRef = useRef(null);
+
+  const handleLogout = () => {
+    onClose?.();
+    dispatch(logout());
+    navigate('/login');
+  };
+
+  const handleNavClick = () => {
+    if (!isDesktop) {
+      onClose?.();
+    }
+  };
 
   // Navigation Groups Structure
   const menuSections = [
@@ -212,6 +230,31 @@ const ModernSidebar = ({
     };
   }, [isOpen, onClose]);
 
+  // Lock body scroll on mobile when drawer is open
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+
+    if (isOpen && !isDesktop) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.style.overflow = prevOverflow;
+      };
+    } else {
+      document.body.style.overflow = '';
+    }
+  }, [isOpen, isDesktop]);
+
+  // Focus close button on mobile drawer open for accessibility
+  useEffect(() => {
+    if (isOpen && !isDesktop) {
+      const timer = setTimeout(() => {
+        closeButtonRef.current?.focus();
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [isOpen, isDesktop]);
+
   const handleItemHover = (e, item, sectionTitle) => {
     if (!isCollapsed || !isDesktop) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -260,6 +303,7 @@ const ModernSidebar = ({
       <Link
         key={item.path}
         to={item.path}
+        onClick={handleNavClick}
         aria-current={active ? 'page' : undefined}
         className={`group relative flex items-center px-3 py-2 text-small rounded-xl transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
           active
@@ -326,30 +370,43 @@ const ModernSidebar = ({
     );
   };
 
-  const sidebarWidthClass = isCollapsed && isDesktop ? 'w-20' : 'w-64 lg:w-64 2xl:w-72';
+  const sidebarWidthClass = isDesktop
+    ? isCollapsed
+      ? 'lg:w-20'
+      : 'lg:w-64 2xl:w-72'
+    : 'w-[min(340px,86vw)] sm:w-[340px]';
 
   return (
     <>
       {/* Mobile Backdrop Overlay */}
       <div 
-        className={`fixed inset-0 bg-stone-950/40 backdrop-blur-xs transition-opacity duration-200 ease-out lg:hidden ${
-          isOpen ? 'opacity-100 z-40' : 'opacity-0 pointer-events-none'
+        className={`fixed inset-0 bg-stone-950/50 backdrop-blur-xs transition-opacity duration-300 ease-in-out motion-reduce:transition-none lg:hidden ${
+          isOpen ? 'opacity-100 z-40' : 'opacity-0 pointer-events-none invisible'
         }`}
         onClick={onClose}
-        aria-hidden={!isOpen}
+        aria-hidden="true"
       />
 
-      {/* Floating Card Sidebar Shell */}
+      {/* Floating Card Sidebar Shell (Desktop) / Slide-out Drawer (Mobile) */}
       <div
-        className={`fixed top-4 bottom-4 left-4 z-40 ${sidebarWidthClass} bg-surface border border-border-default shadow-floating rounded-2xl transform transition-all duration-200 ease-out flex flex-col overflow-hidden ${
-          isOpen ? 'translate-x-0' : '-translate-x-[calc(100%+16px)] lg:translate-x-0'
-        }`}
+        className={`fixed z-40 bg-surface flex flex-col overflow-hidden transition-all duration-300 ease-in-out motion-reduce:transition-none
+          ${sidebarWidthClass}
+          ${/* Mobile: Slide-out drawer from left, full viewport height */ ''}
+          inset-y-0 left-0 border-r border-border-default shadow-2xl
+          ${/* Desktop: Floating card layout */ ''}
+          lg:inset-y-auto lg:top-4 lg:bottom-4 lg:left-4 lg:border lg:border-border-default lg:shadow-floating lg:rounded-2xl
+          ${/* Transform & Visibility */ ''}
+          ${isOpen
+            ? 'translate-x-0 opacity-100 visible'
+            : '-translate-x-full opacity-0 invisible pointer-events-none lg:translate-x-0 lg:opacity-100 lg:visible lg:pointer-events-auto'
+          }
+        `}
         role="navigation"
         aria-labelledby={sidebarLabelId}
         aria-hidden={!isOpen && !isDesktop}
       >
         {/* Sidebar Header with Brand & Desktop Collapse Toggle */}
-        <div className={`flex items-center justify-between h-14 border-b border-border-default bg-surface ${isCollapsed && isDesktop ? 'px-3 justify-center' : 'px-4'}`}>
+        <div className={`flex items-center justify-between h-14 border-b border-border-default bg-surface shrink-0 ${isCollapsed && isDesktop ? 'px-3 justify-center' : 'px-4'}`}>
           <div className="flex items-center gap-2.5 overflow-hidden">
             <div className="w-8 h-8 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center text-primary shrink-0 shadow-2xs">
               <StoreIcon className="h-5 w-5" />
@@ -360,7 +417,7 @@ const ModernSidebar = ({
                   {variant === 'admin' ? 'Zana Suite' : 'Zana POS'}
                 </h1>
                 <p className="text-caption text-text-muted font-medium truncate">
-                  {variant === 'admin' ? 'Enterprise' : 'Terminal'}
+                  {user?.organization?.name || (variant === 'admin' ? 'Enterprise' : 'Terminal')}
                 </p>
               </div>
             )}
@@ -383,6 +440,8 @@ const ModernSidebar = ({
 
           {/* Mobile Close Button */}
           <button
+            ref={closeButtonRef}
+            type="button"
             onClick={onClose}
             className="touch-target lg:hidden p-2.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-primary/40"
             aria-label="Close navigation menu"
@@ -393,8 +452,8 @@ const ModernSidebar = ({
 
         {/* Branch Switcher / Store Badge for Mobile & Sidebar */}
         {(!isCollapsed || !isDesktop) && (
-          <div className="px-3 pt-3 pb-2 border-b border-border-default/60">
-            <BranchSwitcher variant="sidebar" />
+          <div className="px-3 pt-3 pb-2 border-b border-border-default/60 shrink-0">
+            <BranchSwitcher variant="sidebar" onSwitch={() => { if (!isDesktop) onClose?.(); }} />
           </div>
         )}
 
@@ -408,8 +467,8 @@ const ModernSidebar = ({
           </nav>
         </div>
 
-        {/* Floating User Profile / Utility Footer */}
-        <div className={`border-t border-border-default bg-surface-2/40 ${isCollapsed && isDesktop ? 'p-2.5 flex justify-center' : 'p-3.5'}`}>
+        {/* Anchored User Profile & Utility Footer */}
+        <div className={`border-t border-border-default bg-surface-2/40 shrink-0 ${isCollapsed && isDesktop ? 'p-2.5 flex justify-center' : 'p-3.5'}`}>
           <div className="flex items-center gap-2.5">
             <div className="flex-shrink-0">
               <div
@@ -426,6 +485,30 @@ const ModernSidebar = ({
               </div>
             )}
           </div>
+
+          {/* Mobile-only Account & Logout Actions */}
+          {!isDesktop && (
+            <div className="mt-3 pt-2.5 border-t border-border-default/60 flex items-center gap-2">
+              <Link
+                to="/settings"
+                onClick={handleNavClick}
+                className="flex-1 touch-target flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-caption font-semibold text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors border border-border-default/60"
+              >
+                <CogIcon className="h-4 w-4" />
+                <span>Settings</span>
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="touch-target flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-caption font-semibold text-danger hover:bg-danger/10 transition-colors border border-danger/20"
+                title="Sign Out"
+                aria-label="Sign Out"
+              >
+                <ArrowRightOnRectangleIcon className="h-4 w-4" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

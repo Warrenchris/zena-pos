@@ -203,8 +203,10 @@ export default function BranchSwitcher({
             leaveTo="transform scale-95 opacity-0"
           >
             <Menu.Items
-              className={`absolute mt-2 w-72 rounded-2xl bg-surface border border-border-default shadow-modal p-1.5 z-50 focus:outline-none ${
-                isSidebar ? 'left-0 origin-top-left' : 'right-0 origin-top-right'
+              className={`absolute mt-2 rounded-2xl bg-surface border border-border-default shadow-modal p-1.5 z-50 focus:outline-none ${
+                isSidebar
+                  ? 'left-0 origin-top-left w-[calc(100vw-48px)] max-w-[280px] sm:max-w-xs'
+                  : 'right-0 origin-top-right w-72'
               }`}
             >
               <div className="px-3.5 py-2.5 border-b border-border-default mb-1">

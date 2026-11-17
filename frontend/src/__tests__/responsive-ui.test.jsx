@@ -182,5 +182,102 @@ describe('Responsive navigation primitives', () => {
     fireEvent.mouseEnter(dashboardLink);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
+
+  it('locks body scroll when mobile drawer is open and restores overflow when closed', () => {
+    window.innerWidth = 375;
+    const { rerender } = render(
+      <MemoryRouter>
+        <ModernSidebar
+          isOpen={true}
+          onClose={jest.fn()}
+          user={{ name: 'Ada Lovelace', email: 'ada@example.com' }}
+          variant="admin"
+        />
+      </MemoryRouter>
+    );
+
+    expect(document.body.style.overflow).toBe('hidden');
+
+    rerender(
+      <MemoryRouter>
+        <ModernSidebar
+          isOpen={false}
+          onClose={jest.fn()}
+          user={{ name: 'Ada Lovelace', email: 'ada@example.com' }}
+          variant="admin"
+        />
+      </MemoryRouter>
+    );
+
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  it('closes mobile drawer when a navigation item is clicked', () => {
+    window.innerWidth = 375;
+    const handleClose = jest.fn();
+
+    render(
+      <MemoryRouter>
+        <ModernSidebar
+          isOpen={true}
+          onClose={handleClose}
+          user={{ name: 'Ada Lovelace', email: 'ada@example.com' }}
+          variant="admin"
+        />
+      </MemoryRouter>
+    );
+
+    const posLink = screen.getByRole('link', { name: 'POS Terminal' });
+    fireEvent.click(posLink);
+    expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders mobile account footer with Settings and Sign Out, and dispatches logout on Sign Out', () => {
+    window.innerWidth = 375;
+    const handleClose = jest.fn();
+    const mockDispatch = jest.fn();
+    useDispatch.mockReturnValue(mockDispatch);
+
+    render(
+      <MemoryRouter>
+        <ModernSidebar
+          isOpen={true}
+          onClose={handleClose}
+          user={{ name: 'Ada Lovelace', email: 'ada@example.com' }}
+          variant="admin"
+        />
+      </MemoryRouter>
+    );
+
+    const settingsLink = screen.getByRole('link', { name: /settings/i });
+    expect(settingsLink).toBeInTheDocument();
+
+    const signOutBtn = screen.getByRole('button', { name: /sign out/i });
+    expect(signOutBtn).toBeInTheDocument();
+
+    fireEvent.click(signOutBtn);
+    expect(handleClose).toHaveBeenCalledTimes(1);
+    expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'auth/logout' }));
+  });
+
+  it('closes mobile drawer when close button is clicked', () => {
+    window.innerWidth = 375;
+    const handleClose = jest.fn();
+
+    render(
+      <MemoryRouter>
+        <ModernSidebar
+          isOpen={true}
+          onClose={handleClose}
+          user={{ name: 'Ada Lovelace', email: 'ada@example.com' }}
+          variant="admin"
+        />
+      </MemoryRouter>
+    );
+
+    const closeButton = screen.getByLabelText(/close navigation menu/i);
+    fireEvent.click(closeButton);
+    expect(handleClose).toHaveBeenCalledTimes(1);
+  });
 });
 
