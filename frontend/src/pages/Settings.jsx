@@ -606,7 +606,7 @@ const Settings = () => {
           <h4 className="text-small font-semibold text-text-primary">Show Business Logo on Receipt</h4>
           <p className="text-caption text-text-muted mt-0.5">Display uploaded shop logo at the top of receipts</p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={formData.showLogoOnReceipt !== false}
@@ -622,7 +622,7 @@ const Settings = () => {
           <h4 className="text-small font-semibold text-text-primary">Show "Powered by Zana POS"</h4>
           <p className="text-caption text-text-muted mt-0.5">Display Zana POS branding and wordmark in header and footer</p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={formData.showPoweredBy !== false}
@@ -648,7 +648,7 @@ const Settings = () => {
             </p>
           )}
         </div>
-        <label className={`relative inline-flex items-center ${!PUBLIC_APP_URL ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+        <label className={`touch-target relative inline-flex items-center ${!PUBLIC_APP_URL ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
           <input
             type="checkbox"
             checked={Boolean(formData.qrEnabled) && Boolean(PUBLIC_APP_URL)}
@@ -665,7 +665,7 @@ const Settings = () => {
           <h4 className="text-small font-semibold text-text-primary">Sound Alerts</h4>
           <p className="text-caption text-text-muted mt-0.5">Play sound for notifications</p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={formData.enableSoundAlerts || false}
@@ -681,7 +681,7 @@ const Settings = () => {
           <h4 className="text-small font-semibold text-text-primary">Email Alerts</h4>
           <p className="text-caption text-text-muted mt-0.5">Send email notifications</p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={formData.enableEmailAlerts || false}
@@ -697,7 +697,7 @@ const Settings = () => {
           <h4 className="text-small font-semibold text-text-primary">Success Toasts</h4>
           <p className="text-caption text-text-muted mt-0.5">Show success messages</p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={formData.enableSuccessToasts || false}
@@ -713,7 +713,7 @@ const Settings = () => {
           <h4 className="text-small font-semibold text-text-primary">Error Toasts</h4>
           <p className="text-caption text-text-muted mt-0.5">Show error messages</p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={formData.enableErrorToasts || false}
@@ -900,7 +900,7 @@ const Settings = () => {
             <h4 className="text-small font-semibold text-text-primary">Require Special Characters</h4>
             <p className="text-caption text-text-muted mt-0.5">Force special characters in passwords</p>
           </div>
-          <label className="relative inline-flex items-center cursor-pointer">
+          <label className="touch-target relative inline-flex items-center cursor-pointer">
             <input
               type="checkbox"
               checked={formData.requireSpecialChars || false}
@@ -930,7 +930,7 @@ const Settings = () => {
             <h4 className="text-small font-semibold text-text-primary">Two-Factor Authentication</h4>
             <p className="text-caption text-text-muted mt-0.5">Enable 2FA for enhanced security</p>
           </div>
-          <label className="relative inline-flex items-center cursor-pointer">
+          <label className="touch-target relative inline-flex items-center cursor-pointer">
             <input
               type="checkbox"
               checked={formData.enableTwoFactor || false}
@@ -1052,7 +1052,7 @@ const Settings = () => {
           <h4 className="text-small font-semibold text-text-primary">Allow User Registration</h4>
           <p className="text-caption text-text-muted mt-0.5">Allow new users to register</p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={formData.allowUserRegistration || false}
@@ -1093,7 +1093,7 @@ const Settings = () => {
             Catalog product prices already include VAT / tax (KRA retail standard). If unchecked, tax is added on top at checkout.
           </p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={formData.taxInclusive || false}
@@ -1111,7 +1111,7 @@ const Settings = () => {
             Designates the business as VAT registered with KRA. When enabled and a KRA PIN is configured, customer invoices are issued with the title "TAX INVOICE" instead of "INVOICE".
           </p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={formData.vatRegistered || false}
@@ -1200,7 +1200,7 @@ const Settings = () => {
           <h4 className="text-small font-semibold text-text-primary">Show Business Logo on Receipt</h4>
           <p className="text-caption text-text-muted mt-0.5">Display uploaded shop logo at the top of receipts</p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={formData.showLogoOnReceipt !== false}
@@ -1219,7 +1219,7 @@ const Settings = () => {
             Automatically trigger printing immediately upon completing a sale
           </p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
             type="checkbox"
             checked={Boolean(formData.autoPrintReceipt)}
@@ -1254,12 +1254,14 @@ const Settings = () => {
                 <h4 className="text-small font-semibold text-text-primary">Cash Payments</h4>
                 <p className="text-caption text-text-muted mt-0.5">Allow cash checkout at POS</p>
               </div>
-              <input
-                type="checkbox"
-                checked={enabledMethods.cash !== false}
-                onChange={(e) => handleMethodToggle('cash', e.target.checked)}
-                className="h-5 w-5 text-primary focus:ring-primary/30 border-border-default rounded-lg bg-surface cursor-pointer"
-              />
+              <label className="touch-target inline-flex items-center justify-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={enabledMethods.cash !== false}
+                  onChange={(e) => handleMethodToggle('cash', e.target.checked)}
+                  className="h-5 w-5 text-primary focus:ring-primary/30 border-border-default rounded-lg bg-surface cursor-pointer"
+                />
+              </label>
             </div>
 
             <div className="flex items-center justify-between p-3.5 bg-surface-2/40 border border-border-default rounded-xl">
@@ -1267,12 +1269,14 @@ const Settings = () => {
                 <h4 className="text-small font-semibold text-text-primary">Mobile Money (M-Pesa)</h4>
                 <p className="text-caption text-text-muted mt-0.5">Allow STK push and M-Pesa mobile money checkout</p>
               </div>
-              <input
-                type="checkbox"
-                checked={enabledMethods.mobile !== false}
-                onChange={(e) => handleMethodToggle('mobile', e.target.checked)}
-                className="h-5 w-5 text-primary focus:ring-primary/30 border-border-default rounded-lg bg-surface cursor-pointer"
-              />
+              <label className="touch-target inline-flex items-center justify-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={enabledMethods.mobile !== false}
+                  onChange={(e) => handleMethodToggle('mobile', e.target.checked)}
+                  className="h-5 w-5 text-primary focus:ring-primary/30 border-border-default rounded-lg bg-surface cursor-pointer"
+                />
+              </label>
             </div>
 
             <div className="flex items-center justify-between p-3.5 bg-surface-2/40 border border-border-default rounded-xl">
@@ -1280,12 +1284,14 @@ const Settings = () => {
                 <h4 className="text-small font-semibold text-text-primary">Card / Bank Transfer</h4>
                 <p className="text-caption text-text-muted mt-0.5">Allow debit/credit card and bank transfer checkout</p>
               </div>
-              <input
-                type="checkbox"
-                checked={enabledMethods.bank === true || enabledMethods.card === true}
-                onChange={(e) => handleMethodToggle('bank', e.target.checked)}
-                className="h-5 w-5 text-primary focus:ring-primary/30 border-border-default rounded-lg bg-surface cursor-pointer"
-              />
+              <label className="touch-target inline-flex items-center justify-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={enabledMethods.bank === true || enabledMethods.card === true}
+                  onChange={(e) => handleMethodToggle('bank', e.target.checked)}
+                  className="h-5 w-5 text-primary focus:ring-primary/30 border-border-default rounded-lg bg-surface cursor-pointer"
+                />
+              </label>
             </div>
           </div>
         </div>

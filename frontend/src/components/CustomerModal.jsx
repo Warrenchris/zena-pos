@@ -159,7 +159,7 @@ const CustomerModal = ({ isOpen = false, customer, onClose, onSubmit }) => {
               <button
                 type="button"
                 onClick={handleClearSelection}
-                className="text-caption text-danger hover:underline font-semibold"
+                className="inline-flex items-center min-h-[44px] text-caption text-danger hover:underline font-semibold"
               >
                 Change customer
               </button>

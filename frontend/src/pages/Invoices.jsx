@@ -413,7 +413,7 @@ export default function Invoices() {
         <button
           type="button"
           onClick={() => handleSelectInvoice(row.id)}
-          className="font-semibold text-primary hover:text-primary-hover hover:underline text-left cursor-pointer"
+          className="inline-flex items-center min-h-[44px] font-semibold text-primary hover:text-primary-hover hover:underline text-left cursor-pointer"
           title="View invoice details"
         >
           {val}

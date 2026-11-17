@@ -219,16 +219,18 @@ export default function RolePermissionMatrix() {
                   return (
                     <td key={`${role}-${perm.id}`} className="px-6 py-4 text-center">
                       {isEnforced ? (
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          disabled={isProtected}
-                          onChange={() => handleToggle(role, perm.name)}
-                          title={isProtected ? 'Protected system setting permission' : ''}
-                          className={`h-5 w-5 rounded-lg border-border-default text-primary focus:ring-primary/30 bg-surface cursor-pointer ${
-                            isProtected ? 'opacity-40 cursor-not-allowed' : ''
-                          }`}
-                        />
+                        <label className="touch-target inline-flex items-center justify-center cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            disabled={isProtected}
+                            onChange={() => handleToggle(role, perm.name)}
+                            title={isProtected ? 'Protected system setting permission' : ''}
+                            className={`h-5 w-5 rounded-lg border-border-default text-primary focus:ring-primary/30 bg-surface cursor-pointer ${
+                              isProtected ? 'opacity-40 cursor-not-allowed' : ''
+                            }`}
+                          />
+                        </label>
                       ) : (
                         <div className="flex items-center justify-center">
                           <span
