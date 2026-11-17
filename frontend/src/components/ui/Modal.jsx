@@ -61,7 +61,7 @@ export default function Modal({
             >
               <Dialog.Panel
                 className={`
-                  w-full transform overflow-hidden rounded-2xl bg-surface border border-border-default
+                  w-full flex flex-col transform overflow-hidden rounded-2xl bg-surface border border-border-default
                   p-6 text-left align-middle shadow-modal transition-all responsive-modal
                   ${sizeStyles[size] || sizeStyles.md}
                   ${className}
@@ -69,7 +69,7 @@ export default function Modal({
               >
                 {/* Header */}
                 {(title || showCloseButton) && (
-                  <div className="flex items-start justify-between gap-4 pb-4 border-b border-border-default mb-4">
+                  <div className="modal-header shrink-0 flex items-start justify-between gap-4 pb-4 border-b border-border-default mb-4">
                     <div>
                       {title && (
                         <Dialog.Title as="h3" className="text-h3 font-bold text-text-primary tracking-tight">
@@ -96,13 +96,13 @@ export default function Modal({
                 )}
 
                 {/* Body */}
-                <div className="relative">
+                <div className="modal-scroll-region relative flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
                   {children}
                 </div>
 
                 {/* Footer */}
                 {footer && (
-                  <div className="mt-6 pt-4 border-t border-border-default flex items-center justify-end gap-3">
+                  <div className="modal-footer shrink-0 mt-6 pt-4 border-t border-border-default flex items-center justify-end gap-3">
                     {footer}
                   </div>
                 )}
