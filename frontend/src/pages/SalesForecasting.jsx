@@ -259,11 +259,11 @@ export default function SalesForecasting() {
           <div className="bg-surface border border-border-default rounded-2xl shadow-floating p-5 text-sm text-text-secondary space-y-3">
             <p className="font-bold text-primary">Related analytics</p>
             <p>
-              <Link to="/ai/insights" className="text-primary font-medium hover:underline">Market Insights</Link>
+              <Link to="/ai/insights" className="inline-flex items-center min-h-[44px] text-primary font-medium hover:underline">Market Insights</Link>
               {' — '}customer segments, anomalies, stock alerts
             </p>
             <p>
-              <Link to="/ai/finance" className="text-primary font-medium hover:underline">Financial Analysis</Link>
+              <Link to="/ai/finance" className="inline-flex items-center min-h-[44px] text-primary font-medium hover:underline">Financial Analysis</Link>
               {' — '}margins, ratios, and trends
             </p>
           </div>

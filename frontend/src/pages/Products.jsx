@@ -633,13 +633,15 @@ function ProductsContent() {
                     <tr>
                       <th scope="col" className="px-6 py-3.5 text-left text-caption font-semibold text-text-muted uppercase tracking-wider">
                         <div className="flex items-center gap-3">
-                          <input
-                            type="checkbox"
-                            className="rounded border-border-default text-primary focus:ring-primary/40 bg-surface"
-                            checked={selectedProducts.length === sortedAndFilteredProducts.length && sortedAndFilteredProducts.length > 0}
-                            onChange={toggleSelectAll}
-                            aria-label="Select all products"
-                          />
+                          <label className="touch-target inline-flex items-center justify-center cursor-pointer">
+                            <input
+                              type="checkbox"
+                              className="rounded border-border-default text-primary focus:ring-primary/40 bg-surface h-5 w-5"
+                              checked={selectedProducts.length === sortedAndFilteredProducts.length && sortedAndFilteredProducts.length > 0}
+                              onChange={toggleSelectAll}
+                              aria-label="Select all products"
+                            />
+                          </label>
                           <button
                             onClick={() => handleSort('name')}
                             className="hover:text-text-primary flex items-center gap-1"
@@ -693,13 +695,15 @@ function ProductsContent() {
                         >
                           <td className="px-6 py-4 whitespace-nowrap">
                             <div className="flex items-center gap-3">
-                              <input
-                                type="checkbox"
-                                className="rounded border-border-default text-primary focus:ring-primary/40 bg-surface"
-                                checked={isSelected}
-                                onChange={() => toggleProductSelection(product.id)}
-                                aria-label={`Select ${product.name}`}
-                              />
+                              <label className="touch-target inline-flex items-center justify-center cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  className="rounded border-border-default text-primary focus:ring-primary/40 bg-surface h-5 w-5"
+                                  checked={isSelected}
+                                  onChange={() => toggleProductSelection(product.id)}
+                                  aria-label={`Select ${product.name}`}
+                                />
+                              </label>
                               <div>
                                 <div className="text-body font-semibold text-text-primary">{product.name}</div>
                                 <div className="text-caption font-mono text-text-muted">SKU: {product.sku || 'N/A'}</div>

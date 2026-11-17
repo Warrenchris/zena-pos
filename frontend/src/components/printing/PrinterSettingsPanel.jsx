@@ -60,7 +60,7 @@ const inputClass =
 function ChoiceCard({ name, value, checked, disabled, onChange, title, description, badge }) {
   return (
     <label
-      className={`flex items-start gap-3 p-3.5 rounded-xl border transition-all ${
+      className={`touch-target flex items-start gap-3 p-3.5 rounded-xl border transition-all ${
         checked ? 'border-primary bg-primary/5' : 'border-border-default bg-surface'
       } ${disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-border-hover'}`}
     >
@@ -71,7 +71,7 @@ function ChoiceCard({ name, value, checked, disabled, onChange, title, descripti
         checked={checked}
         disabled={disabled}
         onChange={onChange}
-        className="mt-1 h-4 w-4 text-primary focus:ring-primary/30"
+        className="mt-1 h-5 w-5 text-primary focus:ring-primary/30"
       />
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-2">
@@ -400,7 +400,7 @@ export default function PrinterSettingsPanel({ showHeading = true }) {
               Sends the drawer-open signal through the printer&apos;s cash drawer port.
             </p>
           </div>
-          <label className="relative inline-flex items-center cursor-pointer">
+          <label className="touch-target relative inline-flex items-center cursor-pointer">
             <input
               id="printer-drawer"
               type="checkbox"

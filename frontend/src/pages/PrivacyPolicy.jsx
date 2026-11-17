@@ -78,7 +78,7 @@ export default function PrivacyPolicy() {
             <div className="mt-10 pt-6 border-t border-border-default flex items-center justify-between">
               <Link
                 to="/"
-                className="text-small font-semibold text-primary hover:underline"
+                className="inline-flex items-center min-h-[44px] text-small font-semibold text-primary hover:underline"
               >
                 ← Return to Home
               </Link>

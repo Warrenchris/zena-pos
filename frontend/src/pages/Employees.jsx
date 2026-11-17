@@ -281,7 +281,7 @@ export default function Employees() {
           onClick={() => setSelected(emp)}
         >
           <div className="flex items-center gap-2">
-            <span className={`font-semibold text-body group-hover:text-primary group-hover:underline ${
+            <span className={`font-semibold text-body group-hover:text-primary group-hover:underline relative after:content-[''] after:absolute after:-inset-x-2 after:-inset-y-3 ${
               emp.isUserAccount ? 'text-text-secondary' : 'text-text-primary'
             }`}>
               {emp.firstName} {emp.lastName}
@@ -501,7 +501,7 @@ export default function Employees() {
                         })}
                         title="Click to view full sales performance profile"
                       >
-                        <td className="p-4 font-semibold text-text-primary flex items-center gap-2 group-hover:text-primary group-hover:underline">
+                        <td className="p-4 font-semibold text-text-primary flex items-center gap-2 group-hover:text-primary group-hover:underline relative after:content-[''] after:absolute after:-inset-x-2 after:-inset-y-3">
                           <span>{r.performerName || r.name || 'Staff Member'}</span>
                           {r.role && <Badge variant="primary">{r.role}</Badge>}
                         </td>

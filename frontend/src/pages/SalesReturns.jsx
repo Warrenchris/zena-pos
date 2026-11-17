@@ -780,12 +780,12 @@ export default function SalesReturns() {
                 <ShieldExclamationIcon className="h-5 w-5" />
                 <span>Policy Restriction Active — Admin Override Available</span>
               </div>
-              <label className="flex items-center space-x-2 cursor-pointer text-small text-text-primary">
+              <label className="flex items-center space-x-2 cursor-pointer text-small text-text-primary min-h-[44px]">
                 <input
                   type="checkbox"
                   checked={adminOverrideActive}
                   onChange={(e) => setAdminOverrideActive(e.target.checked)}
-                  className="rounded border-border-default text-primary focus:ring-primary h-4 w-4"
+                  className="rounded border-border-default text-primary focus:ring-primary h-5 w-5"
                 />
                 <span className="font-semibold">Enable Admin Override (Bypass non-returnable & return window rules)</span>
               </label>

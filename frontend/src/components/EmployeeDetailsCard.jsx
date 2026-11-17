@@ -283,7 +283,7 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                                       <button 
                                         onClick={() => handleViewSale(sale.id)}
                                         disabled={fetchingSale}
-                                        className="text-xs text-primary hover:underline"
+                                        className="inline-flex items-center min-h-[44px] text-xs text-primary hover:underline"
                                       >
                                         View Details
                                       </button>

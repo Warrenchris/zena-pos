@@ -651,7 +651,7 @@ export default function PaymentModal({
                   });
                   setIsEditingCustomer(true);
                 }}
-                className="text-[11px] font-semibold text-primary hover:underline flex items-center space-x-1"
+                className="inline-flex items-center min-h-[44px] text-[11px] font-semibold text-primary hover:underline flex items-center space-x-1"
               >
                 <PencilSquareIcon className="h-3.5 w-3.5" />
                 <span>{currentSale.customer?.name === WALK_IN_CUSTOMER_NAME ? '+ Add / Search Customer' : 'Change'}</span>
@@ -686,7 +686,7 @@ export default function PaymentModal({
                 <button
                   type="button"
                   onClick={handleResetToWalkIn}
-                  className="text-caption text-danger hover:underline font-semibold ml-2 shrink-0"
+                  className="inline-flex items-center min-h-[44px] text-caption text-danger hover:underline font-semibold ml-2 shrink-0"
                 >
                   Reset to Walk-in
                 </button>
@@ -888,7 +888,7 @@ export default function PaymentModal({
               <button
                 type="button"
                 onClick={handleCancelPayment}
-                className="text-caption text-danger hover:underline font-semibold"
+                className="inline-flex items-center min-h-[44px] text-caption text-danger hover:underline font-semibold"
               >
                 Cancel / Change Method
               </button>

@@ -750,13 +750,15 @@ export default function Coupons() {
           </div>
 
           <div className="flex items-center space-x-2 pt-2">
-            <input
-              type="checkbox"
-              id="isActive"
-              checked={formData.isActive}
-              onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
-              className="h-4 w-4 rounded border-border-default text-primary focus:ring-primary/30"
-            />
+            <label className="touch-target inline-flex items-center justify-center cursor-pointer">
+              <input
+                type="checkbox"
+                id="isActive"
+                checked={formData.isActive}
+                onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
+                className="h-5 w-5 rounded border-border-default text-primary focus:ring-primary/30"
+              />
+            </label>
             <label htmlFor="isActive" className="text-small font-semibold text-text-primary">
               Enable Coupon Code immediately
             </label>

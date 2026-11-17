@@ -86,7 +86,7 @@ export default function BluetoothPrinterPicker({ selectedAddress, selectedName, 
             return (
               <label
                 key={device.address}
-                className={`flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
+                className={`touch-target flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
                   checked ? 'border-primary bg-primary/5' : 'border-border-default bg-surface hover:border-border-hover'
                 }`}
               >
@@ -96,7 +96,7 @@ export default function BluetoothPrinterPicker({ selectedAddress, selectedName, 
                   value={device.address}
                   checked={checked}
                   onChange={() => onSelect({ printerAddress: device.address, printerName: device.name || '' })}
-                  className="h-4 w-4 text-primary focus:ring-primary/30"
+                  className="h-5 w-5 text-primary focus:ring-primary/30"
                 />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-2">
