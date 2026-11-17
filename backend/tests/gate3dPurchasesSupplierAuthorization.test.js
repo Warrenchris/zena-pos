@@ -1076,11 +1076,10 @@ describe('Gate 3D: Purchases & Suppliers Domain Authorization Migration Verifica
       });
     });
 
-    it('6.1: Manager creates PO in Shop A1, receives goods, auto-creates Purchase, updates inventory', async () => {
+    it('6.1: Manager receives a PO once, safely replays the same request, and does not record a fictional payment', async () => {
       const initialInv = await Inventory.findOne({ where: { productId: productA1.id, shopId: shopA1.id } });
       const initialStock = parseFloat(initialInv.stockQuantity);
 
-      // 1. Create PO
       const createRes = await request(app)
         .post('/api/purchase-orders')
         .set('Authorization', tokenMgrA1)
@@ -1093,27 +1092,364 @@ describe('Gate 3D: Purchases & Suppliers Domain Authorization Migration Verifica
       const poId = createRes.body.id;
       expect(createRes.body.status).toBe('ORDERED');
 
-      // 2. Receive PO goods
+      const receiptPayload = {
+        requestId: 'gate3d-po-receipt-6-1',
+        receivedItems: [{
+          purchaseOrderItemId: createRes.body.lineItems[0].id,
+          quantityReceived: 20
+        }]
+      };
+
       const recRes = await request(app)
         .patch(`/api/purchase-orders/${poId}/receive`)
         .set('Authorization', tokenMgrA1)
-        .send({
-          receivedItems: [{ productId: productA1.id, quantityToReceive: 20 }]
-        });
+        .send(receiptPayload);
 
       expect(recRes.status).toBe(200);
       expect(recRes.body.status).toBe('RECEIVED');
+      expect(recRes.body.idempotentReplay).toBe(false);
 
-      // 3. Verify stock increased in Inventory
+      // Retry the exact request after the first response has committed.
+      const replayRes = await request(app)
+        .patch(`/api/purchase-orders/${poId}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send(receiptPayload);
+
+      expect(replayRes.status).toBe(200);
+      expect(replayRes.body.idempotentReplay).toBe(true);
+
+      const conflictingReplay = await request(app)
+        .patch(`/api/purchase-orders/${poId}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send({
+          requestId: receiptPayload.requestId,
+          receivedItems: [{
+            purchaseOrderItemId: createRes.body.lineItems[0].id,
+            quantityReceived: 19
+          }]
+        });
+      expect(conflictingReplay.status).toBe(409);
+
       const updatedInv = await Inventory.findOne({ where: { productId: productA1.id, shopId: shopA1.id } });
       expect(parseFloat(updatedInv.stockQuantity)).toBe(initialStock + 20);
 
-      // 4. Verify linked Purchase was auto-generated
       const generatedPur = await Purchase.findOne({
         where: { notes: { [require('sequelize').Op.like]: `%${recRes.body.poNumber}%` }, shopId: shopA1.id }
       });
       expect(generatedPur).not.toBeNull();
       expect(generatedPur.status).toBe('RECEIVED');
+      expect(generatedPur.paymentStatus).toBe('UNPAID');
+      expect(Number(generatedPur.paidAmount)).toBe(0);
+
+      const linkedPurchases = await Purchase.findAll({
+        where: { notes: { [require('sequelize').Op.like]: `%${recRes.body.poNumber}%` }, shopId: shopA1.id }
+      });
+      expect(linkedPurchases).toHaveLength(1);
+    });
+
+    it('6.1b: Empty and unknown receiving batches are rejected without stock or PO mutations', async () => {
+      const initialInv = await Inventory.findOne({ where: { productId: productA1.id, shopId: shopA1.id } });
+      const initialStock = Number(initialInv.stockQuantity);
+
+      const createRes = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA1)
+        .send({
+          supplierName: 'Validation Vendor',
+          items: [{ productId: productA1.id, quantityOrdered: 4, unitCost: 25 }]
+        });
+
+      expect(createRes.status).toBe(201);
+      const poId = createRes.body.id;
+
+      const emptyRes = await request(app)
+        .patch(`/api/purchase-orders/${poId}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send({ receivedItems: [] });
+      expect(emptyRes.status).toBe(400);
+
+      const unknownRes = await request(app)
+        .patch(`/api/purchase-orders/${poId}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send({ receivedItems: [{ productId: 999999, quantityToReceive: 1 }] });
+      expect(unknownRes.status).toBe(400);
+
+      const orderRes = await request(app)
+        .get(`/api/purchase-orders/${poId}`)
+        .set('Authorization', tokenMgrA1);
+      expect(orderRes.status).toBe(200);
+      expect(orderRes.body.status).toBe('ORDERED');
+      expect(Number(orderRes.body.lineItems[0].quantityReceived)).toBe(0);
+
+      const unchangedInv = await Inventory.findOne({ where: { productId: productA1.id, shopId: shopA1.id } });
+      expect(Number(unchangedInv.stockQuantity)).toBe(initialStock);
+    });
+
+    it('6.1c: Replay with payment does not create a second expense', async () => {
+      const createRes = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA1)
+        .send({
+          supplierName: 'Expense Replay Vendor',
+          items: [{ productId: productA1.id, quantityOrdered: 10, unitCost: 50.00 }]
+        });
+
+      expect(createRes.status).toBe(201);
+      const poId = createRes.body.id;
+
+      const receiptPayload = {
+        requestId: 'gate3d-po-receipt-pay-replay',
+        receivedItems: [{
+          purchaseOrderItemId: createRes.body.lineItems[0].id,
+          quantityReceived: 10
+        }],
+        payment: {
+          status: 'PAID',
+          method: 'CASH',
+          paidAmount: 500.00
+        }
+      };
+
+      const firstRes = await request(app)
+        .patch(`/api/purchase-orders/${poId}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send(receiptPayload);
+
+      expect(firstRes.status).toBe(200);
+      expect(firstRes.body.status).toBe('RECEIVED');
+      expect(firstRes.body.idempotentReplay).toBe(false);
+
+      const generatedPur = await Purchase.findOne({
+        where: { purchaseOrderId: poId, shopId: shopA1.id }
+      });
+      expect(generatedPur).not.toBeNull();
+      expect(Number(generatedPur.paidAmount)).toBe(500.00);
+
+      const expensesAfterFirst = await Expense.findAll({
+        where: { reference: generatedPur.referenceNo, shopId: shopA1.id }
+      });
+      expect(expensesAfterFirst).toHaveLength(1);
+      expect(Number(expensesAfterFirst[0].amount)).toBe(500.00);
+
+      // Replay the exact same payload with payment
+      const replayRes = await request(app)
+        .patch(`/api/purchase-orders/${poId}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send(receiptPayload);
+
+      expect(replayRes.status).toBe(200);
+      expect(replayRes.body.idempotentReplay).toBe(true);
+
+      // Verify no second Expense was created
+      const expensesAfterReplay = await Expense.findAll({
+        where: { reference: generatedPur.referenceNo, shopId: shopA1.id }
+      });
+      expect(expensesAfterReplay).toHaveLength(1);
+    });
+
+    it('6.1d: Concurrent identical requests change stock once', async () => {
+      const initialInv = await Inventory.findOne({ where: { productId: productA1.id, shopId: shopA1.id } });
+      const initialStock = parseFloat(initialInv.stockQuantity);
+
+      const createRes = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA1)
+        .send({
+          supplierName: 'Concurrent Vendor',
+          items: [{ productId: productA1.id, quantityOrdered: 15, unitCost: 40.00 }]
+        });
+
+      expect(createRes.status).toBe(201);
+      const poId = createRes.body.id;
+
+      const receiptPayload = {
+        requestId: 'gate3d-po-receipt-concurrent-test',
+        receivedItems: [{
+          purchaseOrderItemId: createRes.body.lineItems[0].id,
+          quantityReceived: 15
+        }]
+      };
+
+      const [res1, res2] = await Promise.all([
+        request(app)
+          .patch(`/api/purchase-orders/${poId}/receive`)
+          .set('Authorization', tokenMgrA1)
+          .send(receiptPayload),
+        request(app)
+          .patch(`/api/purchase-orders/${poId}/receive`)
+          .set('Authorization', tokenMgrA1)
+          .send(receiptPayload)
+      ]);
+
+      expect(res1.status).toBe(200);
+      expect(res2.status).toBe(200);
+
+      const replays = [res1.body.idempotentReplay, res2.body.idempotentReplay];
+      expect(replays).toContain(false);
+      expect(replays).toContain(true);
+
+      const updatedInv = await Inventory.findOne({ where: { productId: productA1.id, shopId: shopA1.id } });
+      expect(parseFloat(updatedInv.stockQuantity)).toBe(initialStock + 15);
+
+      const purchases = await Purchase.findAll({
+        where: { purchaseOrderId: poId, shopId: shopA1.id }
+      });
+      expect(purchases).toHaveLength(1);
+    });
+
+    it('6.1e: DRAFT PO is still rejected before receiving', async () => {
+      const createRes = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA1)
+        .send({
+          supplierName: 'Draft Status Vendor',
+          status: 'DRAFT',
+          items: [{ productId: productA1.id, quantityOrdered: 5, unitCost: 30.00 }]
+        });
+
+      expect(createRes.status).toBe(201);
+      const poId = createRes.body.id;
+      expect(createRes.body.status).toBe('DRAFT');
+
+      const recRes = await request(app)
+        .patch(`/api/purchase-orders/${poId}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send({
+          receivedItems: [{ productId: productA1.id, quantityToReceive: 5 }]
+        });
+
+      expect(recRes.status).toBe(400);
+      expect(recRes.body.error).toBe('Move this PO to ORDERED before receiving.');
+    });
+
+    it('6.1f: Legacy no-requestId receiving path equals master behavior', async () => {
+      const initialInv = await Inventory.findOne({ where: { productId: productA1.id, shopId: shopA1.id } });
+      const initialStock = parseFloat(initialInv.stockQuantity);
+
+      const createRes = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA1)
+        .send({
+          supplierName: 'Legacy Path Vendor',
+          items: [{ productId: productA1.id, quantityOrdered: 12, unitCost: 35.00 }]
+        });
+
+      expect(createRes.status).toBe(201);
+      const poId = createRes.body.id;
+
+      const recRes = await request(app)
+        .patch(`/api/purchase-orders/${poId}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send({
+          receivedItems: [{ productId: productA1.id, quantityToReceive: 12 }]
+        });
+
+      expect(recRes.status).toBe(200);
+      expect(recRes.body.status).toBe('RECEIVED');
+      expect(recRes.body.idempotentReplay).toBe(false);
+
+      const updatedInv = await Inventory.findOne({ where: { productId: productA1.id, shopId: shopA1.id } });
+      expect(parseFloat(updatedInv.stockQuantity)).toBe(initialStock + 12);
+
+      const generatedPur = await Purchase.findOne({
+        where: { purchaseOrderId: poId, shopId: shopA1.id }
+      });
+      expect(generatedPur).not.toBeNull();
+      expect(generatedPur.status).toBe('RECEIVED');
+    });
+
+    it('6.1g: Same requestId used across different POs and different shops does not cause false replay', async () => {
+      const sharedRequestId = 'gate3d-shared-scoped-req-id';
+
+      // 1. Create PO 1 in Shop A1
+      const po1Res = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA1)
+        .send({
+          supplierName: 'Scope Test Vendor 1',
+          items: [{ productId: productA1.id, quantityOrdered: 8, unitCost: 20.00 }]
+        });
+      expect(po1Res.status).toBe(201);
+      const po1Id = po1Res.body.id;
+
+      // 2. Create PO 2 in Shop A1 (same shop, different PO)
+      const po2Res = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA1)
+        .send({
+          supplierName: 'Scope Test Vendor 2',
+          items: [{ productId: productA1.id, quantityOrdered: 6, unitCost: 25.00 }]
+        });
+      expect(po2Res.status).toBe(201);
+      const po2Id = po2Res.body.id;
+
+      // 3. Create PO 3 in Shop A2 (different shop, different PO)
+      const tokenMgrA2 = tokenFor({
+        id: managerEmployeeA2.id,
+        role: 'manager',
+        shopId: shopA2.id,
+        organizationId: orgA.id,
+        isEmployee: true,
+        authzVersion: 1
+      });
+      const po3Res = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA2)
+        .send({
+          supplierName: 'Scope Test Vendor 3',
+          items: [{ productId: productA2.id, quantityOrdered: 5, unitCost: 30.00 }]
+        });
+      expect(po3Res.status).toBe(201);
+      const po3Id = po3Res.body.id;
+
+      // Receive PO 1 with sharedRequestId
+      const rec1Res = await request(app)
+        .patch(`/api/purchase-orders/${po1Id}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send({
+          requestId: sharedRequestId,
+          receivedItems: [{ purchaseOrderItemId: po1Res.body.lineItems[0].id, quantityReceived: 8 }]
+        });
+      expect(rec1Res.status).toBe(200);
+      expect(rec1Res.body.status).toBe('RECEIVED');
+      expect(rec1Res.body.idempotentReplay).toBe(false);
+
+      // Receive PO 2 with identical sharedRequestId (same shop, different PO)
+      // Must execute fresh receive, NOT replay or 409 conflict
+      const rec2Res = await request(app)
+        .patch(`/api/purchase-orders/${po2Id}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send({
+          requestId: sharedRequestId,
+          receivedItems: [{ purchaseOrderItemId: po2Res.body.lineItems[0].id, quantityReceived: 6 }]
+        });
+      expect(rec2Res.status).toBe(200);
+      expect(rec2Res.body.status).toBe('RECEIVED');
+      expect(rec2Res.body.idempotentReplay).toBe(false);
+
+      // Receive PO 3 with identical sharedRequestId (different shop A2)
+      // Must execute fresh receive, NOT replay or 409 conflict
+      const rec3Res = await request(app)
+        .patch(`/api/purchase-orders/${po3Id}/receive`)
+        .set('Authorization', tokenMgrA2)
+        .send({
+          requestId: sharedRequestId,
+          receivedItems: [{ purchaseOrderItemId: po3Res.body.lineItems[0].id, quantityReceived: 5 }]
+        });
+      expect(rec3Res.status).toBe(200);
+      expect(rec3Res.body.status).toBe('RECEIVED');
+      expect(rec3Res.body.idempotentReplay).toBe(false);
+
+      // Verify each Purchase record was generated with its respective shopId and PO reference
+      const pur1 = await Purchase.findOne({ where: { purchaseOrderId: po1Id, shopId: shopA1.id } });
+      const pur2 = await Purchase.findOne({ where: { purchaseOrderId: po2Id, shopId: shopA1.id } });
+      const pur3 = await Purchase.findOne({ where: { purchaseOrderId: po3Id, shopId: shopA2.id } });
+
+      expect(pur1).not.toBeNull();
+      expect(pur2).not.toBeNull();
+      expect(pur3).not.toBeNull();
+      expect(pur1.referenceNo).not.toBe(pur2.referenceNo);
+      expect(pur1.referenceNo).not.toBe(pur3.referenceNo);
     });
 
     it('6.2: Org Admin creates partial purchase, records payments, and reconciles balance', async () => {

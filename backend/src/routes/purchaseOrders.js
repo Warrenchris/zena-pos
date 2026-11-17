@@ -14,6 +14,14 @@ const {
 } = require('../services/purchaseService');
 const { invalidateShopInsightsCache } = require('../services/insightsCacheService');
 const { generateUniqueReference } = require('../utils/referenceNumbers');
+const {
+  ReceiptValidationError,
+  validateReceiptBatch,
+  createReceiptRequestHash,
+  validateReceiptRequestId,
+  buildReceiptReference,
+  buildReceiptRequestPrefix
+} = require('../services/purchaseOrderReceiving');
 
 // All routes require authentication, canonical authorization context, and active subscription
 router.use(auth);
@@ -469,16 +477,17 @@ router.patch('/:id/status',
   }
 
   if (status === 'RECEIVED') {
-    return handleReceiveOperation(req, res);
+    return handleReceiveOperation(req, res, { forceReceiveAll: true });
   }
 
   return res.status(400).json({ error: `Unsupported status transition to ${status}` });
 });
 
 /**
- * Core thread-safe receiving engine with row locking and strict remaining-quantity validation
+ * Core thread-safe receiving engine with row locking, strict remaining-quantity validation,
+ * cumulative quantity support, and optional requestId-based idempotency replay.
  */
-async function handleReceiveOperation(req, res) {
+async function handleReceiveOperation(req, res, { forceReceiveAll = false } = {}) {
   const transaction = await sequelize.transaction();
   try {
     const shopId = req.authz?.scope?.activeShopId || req.shopId || req.user?.shopId;
@@ -492,6 +501,7 @@ async function handleReceiveOperation(req, res) {
     const po = await PurchaseOrder.findOne({
       where: { id: req.params.id, shopId },
       include: [{ model: PurchaseOrderItem, as: 'lineItems' }],
+      order: [[{ model: PurchaseOrderItem, as: 'lineItems' }, 'id', 'ASC']],
       lock: transaction.LOCK.UPDATE,
       transaction
     });
@@ -501,133 +511,162 @@ async function handleReceiveOperation(req, res) {
       return res.status(404).json({ error: 'Purchase Order not found' });
     }
 
-    if (po.status === 'DRAFT') {
-      await transaction.rollback();
-      return res.status(400).json({ error: 'Move this PO to ORDERED before receiving.' });
-    }
-
-    if (po.status === 'RECEIVED') {
-      await transaction.rollback();
-      return res.status(400).json({ error: 'This Purchase Order has already been fully received' });
-    }
-
     if (po.status === 'CANCELLED') {
       await transaction.rollback();
       return res.status(400).json({ error: 'Cannot receive stock on a cancelled Purchase Order' });
     }
 
+    const body = req.body || {};
+    if (body.receivedItems !== undefined && body.items !== undefined) {
+      await transaction.rollback();
+      return res.status(400).json({ error: 'Provide receivedItems or items, not both' });
+    }
+
+    const receivedItems = body.receivedItems !== undefined ? body.receivedItems : body.items;
+    const hasItemized = receivedItems !== undefined;
+    const receiveAll = forceReceiveAll || body.receiveAll === true || !hasItemized;
+
+    let requestId;
+    try {
+      requestId = validateReceiptRequestId(body.requestId);
+    } catch (validationError) {
+      await transaction.rollback();
+      return res.status(400).json({ error: validationError.message });
+    }
+
+    const requestHash = createReceiptRequestHash({
+      receivedItems: Array.isArray(receivedItems) ? receivedItems : null,
+      receiveAll
+    });
+
+    // Check for idempotent replay with requestId while holding the PO lock
+    if (requestId) {
+      const requestPrefix = buildReceiptRequestPrefix({ purchaseOrderId: po.id, requestId });
+      const existingReceipt = await Purchase.findOne({
+        where: {
+          shopId,
+          referenceNo: { [Op.like]: `${requestPrefix}%` }
+        },
+        transaction
+      });
+
+      if (existingReceipt) {
+        const expectedReference = buildReceiptReference({
+          purchaseOrderId: po.id,
+          requestId,
+          requestHash
+        });
+        await transaction.rollback();
+
+        if (existingReceipt.referenceNo !== expectedReference) {
+          return res.status(409).json({
+            error: 'This receipt request ID was already used with a different receiving payload'
+          });
+        }
+
+        const currentPo = await PurchaseOrder.findOne({
+          where: { id: po.id, shopId },
+          include: [{ model: PurchaseOrderItem, as: 'lineItems' }],
+          order: [[{ model: PurchaseOrderItem, as: 'lineItems' }, 'id', 'ASC']]
+        });
+        if (!currentPo) return res.status(404).json({ error: 'Purchase Order not found' });
+        return res.json({ ...currentPo.toJSON(), idempotentReplay: true });
+      }
+    }
+
+    if (po.status === 'DRAFT') {
+      await transaction.rollback();
+      return res.status(400).json({ error: 'Move this PO to ORDERED before receiving.' });
+    }
+
     if (!['ORDERED', 'PARTIALLY_RECEIVED'].includes(po.status)) {
       await transaction.rollback();
+      if (po.status === 'RECEIVED') {
+        return res.status(400).json({ error: 'This Purchase Order has already been fully received' });
+      }
       return res.status(400).json({ error: `Cannot receive stock on a Purchase Order with status ${po.status}` });
     }
 
-    const receivedItems = req.body.receivedItems || req.body.items;
-    const dbLineItems = po.lineItems && po.lineItems.length > 0 ? po.lineItems : [];
-    const jsonItems = Array.isArray(po.items) ? [...po.items] : [];
-
-    const stockReceiptBatch = [];
-    let anyReceived = false;
-
-    if (Array.isArray(receivedItems) && receivedItems.length > 0) {
-      // Partial / itemized receiving: validate each received item
-      for (const rec of receivedItems) {
-        const pId = rec.productId ? parseInt(rec.productId, 10) : null;
-        const lineItem = dbLineItems.find(li => (pId && li.productId === pId) || (rec.sku && li.sku === rec.sku) || li.productName === rec.productName);
-
-        if (!lineItem) continue;
-
-        const ordered = parseFloat(lineItem.quantityOrdered || 0);
-        const currentRec = parseFloat(lineItem.quantityReceived || 0);
-        const remaining = Math.max(0, Math.round((ordered - currentRec) * 100) / 100);
-
-        // Client may supply delta to receive ("quantityToReceive") or new cumulative ("quantityReceived")
-        let delta = 0;
-        if (rec.quantityToReceive !== undefined) {
-          delta = parseFloat(rec.quantityToReceive);
-        } else if (rec.quantityReceived !== undefined) {
-          const targetTotal = parseFloat(rec.quantityReceived);
-          delta = Math.round((targetTotal - currentRec) * 100) / 100;
-        }
-
-        if (isNaN(delta) || delta < 0) {
-          await transaction.rollback();
-          return res.status(400).json({ error: `Invalid quantity specified for ${lineItem.productName}` });
-        }
-
-        if (delta > remaining) {
-          await transaction.rollback();
-          return res.status(400).json({
-            error: `Cannot receive ${delta} units of ${lineItem.productName}. Maximum remaining to receive is ${remaining}.`
-          });
-        }
-
-        if (delta > 0) {
-          anyReceived = true;
-          const newRecTotal = Math.round((currentRec + delta) * 100) / 100;
-          lineItem.quantityReceived = newRecTotal;
-          await lineItem.save({ transaction });
-
-          // Update jsonItems representation as well
-          const jIdx = jsonItems.findIndex(ji => (pId && ji.productId === pId) || ji.productName === lineItem.productName);
-          if (jIdx >= 0) {
-            jsonItems[jIdx].quantityReceived = newRecTotal;
-          }
-
-          stockReceiptBatch.push({
-            productId: lineItem.productId,
-            productName: lineItem.productName,
-            sku: lineItem.sku,
-            quantity: delta,
-            unitCost: parseFloat(lineItem.unitCost || 0),
-            totalCost: Math.round(delta * parseFloat(lineItem.unitCost || 0) * 100) / 100
-          });
-        }
+    let receiptBatch;
+    try {
+      receiptBatch = validateReceiptBatch({
+        lineItems: po.lineItems || [],
+        receivedItems,
+        receiveAll
+      });
+    } catch (validationError) {
+      await transaction.rollback();
+      if (validationError instanceof ReceiptValidationError) {
+        return res.status(validationError.statusCode).json({ error: validationError.message });
       }
-    } else {
-      // Full receive all remaining items
-      for (const lineItem of dbLineItems) {
-        const ordered = parseFloat(lineItem.quantityOrdered || 0);
-        const currentRec = parseFloat(lineItem.quantityReceived || 0);
-        const remaining = Math.max(0, Math.round((ordered - currentRec) * 100) / 100);
-
-        if (remaining > 0) {
-          anyReceived = true;
-          lineItem.quantityReceived = ordered;
-          await lineItem.save({ transaction });
-
-          const jIdx = jsonItems.findIndex(ji => ji.productId === lineItem.productId || ji.productName === lineItem.productName);
-          if (jIdx >= 0) {
-            jsonItems[jIdx].quantityReceived = ordered;
-          }
-
-          stockReceiptBatch.push({
-            productId: lineItem.productId,
-            productName: lineItem.productName,
-            sku: lineItem.sku,
-            quantity: remaining,
-            unitCost: parseFloat(lineItem.unitCost || 0),
-            totalCost: Math.round(remaining * parseFloat(lineItem.unitCost || 0) * 100) / 100
-          });
-        }
-      }
+      throw validationError;
     }
 
-    if (!anyReceived) {
+    const stockReceiptBatch = [];
+    const jsonItems = Array.isArray(po.items) ? [...po.items] : [];
+
+    for (const receipt of receiptBatch) {
+      if (receipt.delta <= 0) continue;
+
+      const { lineItem, delta, newQuantityReceived } = receipt;
+      lineItem.quantityReceived = newQuantityReceived;
+      await lineItem.save({ transaction });
+
+      const lineItemIndex = po.lineItems.findIndex(item => String(item.id) === String(lineItem.id));
+      let jsonIndex = jsonItems.length === po.lineItems.length ? lineItemIndex : -1;
+      if (jsonIndex < 0) {
+        const matchingIndexes = jsonItems.reduce((matches, item, index) => {
+          const sameProduct = lineItem.productId !== null && lineItem.productId !== undefined
+            && String(item.productId) === String(lineItem.productId);
+          const sameSku = Boolean(lineItem.sku && item.sku && item.sku === lineItem.sku);
+          const sameName = item.productName === lineItem.productName;
+          if (sameName && (sameSku || sameProduct)) matches.push(index);
+          return matches;
+        }, []);
+        if (matchingIndexes.length === 1) jsonIndex = matchingIndexes[0];
+      }
+      if (jsonIndex >= 0) {
+        jsonItems[jsonIndex] = {
+          ...jsonItems[jsonIndex],
+          quantityReceived: newQuantityReceived
+        };
+      }
+
+      const unitCost = Number(lineItem.unitCost || 0);
+      stockReceiptBatch.push({
+        productId: lineItem.productId,
+        productName: lineItem.productName,
+        sku: lineItem.sku,
+        quantity: delta,
+        unitCost,
+        totalCost: Math.round(delta * unitCost * 100) / 100
+      });
+    }
+
+    // A repeated cumulative payload is a successful no-op (zero stock delta)
+    if (stockReceiptBatch.length === 0) {
       await transaction.rollback();
-      return res.status(400).json({ error: 'No new quantities were specified to receive' });
+      const currentPo = await PurchaseOrder.findOne({
+        where: { id: po.id, shopId },
+        include: [{ model: PurchaseOrderItem, as: 'lineItems' }],
+        order: [[{ model: PurchaseOrderItem, as: 'lineItems' }, 'id', 'ASC']]
+      });
+      if (!currentPo) return res.status(404).json({ error: 'Purchase Order not found' });
+      return res.json({ ...currentPo.toJSON(), idempotentReplay: true });
     }
 
     // Determine final status based on fulfillment ratio
-    const totalOrdered = dbLineItems.reduce((s, li) => s + parseFloat(li.quantityOrdered || 0), 0);
-    const totalReceived = dbLineItems.reduce((s, li) => s + parseFloat(li.quantityReceived || 0), 0);
+    const totalOrdered = po.lineItems.reduce((sum, item) => sum + Number(item.quantityOrdered || 0), 0);
+    const totalReceived = po.lineItems.reduce((sum, item) => sum + Number(item.quantityReceived || 0), 0);
+    const finalStatus = totalOrdered > 0 && totalReceived >= totalOrdered
+      ? 'RECEIVED'
+      : 'PARTIALLY_RECEIVED';
 
-    let finalStatus = 'PARTIALLY_RECEIVED';
-    if (totalReceived >= totalOrdered && totalOrdered > 0) {
-      finalStatus = 'RECEIVED';
-    }
+    const batchTotalAmount = Math.round(
+      stockReceiptBatch.reduce((sum, item) => sum + item.totalCost, 0) * 100
+    ) / 100;
 
-    const batchTotalAmount = Math.round(stockReceiptBatch.reduce((s, i) => s + i.totalCost, 0) * 100) / 100;
-    const paymentInput = req.body.payment;
+    const paymentInput = body.payment;
     let payment;
     if (paymentInput === undefined) {
       payment = { paymentStatus: 'UNPAID', paymentMethod: 'CASH', paidAmount: 0 };
@@ -660,8 +699,18 @@ async function handleReceiveOperation(req, res) {
       organizationId
     }, transaction);
 
-    // Auto-create a linked Purchase record representing this receiving batch
-    const purchaseRef = `PUR-${po.poNumber.replace('PO-', '')}-${Date.now().toString().slice(-4)}`;
+    let purchaseRef;
+    if (requestId) {
+      purchaseRef = buildReceiptReference({ purchaseOrderId: po.id, requestId, requestHash });
+    } else {
+      purchaseRef = await generateUniqueReference({
+        prefix: `PUR-${po.poNumber.replace('PO-', '')}`,
+        exists: async candidate => Boolean(await Purchase.findOne({
+          where: { referenceNo: candidate, shopId },
+          transaction
+        }))
+      });
+    }
 
     const generatedPurchase = await Purchase.create({
       shopId,
@@ -711,10 +760,11 @@ async function handleReceiveOperation(req, res) {
       action: finalStatus === 'RECEIVED' ? 'PO_FULLY_RECEIVED' : 'PO_PARTIALLY_RECEIVED',
       entity: 'PurchaseOrder',
       entityId: po.id,
-      details: `Received ${stockReceiptBatch.reduce((s, i) => s + i.quantity, 0)} units on PO ${po.poNumber}. Status is now ${finalStatus}.`
+      details: `Received ${stockReceiptBatch.reduce((sum, item) => sum + item.quantity, 0)} units on PO ${po.poNumber}. Status is now ${finalStatus}.`
     }, transaction);
 
     await transaction.commit();
+
     try {
       await invalidateShopProductCache(shopId);
       await invalidateShopInsightsCache(organizationId, shopId);
@@ -722,19 +772,26 @@ async function handleReceiveOperation(req, res) {
       console.error('Error invalidating caches after purchase order receipt:', cacheError);
     }
 
-    // Reload with updated lineItems
     const updatedPo = await PurchaseOrder.findOne({
       where: { id: po.id, shopId },
-      include: [{ model: PurchaseOrderItem, as: 'lineItems' }]
+      include: [{ model: PurchaseOrderItem, as: 'lineItems' }],
+      order: [[{ model: PurchaseOrderItem, as: 'lineItems' }, 'id', 'ASC']]
     });
 
-    res.json(updatedPo);
+    if (!updatedPo) {
+      return res.status(404).json({ error: 'Purchase Order not found after receiving' });
+    }
+
+    return res.json({
+      ...updatedPo.toJSON(),
+      idempotentReplay: false
+    });
   } catch (error) {
     if (transaction.finished !== 'commit' && transaction.finished !== 'rollback') {
       await transaction.rollback();
     }
     console.error('Error receiving purchase order:', error);
-    res.status(500).json({ error: 'Failed to receive purchase order' });
+    return res.status(500).json({ error: 'Failed to receive purchase order' });
   }
 }
 
