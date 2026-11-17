@@ -497,7 +497,10 @@
   }
   #printable-document-area,
   #printable-document-area * {
-    visibility: visible;
+    visibility: visible !important;
+  }
+  .print-only:has(#printable-document-area) {
+    display: block !important;
   }
   #printable-document-area {
     display: block !important;
