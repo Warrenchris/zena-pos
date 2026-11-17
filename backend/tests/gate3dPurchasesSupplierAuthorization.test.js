@@ -1365,6 +1365,100 @@ describe('Gate 3D: Purchases & Suppliers Domain Authorization Migration Verifica
       expect(generatedPur.status).toBe('RECEIVED');
     });
 
+    it('6.1g: Same requestId used across different POs and different shops does not cause false replay', async () => {
+      const sharedRequestId = 'gate3d-shared-scoped-req-id';
+
+      // 1. Create PO 1 in Shop A1
+      const po1Res = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA1)
+        .send({
+          supplierName: 'Scope Test Vendor 1',
+          items: [{ productId: productA1.id, quantityOrdered: 8, unitCost: 20.00 }]
+        });
+      expect(po1Res.status).toBe(201);
+      const po1Id = po1Res.body.id;
+
+      // 2. Create PO 2 in Shop A1 (same shop, different PO)
+      const po2Res = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA1)
+        .send({
+          supplierName: 'Scope Test Vendor 2',
+          items: [{ productId: productA1.id, quantityOrdered: 6, unitCost: 25.00 }]
+        });
+      expect(po2Res.status).toBe(201);
+      const po2Id = po2Res.body.id;
+
+      // 3. Create PO 3 in Shop A2 (different shop, different PO)
+      const tokenMgrA2 = tokenFor({
+        id: managerEmployeeA2.id,
+        role: 'manager',
+        shopId: shopA2.id,
+        organizationId: orgA.id,
+        isEmployee: true,
+        authzVersion: 1
+      });
+      const po3Res = await request(app)
+        .post('/api/purchase-orders')
+        .set('Authorization', tokenMgrA2)
+        .send({
+          supplierName: 'Scope Test Vendor 3',
+          items: [{ productId: productA2.id, quantityOrdered: 5, unitCost: 30.00 }]
+        });
+      expect(po3Res.status).toBe(201);
+      const po3Id = po3Res.body.id;
+
+      // Receive PO 1 with sharedRequestId
+      const rec1Res = await request(app)
+        .patch(`/api/purchase-orders/${po1Id}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send({
+          requestId: sharedRequestId,
+          receivedItems: [{ purchaseOrderItemId: po1Res.body.lineItems[0].id, quantityReceived: 8 }]
+        });
+      expect(rec1Res.status).toBe(200);
+      expect(rec1Res.body.status).toBe('RECEIVED');
+      expect(rec1Res.body.idempotentReplay).toBe(false);
+
+      // Receive PO 2 with identical sharedRequestId (same shop, different PO)
+      // Must execute fresh receive, NOT replay or 409 conflict
+      const rec2Res = await request(app)
+        .patch(`/api/purchase-orders/${po2Id}/receive`)
+        .set('Authorization', tokenMgrA1)
+        .send({
+          requestId: sharedRequestId,
+          receivedItems: [{ purchaseOrderItemId: po2Res.body.lineItems[0].id, quantityReceived: 6 }]
+        });
+      expect(rec2Res.status).toBe(200);
+      expect(rec2Res.body.status).toBe('RECEIVED');
+      expect(rec2Res.body.idempotentReplay).toBe(false);
+
+      // Receive PO 3 with identical sharedRequestId (different shop A2)
+      // Must execute fresh receive, NOT replay or 409 conflict
+      const rec3Res = await request(app)
+        .patch(`/api/purchase-orders/${po3Id}/receive`)
+        .set('Authorization', tokenMgrA2)
+        .send({
+          requestId: sharedRequestId,
+          receivedItems: [{ purchaseOrderItemId: po3Res.body.lineItems[0].id, quantityReceived: 5 }]
+        });
+      expect(rec3Res.status).toBe(200);
+      expect(rec3Res.body.status).toBe('RECEIVED');
+      expect(rec3Res.body.idempotentReplay).toBe(false);
+
+      // Verify each Purchase record was generated with its respective shopId and PO reference
+      const pur1 = await Purchase.findOne({ where: { purchaseOrderId: po1Id, shopId: shopA1.id } });
+      const pur2 = await Purchase.findOne({ where: { purchaseOrderId: po2Id, shopId: shopA1.id } });
+      const pur3 = await Purchase.findOne({ where: { purchaseOrderId: po3Id, shopId: shopA2.id } });
+
+      expect(pur1).not.toBeNull();
+      expect(pur2).not.toBeNull();
+      expect(pur3).not.toBeNull();
+      expect(pur1.referenceNo).not.toBe(pur2.referenceNo);
+      expect(pur1.referenceNo).not.toBe(pur3.referenceNo);
+    });
+
     it('6.2: Org Admin creates partial purchase, records payments, and reconciles balance', async () => {
       const createRes = await request(app)
         .post('/api/purchases')

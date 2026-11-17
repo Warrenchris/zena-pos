@@ -69,7 +69,7 @@ function validateReceiptBatch({ lineItems, receivedItems, receiveAll = false }) 
   }
 
   if (!Array.isArray(receivedItems) || receivedItems.length === 0) {
-    throw new ReceiptValidationError('Provide at least one received item, or explicitly set receiveAll to true');
+    throw new ReceiptValidationError('No items to receive. Enter a quantity for at least one line, or leave the batch out to receive everything remaining.');
   }
 
   const seenLineItems = new Set();

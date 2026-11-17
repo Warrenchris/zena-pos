@@ -44,7 +44,7 @@ describe('purchase order receiving validation', () => {
 
   test('rejects an empty receivedItems array instead of treating it as receive-all', () => {
     expect(() => validateReceiptBatch({ lineItems, receivedItems: [] }))
-      .toThrow('Provide at least one received item');
+      .toThrow('No items to receive. Enter a quantity for at least one line, or leave the batch out to receive everything remaining.');
   });
 
   test('supports explicit receive-all and returns only outstanding quantities', () => {
@@ -156,5 +156,66 @@ describe('purchase order receipt idempotency helpers', () => {
     expect(buildReceiptReference(request)).toBe(`PUR-PO-44-R${requestKeyHash}-${'a'.repeat(16)}`);
     expect(buildReceiptRequestPrefix(request)).toBe(`PUR-PO-44-R${requestKeyHash}-`);
     expect(buildReceiptReference(request).length).toBeLessThan(64);
+  });
+
+  test('prevents prefix collision between PO IDs where one is a prefix of another', () => {
+    const requestId = 'req-abc-123';
+    const hash = 'a'.repeat(64);
+
+    const prefix1 = buildReceiptRequestPrefix({ purchaseOrderId: 1, requestId });
+    const prefix12 = buildReceiptRequestPrefix({ purchaseOrderId: 12, requestId });
+    const prefix123 = buildReceiptRequestPrefix({ purchaseOrderId: 123, requestId });
+
+    const ref1 = buildReceiptReference({ purchaseOrderId: 1, requestId, requestHash: hash });
+    const ref12 = buildReceiptReference({ purchaseOrderId: 12, requestId, requestHash: hash });
+    const ref123 = buildReceiptReference({ purchaseOrderId: 123, requestId, requestHash: hash });
+
+    // Prefix for PO 1 must end with 'PUR-PO-1-R...'
+    // Prefix for PO 12 must end with 'PUR-PO-12-R...'
+    // None can prefix-match another because the trailing delimiter '-R' isolates the numeric ID
+    expect(ref12.startsWith(prefix1)).toBe(false);
+    expect(ref123.startsWith(prefix12)).toBe(false);
+    expect(ref1.startsWith(prefix12)).toBe(false);
+    expect(ref1.startsWith(prefix123)).toBe(false);
+
+    // Simulating SQL LIKE 'prefix%' matching
+    const sqlLikeMatch = (text, prefix) => text.startsWith(prefix);
+    expect(sqlLikeMatch(ref12, prefix1)).toBe(false);
+    expect(sqlLikeMatch(ref123, prefix1)).toBe(false);
+    expect(sqlLikeMatch(ref123, prefix12)).toBe(false);
+  });
+
+  test('legacy references can never match the replay prefix', () => {
+    const prefix = buildReceiptRequestPrefix({ purchaseOrderId: 1, requestId: 'batch-legacy-test' });
+
+    const legacyReferences = [
+      'PUR-2026-0001-1718000000',
+      'PUR-1-1718000000',
+      'PUR-PO-1-1718000000', // legacy PO pattern without -R<16hex>-
+      'PUR-PO-2026-0001-999',
+      'PUR-PO-12-1718000000',
+      'PUR-20260317-0001'
+    ];
+
+    for (const legacyRef of legacyReferences) {
+      expect(legacyRef.startsWith(prefix)).toBe(false);
+    }
+  });
+
+  test('LIKE wildcards in requestId are digested to sha256 hex and cannot widen the SQL match', () => {
+    // requestId containing SQL LIKE wildcards % and _
+    const wildcardRequestId = 'batch_%_100_%_test';
+    const prefix = buildReceiptRequestPrefix({ purchaseOrderId: 5, requestId: wildcardRequestId });
+
+    // Prefix format is PUR-PO-5-R<16-hex>-
+    expect(prefix).toMatch(/^PUR-PO-5-R[0-9a-f]{16}-$/);
+    // Must NOT contain raw % or _
+    expect(prefix).not.toContain('%');
+    expect(prefix).not.toContain('_');
+
+    // Distinct wildcards generate distinct sha256 hex digests
+    const prefixA = buildReceiptRequestPrefix({ purchaseOrderId: 5, requestId: 'batch_%' });
+    const prefixB = buildReceiptRequestPrefix({ purchaseOrderId: 5, requestId: 'batch__' });
+    expect(prefixA).not.toBe(prefixB);
   });
 });
