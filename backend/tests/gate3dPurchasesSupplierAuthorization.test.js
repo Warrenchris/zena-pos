@@ -30,16 +30,9 @@ const {
 } = require('../src/models');
 const tokenRevocationService = require('../src/services/tokenRevocationService');
 
-if (process.env.JWT_PUBLIC_KEY) {
-  process.env.JWT_PUBLIC_KEY = process.env.JWT_PUBLIC_KEY.replace(/\\\r?\n/g, '\n').replace(/\\n/g, '\n');
-}
-if (process.env.JWT_PRIVATE_KEY) {
-  process.env.JWT_PRIVATE_KEY = process.env.JWT_PRIVATE_KEY.replace(/\\\r?\n/g, '\n').replace(/\\n/g, '\n');
-}
-
 function tokenFor(payload) {
   const privateKey = process.env.JWT_PRIVATE_KEY
-    ? process.env.JWT_PRIVATE_KEY.replace(/\\\r?\n/g, '\n').replace(/\\n/g, '\n')
+    ? process.env.JWT_PRIVATE_KEY.replace(/\\n/g, '\n')
     : (fs.existsSync(path.join(__dirname, '../jwt_private_key.pem'))
       ? fs.readFileSync(path.join(__dirname, '../jwt_private_key.pem'), 'utf8')
       : '');
