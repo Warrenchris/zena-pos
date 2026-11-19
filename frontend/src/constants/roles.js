@@ -49,8 +49,7 @@ export const ROLE_PERMISSIONS = {
       'access_pos',
       'create_sales',
       'view_products',
-      'view_own_sales',
-      'process_refunds'
+      'view_own_sales'
     ]
   },
   [SYSTEM_ROLES.EMPLOYEE]: {
@@ -60,8 +59,7 @@ export const ROLE_PERMISSIONS = {
       'access_pos',
       'create_sales',
       'view_products',
-      'view_own_sales',
-      'process_refunds'
+      'view_own_sales'
     ]
   }
 };
