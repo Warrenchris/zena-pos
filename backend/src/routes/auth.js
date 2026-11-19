@@ -46,7 +46,21 @@ router.post(
       .isLength({ min: 8 })
       .withMessage('Password must be at least 8 characters long'),
     body('role').optional(),
-    body('shop.name').notEmpty().withMessage('Shop name is required')
+    body('shop.name').notEmpty().withMessage('Shop name is required'),
+    body('agreeTerms')
+      .custom((val) => {
+        if (val !== true) {
+          throw new Error('You must accept the Terms of Service to register.');
+        }
+        return true;
+      }),
+    body('agreePrivacy')
+      .custom((val) => {
+        if (val !== true) {
+          throw new Error('You must acknowledge the Privacy Policy to register.');
+        }
+        return true;
+      })
   ],
   authController.register
 );

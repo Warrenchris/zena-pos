@@ -71,6 +71,8 @@ describe('Phase 7D: Password Policy (D8 - 8 Character Minimum for New Passwords)
           name: 'Short Pass User',
           email: `short_pass_${ts}@example.com`,
           password: 'Pass12!', // 7 chars
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: `Short Pass Shop ${ts}` }
         });
 
@@ -87,6 +89,8 @@ describe('Phase 7D: Password Policy (D8 - 8 Character Minimum for New Passwords)
           name: 'Valid Pass User',
           email,
           password: 'Pass123!', // 8 chars
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: `Pass 8 Shop ${ts}` }
         });
 

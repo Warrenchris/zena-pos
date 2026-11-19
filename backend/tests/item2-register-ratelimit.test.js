@@ -34,6 +34,8 @@ describe('ITEM 2: Registration Rate-Limiter Keying (partial SEC-02 mitigation)',
           name: `User ${i}`,
           email,
           password: 'Password123!',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: `Shop ${i}` }
         });
 
@@ -79,6 +81,8 @@ describe('ITEM 2: Registration Rate-Limiter Keying (partial SEC-02 mitigation)',
           name: `User Spoof ${i}`,
           email,
           password: 'Password123!',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: `Shop Spoof ${i}` }
         });
 
@@ -139,6 +143,8 @@ describe('ITEM 2: Registration Rate-Limiter Keying (partial SEC-02 mitigation)',
           name: `User A ${i}`,
           email: emailA,
           password: 'Password123!',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: `Shop A ${i}` }
         });
       expect(res.status).not.toBe(429);
@@ -154,6 +160,8 @@ describe('ITEM 2: Registration Rate-Limiter Keying (partial SEC-02 mitigation)',
         name: 'User A 6',
         email: emailA6,
         password: 'Password123!',
+        agreeTerms: true,
+        agreePrivacy: true,
         shop: 'Shop A 6' ? { name: 'Shop A 6' } : undefined
       });
     expect(resA6.status).toBe(429);
@@ -168,6 +176,8 @@ describe('ITEM 2: Registration Rate-Limiter Keying (partial SEC-02 mitigation)',
         name: 'User B 1',
         email: emailB,
         password: 'Password123!',
+        agreeTerms: true,
+        agreePrivacy: true,
         shop: { name: 'Shop B 1' }
       });
     expect(resB.status).not.toBe(429);

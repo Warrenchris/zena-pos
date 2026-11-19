@@ -806,6 +806,8 @@ describe('Stage C1: Per-Request Auth State Sharing (WeakMap on req)', () => {
           name: 'Newly Registered Owner',
           email: `newowner_${regSuffix}@zenapos-c1.co.ke`,
           password: 'Password123!',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: {
             name: `New Reg Shop ${regSuffix}`,
             address: '100 Kenyatta Ave',

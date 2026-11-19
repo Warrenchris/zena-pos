@@ -65,6 +65,30 @@ const User = sequelize.define('User', {
     type: DataTypes.INTEGER.UNSIGNED,
     allowNull: false,
     defaultValue: 1
+  },
+  acceptedTermsAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  termsVersion: {
+    type: DataTypes.STRING(16),
+    allowNull: true
+  },
+  acceptedPrivacyAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  privacyVersion: {
+    type: DataTypes.STRING(16),
+    allowNull: true
+  },
+  consentIp: {
+    type: DataTypes.STRING(45),
+    allowNull: true
+  },
+  consentUserAgent: {
+    type: DataTypes.STRING(255),
+    allowNull: true
   }
 }, {
   hooks: {
@@ -126,6 +150,8 @@ User.prototype.toJSON = function() {
   const values = { ...this.get() };
   delete values.password;
   delete values.emailVerificationTokenHash;
+  delete values.consentIp;
+  delete values.consentUserAgent;
   return values;
 };
 

@@ -81,6 +81,8 @@ describe('Auth Register Robustness & Atomicity', () => {
           name: 'No Plan Merchant',
           email,
           password: 'Password123!',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: {
             name: `No Plan Shop ${ts}`
           }
@@ -120,12 +122,16 @@ describe('Auth Register Robustness & Atomicity', () => {
         name: 'Concurrent User 1',
         email,
         password: 'Password123!',
+        agreeTerms: true,
+        agreePrivacy: true,
         shop: { name: `Concurrent Shop 1 ${ts}` }
       }),
       request(app).post('/api/auth/register').send({
         name: 'Concurrent User 2',
         email,
         password: 'Password123!',
+        agreeTerms: true,
+        agreePrivacy: true,
         shop: { name: `Concurrent Shop 2 ${ts}` }
       })
     ]);
@@ -183,6 +189,8 @@ describe('Auth Register Robustness & Atomicity', () => {
         name: 'Employee Colliding User',
         email: empEmail,
         password: 'Password123!',
+        agreeTerms: true,
+        agreePrivacy: true,
         shop: { name: `Employee Collision Shop ${ts}` }
       });
 
@@ -205,6 +213,8 @@ describe('Auth Register Robustness & Atomicity', () => {
         name: 'Normal Merchant',
         email,
         password: 'Password123!',
+        agreeTerms: true,
+        agreePrivacy: true,
         shop: {
           name: `Normal Merchant Shop ${ts}`,
           address: 'Moi Avenue, Nairobi',

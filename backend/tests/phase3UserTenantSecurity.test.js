@@ -205,6 +205,8 @@ describe('Phase 3: User Creation, Tenant Membership & Quota Integrity', () => {
           email: `coherent_owner_${ts}@test.com`,
           password: 'Password123!',
           role: 'cashier', // Attacker / client attempts to request cashier
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: `Coherent Org ${ts}` }
         })
         .expect(201);
@@ -237,6 +239,8 @@ describe('Phase 3: User Creation, Tenant Membership & Quota Integrity', () => {
           name: 'Default Owner',
           email: `default_owner_${ts}@test.com`,
           password: 'Password123!',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: `Default Org ${ts}` }
         })
         .expect(201);

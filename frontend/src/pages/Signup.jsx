@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import { setCredentials } from '../store/slices/authSlice'
 import { authAPI } from '../services/api'
 import Input from '../components/ui/Input'
+import Checkbox from '../components/ui/Checkbox'
 import Button from '../components/ui/Button'
 import Card from '../components/ui/Card'
 
@@ -18,21 +19,56 @@ export default function Signup() {
     shopAddress: '',
     shopPhone: ''
   })
+  const [agreeTerms, setAgreeTerms] = useState(false)
+  const [agreePrivacy, setAgreePrivacy] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
 
   const onChange = (e) => setForm({ ...form, [e.target.name]: e.target.value })
 
+  const onAgreeTermsChange = (e) => {
+    setAgreeTerms(e.target.checked)
+    if (fieldErrors.agreeTerms) {
+      setFieldErrors((prev) => ({ ...prev, agreeTerms: null }))
+    }
+  }
+
+  const onAgreePrivacyChange = (e) => {
+    setAgreePrivacy(e.target.checked)
+    if (fieldErrors.agreePrivacy) {
+      setFieldErrors((prev) => ({ ...prev, agreePrivacy: null }))
+    }
+  }
+
   const onSubmit = async (e) => {
     e.preventDefault()
+
+    const clientErrors = {}
+    if (!agreeTerms) {
+      clientErrors.agreeTerms = 'You must accept the Terms of Service to register'
+    }
+    if (!agreePrivacy) {
+      clientErrors.agreePrivacy = 'You must acknowledge the Privacy Policy to register'
+    }
+
+    if (Object.keys(clientErrors).length > 0) {
+      setFieldErrors(clientErrors)
+      return
+    }
+
     setLoading(true)
     setError(null)
+    setFieldErrors({})
+
     try {
       const res = await authAPI.register({
         name: form.name,
         email: form.email,
         password: form.password,
         role: 'admin',
+        agreeTerms: Boolean(agreeTerms),
+        agreePrivacy: Boolean(agreePrivacy),
         shop: {
           name: form.shopName,
           address: form.shopAddress,
@@ -45,11 +81,29 @@ export default function Signup() {
       const data = err?.response?.data;
       let errorMsg = 'Failed to sign up';
       if (Array.isArray(data?.errors) && data.errors.length > 0) {
-        errorMsg = data.errors.map((e) => e.msg).filter(Boolean).join(', ') || errorMsg;
+        const serverFieldErrors = {}
+        const generalErrors = []
+        data.errors.forEach((e) => {
+          const field = e.path || e.param
+          if (field === 'agreeTerms' || field === 'agreePrivacy') {
+            serverFieldErrors[field] = e.msg
+          } else if (e.msg) {
+            generalErrors.push(e.msg)
+          }
+        })
+        if (Object.keys(serverFieldErrors).length > 0) {
+          setFieldErrors((prev) => ({ ...prev, ...serverFieldErrors }))
+        }
+        if (generalErrors.length > 0) {
+          errorMsg = generalErrors.join(', ')
+          setError(errorMsg);
+        }
       } else if (data?.error) {
         errorMsg = data.error;
+        setError(errorMsg);
+      } else {
+        setError(errorMsg);
       }
-      setError(errorMsg);
     } finally {
       setLoading(false)
     }
@@ -145,6 +199,51 @@ export default function Signup() {
                   onChange={onChange}
                 />
               </div>
+            </div>
+
+            {/* Mandatory Consent Agreements */}
+            <div className="space-y-3 pt-2">
+              <Checkbox
+                id="agreeTerms"
+                name="agreeTerms"
+                checked={agreeTerms}
+                onChange={onAgreeTermsChange}
+                error={fieldErrors.agreeTerms}
+                label={
+                  <span>
+                    I have read and agree to the{' '}
+                    <Link
+                      to="/terms"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium"
+                    >
+                      Terms of Service
+                    </Link>
+                  </span>
+                }
+              />
+
+              <Checkbox
+                id="agreePrivacy"
+                name="agreePrivacy"
+                checked={agreePrivacy}
+                onChange={onAgreePrivacyChange}
+                error={fieldErrors.agreePrivacy}
+                label={
+                  <span>
+                    I acknowledge the{' '}
+                    <Link
+                      to="/privacy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium"
+                    >
+                      Privacy Policy
+                    </Link>
+                  </span>
+                }
+              />
             </div>
 
             {error && (

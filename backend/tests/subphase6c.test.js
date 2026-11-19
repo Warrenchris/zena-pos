@@ -440,6 +440,8 @@ describe('Sub-Phase 6c: Entitlement Wiring & Subscription Registration', () => {
         name: 'New Registered Merchant',
         email,
         password: 'Password123!',
+        agreeTerms: true,
+        agreePrivacy: true,
         shop: {
           name: `New Shop ${ts}`,
           address: 'CBD Nairobi',
