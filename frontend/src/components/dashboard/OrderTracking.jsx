@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import {
   BarChart,
@@ -97,7 +97,7 @@ const OrderTracking = ({ filter = { period: 'week' } }) => {
   // Skeleton loading state
   if (loading) {
     return (
-      <Card variant="default" className="p-6">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6">
         <div className="animate-pulse space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-2">
@@ -130,7 +130,7 @@ const OrderTracking = ({ filter = { period: 'week' } }) => {
 
   if (error) {
     return (
-      <Card variant="default" className="p-6 border-danger/20 bg-danger/5">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6 border-danger/20 bg-danger/5">
         <div className="flex h-[320px] flex-col items-center justify-center text-center">
           <p className="text-danger font-semibold text-body mb-1">Unable to load order statistics</p>
           <p className="text-text-muted text-caption">{error}</p>
@@ -142,7 +142,7 @@ const OrderTracking = ({ filter = { period: 'week' } }) => {
   const hasData = Array.isArray(orderData) && orderData.length > 0;
 
   return (
-    <Card variant="default" className="p-6">
+    <Card variant="default" className="min-w-0 p-4 sm:p-6">
       {/* Header with Title and Summary Metric Cards */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
         <div>
@@ -151,7 +151,7 @@ const OrderTracking = ({ filter = { period: 'week' } }) => {
         </div>
 
         {/* Summary Metric Pills */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Total Orders Card */}
           <div className="px-3 py-1.5 rounded-xl bg-surface-2/60 border border-border-default/50 text-right">
             <span className="text-[10px] uppercase font-semibold text-text-muted block tracking-wider">
@@ -201,7 +201,7 @@ const OrderTracking = ({ filter = { period: 'week' } }) => {
       </div>
 
       {/* Micro-legend */}
-      <div className="flex items-center gap-4 mb-3 text-caption text-text-secondary">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3 text-caption text-text-secondary">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-[var(--color-primary)]" />
           <span>Orders</span>
@@ -213,7 +213,7 @@ const OrderTracking = ({ filter = { period: 'week' } }) => {
       </div>
 
       {/* Chart Viewport */}
-      <div className="h-[320px] w-full dashboard-chart-viewport">
+      <div className="h-[320px] w-full min-w-0 overflow-hidden dashboard-chart-viewport">
         {!hasData ? (
           <div className="h-full flex flex-col items-center justify-center text-center text-text-muted">
             <p className="text-body font-medium">No order data recorded for this period</p>
@@ -255,7 +255,8 @@ const OrderTracking = ({ filter = { period: 'week' } }) => {
               {/* Left Y-Axis: Order Count */}
               <YAxis
                 yAxisId="left"
-                tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                width={38}
+                tick={{ fill: 'var(--text-muted)', fontSize: 10 }}
                 tickLine={false}
                 axisLine={false}
                 allowDecimals={false}
@@ -266,7 +267,8 @@ const OrderTracking = ({ filter = { period: 'week' } }) => {
               <YAxis
                 yAxisId="right"
                 orientation="right"
-                tick={{ fill: '#10B981', fontSize: 11 }}
+                width={52}
+                tick={{ fill: '#10B981', fontSize: 10 }}
                 tickLine={false}
                 axisLine={false}
                 tickFormatter={formatYAxisRevenue}

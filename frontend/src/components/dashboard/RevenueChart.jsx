@@ -72,7 +72,7 @@ const RevenueChart = ({ filter = DEFAULT_FILTER }) => {
 
   if (loading) {
     return (
-      <Card variant="default" className="p-6">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1.5">
             <div className="h-5 w-36 rounded bg-surface-2 animate-pulse" />
@@ -92,7 +92,7 @@ const RevenueChart = ({ filter = DEFAULT_FILTER }) => {
 
   if (error) {
     return (
-      <Card variant="default" className="p-6 border-danger/20 bg-danger/5">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6 border-danger/20 bg-danger/5">
         <div className="flex h-[320px] flex-col items-center justify-center text-center">
           <p className="text-danger font-semibold text-body mb-1">Unable to load revenue data</p>
           <p className="text-text-muted text-caption">{error}</p>
@@ -102,13 +102,13 @@ const RevenueChart = ({ filter = DEFAULT_FILTER }) => {
   }
 
   return (
-    <Card variant="default" className="p-6">
+    <Card variant="default" className="min-w-0 p-4 sm:p-6">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-h4 font-semibold text-text-primary tracking-tight">Revenue Overview</h2>
           <p className="mt-0.5 text-small text-text-secondary">Sales performance across the selected period</p>
         </div>
-        <div className="flex items-center gap-3 text-small">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-small">
           <div className="rounded-xl border border-border-default/60 bg-surface-2/40 px-3 py-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Total</span>
             <p className="font-bold text-text-primary">{format(total)}</p>
@@ -120,7 +120,7 @@ const RevenueChart = ({ filter = DEFAULT_FILTER }) => {
         </div>
       </div>
 
-      <div className="h-[320px] dashboard-chart-viewport">
+      <div className="h-[320px] min-w-0 overflow-hidden dashboard-chart-viewport">
         {revenueData.length === 0 ? (
           <div className="flex h-full w-full items-center justify-center text-center text-text-muted">
             <div>
@@ -147,7 +147,7 @@ const RevenueChart = ({ filter = DEFAULT_FILTER }) => {
                 dy={6}
               />
               <YAxis
-                width={68}
+                width={56}
                 stroke="var(--border-default)"
                 tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
                 tickLine={false}

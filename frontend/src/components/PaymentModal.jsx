@@ -594,17 +594,20 @@ export default function PaymentModal({
       onClick={withTrustedClick(onClose)}
     >
       <div 
-        className="bg-surface border border-border-default rounded-3xl shadow-2xl w-full max-w-xl p-5 sm:p-6 space-y-4 max-h-[95vh] overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="payment-modal-title"
+        className="bg-surface border border-border-default rounded-2xl sm:rounded-3xl shadow-2xl w-full min-w-0 max-w-xl flex flex-col min-h-0 max-h-[calc(100dvh-1.5rem)] sm:max-h-[90dvh] overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Header Bar */}
-        <div className="flex items-center justify-between border-b border-border-default pb-3">
+        <div className="shrink-0 flex items-center justify-between gap-3 border-b border-border-default px-4 py-3 sm:px-6 sm:py-4">
           <div className="flex items-center space-x-3">
             <div className="p-2 rounded-xl bg-primary/10 text-primary">
               <BanknotesIcon className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-h3 font-bold text-text-primary">Complete Payment</h3>
+              <h3 id="payment-modal-title" className="text-h3 font-bold text-text-primary">Complete Payment</h3>
               <p className="text-caption text-text-muted">Select method and verify transaction amount</p>
             </div>
           </div>
@@ -612,19 +615,21 @@ export default function PaymentModal({
             type="button"
             onClick={withTrustedClick(onClose)}
             disabled={paymentStatus === 'initiating' || paymentStatus === 'polling'}
-            className="touch-target inline-flex items-center justify-center p-2.5 text-text-muted hover:text-text-primary hover:bg-surface-2 rounded-xl transition-colors disabled:opacity-30"
+            aria-label="Close payment modal"
+            className="touch-target inline-flex shrink-0 items-center justify-center p-2.5 text-text-muted hover:text-text-primary hover:bg-surface-2 rounded-xl transition-colors disabled:opacity-30"
           >
             <XMarkIcon className="h-5 w-5" />
           </button>
         </div>
 
+        <div data-testid="payment-modal-body" className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3.5 sm:px-6 sm:py-4 space-y-4">
         {/* Top Summary Banner: Total Due */}
-        <div className="p-3.5 bg-surface-2/40 border border-border-default rounded-2xl flex items-center justify-between">
-          <div>
+        <div className="min-w-0 p-3.5 bg-surface-2/40 border border-border-default rounded-2xl flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
             <span className="text-caption font-semibold text-text-muted uppercase tracking-wider">Total Due</span>
-            <p className="text-h2 font-extrabold text-primary leading-tight">{formatCurrency(currentSale.total)}</p>
+            <p className="text-xl sm:text-h2 font-extrabold text-primary leading-tight break-words">{formatCurrency(currentSale.total)}</p>
           </div>
-          <div className="text-right">
+          <div className="min-w-0 text-left sm:text-right">
             <span className="text-caption font-semibold text-text-muted uppercase tracking-wider">Items in Order</span>
             <p className="text-body font-bold text-text-primary">{currentSale.items?.length || 0} product(s)</p>
           </div>
@@ -632,8 +637,8 @@ export default function PaymentModal({
 
         {/* Customer Account & Details Section (Captured in Checkout) */}
         <div className="bg-surface-2/40 border border-border-default rounded-2xl p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center space-x-2">
               <UserIcon className="h-4 w-4 text-text-muted" />
               <span className="text-caption font-semibold text-text-secondary uppercase tracking-wider">
                 Customer Details
@@ -660,9 +665,9 @@ export default function PaymentModal({
           </div>
 
           {!isEditingCustomer ? (
-            <div className="flex items-center justify-between bg-surface p-2.5 rounded-xl border border-border-default">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-surface p-2.5 rounded-xl border border-border-default">
               <div className="min-w-0">
-                <div className="flex items-center space-x-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="text-small font-bold text-text-primary truncate">
                     {currentSale.customer?.name || WALK_IN_CUSTOMER_NAME}
                   </span>
@@ -675,7 +680,7 @@ export default function PaymentModal({
                   )}
                 </div>
                 {(currentSale.customer?.phone || currentSale.customer?.email || currentSale.customer?.location) && (
-                  <p className="text-caption text-text-muted mt-0.5">
+                  <p className="text-caption text-text-muted mt-0.5 break-words">
                     {currentSale.customer?.phone}
                     {currentSale.customer?.email ? ` • ${currentSale.customer.email}` : ''}
                     {currentSale.customer?.location ? ` • 📍 ${currentSale.customer.location}` : ''}
@@ -788,15 +793,16 @@ export default function PaymentModal({
         {/* Payment Methods Selector */}
         <div className="space-y-1.5">
           <label className="block text-caption font-semibold text-text-secondary uppercase tracking-wider">Payment Method</label>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <button
               type="button"
+              aria-pressed={isCash}
               disabled={paymentStatus !== 'idle' && paymentStatus !== 'failed'}
               onClick={withTrustedClick(() => {
                 onUpdateSale(prev => ({ ...prev, paymentMethod: 'cash' }));
                 handleCancelPayment();
               })}
-              className={`p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center space-y-1 disabled:opacity-40 ${
+              className={`min-h-[52px] p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center space-y-1 disabled:opacity-40 ${
                 isCash
                   ? 'border-primary bg-primary/10 text-primary shadow-2xs font-bold'
                   : 'border-border-default bg-surface text-text-secondary hover:border-primary/40'
@@ -808,12 +814,13 @@ export default function PaymentModal({
             
             <button
               type="button"
+              aria-pressed={isCard}
               disabled={paymentStatus !== 'idle' && paymentStatus !== 'failed'}
               onClick={withTrustedClick(() => {
                 onUpdateSale(prev => ({ ...prev, paymentMethod: 'card' }));
                 handleCancelPayment();
               })}
-              className={`p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center space-y-1 disabled:opacity-40 ${
+              className={`min-h-[52px] p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center space-y-1 disabled:opacity-40 ${
                 isCard
                   ? 'border-primary bg-primary/10 text-primary shadow-2xs font-bold'
                   : 'border-border-default bg-surface text-text-secondary hover:border-primary/40'
@@ -825,12 +832,13 @@ export default function PaymentModal({
             
             <button
               type="button"
+              aria-pressed={isMpesa}
               disabled={paymentStatus !== 'idle' && paymentStatus !== 'failed'}
               onClick={withTrustedClick(() => {
                 onUpdateSale(prev => ({ ...prev, paymentMethod: 'mobile' }));
                 handleCancelPayment();
               })}
-              className={`p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center space-y-1 disabled:opacity-40 ${
+              className={`min-h-[52px] p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center space-y-1 disabled:opacity-40 ${
                 isMpesa
                   ? 'border-primary bg-primary/10 text-primary shadow-2xs font-bold'
                   : 'border-border-default bg-surface text-text-secondary hover:border-primary/40'
@@ -842,12 +850,13 @@ export default function PaymentModal({
 
             <button
               type="button"
+              aria-pressed={isSplit}
               disabled={paymentStatus !== 'idle' && paymentStatus !== 'failed'}
               onClick={withTrustedClick(() => {
                 onUpdateSale(prev => ({ ...prev, paymentMethod: 'split' }));
                 handleCancelPayment();
               })}
-              className={`p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center space-y-1 disabled:opacity-40 ${
+              className={`min-h-[52px] p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center space-y-1 disabled:opacity-40 ${
                 isSplit
                   ? 'border-primary bg-primary/10 text-primary shadow-2xs font-bold'
                   : 'border-border-default bg-surface text-text-secondary hover:border-primary/40'
@@ -861,12 +870,12 @@ export default function PaymentModal({
 
         {/* Dynamic Payment State Indicator */}
         {paymentStatus !== 'idle' && (
-          <div className="p-3 bg-primary/10 border border-primary/30 rounded-xl flex flex-col items-center justify-center text-center space-y-2">
+          <div role="status" aria-live="polite" className="min-w-0 p-3 bg-primary/10 border border-primary/30 rounded-xl flex flex-col items-center justify-center text-center space-y-2">
             {(paymentStatus === 'initiating' || paymentStatus === 'polling') && (
               <div className="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin"></div>
             )}
             
-            <div className="text-caption font-medium text-text-primary">
+            <div className="text-caption font-medium text-text-primary break-words">
               {paymentStatus === 'initiating' && 'Connecting to payment gateway...'}
               {paymentStatus === 'polling' && `STK push sent to ${mpesaPhone}. Waiting for PIN approval...`}
               {paymentStatus === 'redirected' && 'Opening secure payment gateway window...'}
@@ -874,7 +883,7 @@ export default function PaymentModal({
             </div>
 
             {paymentStatus === 'redirected' && (
-              <div className="flex gap-2 w-full pt-1">
+              <div className="flex flex-col sm:flex-row gap-2 w-full pt-1">
                 <Button variant="outline" size="sm" className="flex-1" onClick={() => window.open(cardUrl, '_blank', 'width=600,height=700')}>
                   Re-open Gateway
                 </Button>
@@ -902,13 +911,15 @@ export default function PaymentModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Amount Input */}
               <div className="space-y-1">
-                <label className="block text-caption font-semibold text-text-secondary">Amount Received</label>
+                <label htmlFor="cash-amount-received" className="block text-caption font-semibold text-text-secondary">Amount Received</label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-text-muted font-bold text-small">
                     {getMetadata()?.symbol || 'KSh'}
                   </span>
                   <input
+                    id="cash-amount-received"
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     min="0"
                     value={currentSale.paymentAmount}
@@ -926,11 +937,11 @@ export default function PaymentModal({
                   <span>Balance / Return:</span>
                   <span>{formatCurrency(currentSale.total)}</span>
                 </div>
-                <div className="flex justify-between items-center pt-1 border-t border-border-default">
+                <div className="flex flex-wrap justify-between items-center gap-1 pt-1 border-t border-border-default">
                   <span className="text-small font-bold text-text-primary">
                     {enteredAmount >= currentSale.total ? 'Change Due' : 'Shortage'}
                   </span>
-                  <span className={`text-h2 font-extrabold ${enteredAmount >= currentSale.total ? 'text-success' : 'text-danger'}`}>
+                  <span className={`text-xl sm:text-h2 font-extrabold break-words ${enteredAmount >= currentSale.total ? 'text-success' : 'text-danger'}`}>
                     {formatCurrency(changeDue)}
                   </span>
                 </div>
@@ -940,7 +951,7 @@ export default function PaymentModal({
             {/* Compact Quick Preset Amount Buttons */}
             <div>
               <span className="block text-caption font-semibold text-text-muted mb-1.5 uppercase tracking-wider">Quick Presets</span>
-              <div className="grid grid-cols-6 gap-1.5">
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-1.5">
                 {[10, 20, 50, 100, 200, 500].map(amount => (
                   <button
                     key={amount}
@@ -950,7 +961,7 @@ export default function PaymentModal({
                       setPaymentError(null);
                       setLocalError(null);
                     })}
-                    className="py-1.5 px-1 bg-surface border border-border-default rounded-lg text-caption font-semibold text-text-secondary hover:border-primary hover:text-primary hover:bg-primary/5 transition-all text-center"
+                    className="min-h-[44px] whitespace-nowrap py-1.5 px-1 bg-surface border border-border-default rounded-lg text-caption font-semibold text-text-secondary hover:border-primary hover:text-primary hover:bg-primary/5 transition-all text-center sm:min-h-0"
                   >
                     {formatCurrency(amount)}
                   </button>
@@ -963,16 +974,19 @@ export default function PaymentModal({
         {/* M-PESA PHONE INPUT */}
         {isMpesa && (paymentStatus === 'idle' || paymentStatus === 'failed') && (
           <div className="space-y-1 pt-1">
-            <label className="block text-caption font-semibold text-text-secondary">M-Pesa Phone Number</label>
+            <label htmlFor="mpesa-phone-number" className="block text-caption font-semibold text-text-secondary">M-Pesa Phone Number</label>
             <input
+              id="mpesa-phone-number"
               type="tel"
+              inputMode="tel"
+              autoComplete="tel"
               value={mpesaPhone}
               onChange={(e) => {
                 setMpesaPhone(e.target.value);
                 setLocalError(null);
               }}
               placeholder="e.g. 254712345678"
-              className="w-full p-2.5 bg-surface border border-border-default text-text-primary text-body font-mono rounded-xl focus:ring-2 focus:ring-primary/30"
+              className="w-full min-h-[44px] min-w-0 p-2.5 bg-surface border border-border-default text-text-primary text-body font-mono rounded-xl focus:ring-2 focus:ring-primary/30"
               autoFocus
             />
           </div>
@@ -981,21 +995,22 @@ export default function PaymentModal({
         {/* SPLIT PAYMENTS BUILDER */}
         {isSplit && (
           <div className="space-y-2 pt-1">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap justify-between items-center gap-2">
               <span className="text-caption font-semibold text-text-secondary uppercase tracking-wider">Split Payment Breakdown</span>
               <span className={`text-caption font-bold ${remainingBalance === 0 ? 'text-success' : 'text-danger'}`}>
                 Bal: {formatCurrency(remainingBalance)}
               </span>
             </div>
 
-            <div className="space-y-1.5 max-h-36 overflow-y-auto">
+            <div className="space-y-1.5 sm:max-h-36 sm:overflow-y-auto">
               {splitLegs.map((leg, index) => (
-                <div key={index} className="p-2 bg-surface border border-border-default rounded-xl flex items-center gap-2">
+                <div data-testid="split-payment-leg" key={index} className="min-w-0 p-2 bg-surface border border-border-default rounded-xl flex flex-wrap sm:flex-nowrap items-center gap-2">
                   <select
+                    data-testid="split-payment-method"
                     value={leg.paymentMethod}
                     onChange={(e) => handleLegMethodChange(index, e.target.value)}
                     disabled={leg.status === 'confirmed'}
-                    className="bg-surface-2 text-text-primary border border-border-default rounded-lg p-1.5 text-caption font-semibold"
+                    className="min-h-[40px] min-w-0 flex-1 sm:flex-none bg-surface-2 text-text-primary border border-border-default rounded-lg p-1.5 text-caption font-semibold"
                   >
                     <option value="cash">Cash</option>
                     <option value="mpesa">M-Pesa</option>
@@ -1004,22 +1019,23 @@ export default function PaymentModal({
 
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     placeholder="Amount"
                     value={leg.amount}
                     disabled={leg.status === 'confirmed'}
                     onChange={(e) => updateSplitLeg(index, { amount: e.target.value, localError: null })}
-                    className="w-24 p-1.5 bg-surface border border-border-default rounded-lg text-caption font-bold text-text-primary"
+                    className="min-h-[40px] min-w-[96px] flex-1 sm:w-24 sm:flex-none p-1.5 bg-surface border border-border-default rounded-lg text-caption font-bold text-text-primary"
                   />
 
-                  <div className="flex-1 text-right">
+                  <div className="min-w-0 flex-1 text-right">
                     <Badge variant={leg.status === 'confirmed' ? 'success' : 'warning'} size="sm">
                       {leg.status === 'confirmed' ? 'Paid' : 'Unpaid'}
                     </Badge>
                   </div>
 
                   {splitLegs.length > 2 && (
-                    <button type="button" onClick={() => removeSplitLeg(index)} className="touch-target inline-flex items-center justify-center text-danger p-2.5">
+                    <button type="button" aria-label="Remove payment leg" onClick={() => removeSplitLeg(index)} className="touch-target inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-danger p-2.5">
                       <XMarkIcon className="h-4 w-4" />
                     </button>
                   )}
@@ -1031,7 +1047,7 @@ export default function PaymentModal({
               <button
                 type="button"
                 onClick={addSplitLeg}
-                className="w-full py-1.5 text-caption font-semibold text-primary hover:bg-primary/10 border border-dashed border-primary/30 rounded-xl transition-all"
+                className="w-full min-h-[44px] py-1.5 text-caption font-semibold text-primary hover:bg-primary/10 border border-dashed border-primary/30 rounded-xl transition-all"
               >
                 + Add Payment Leg
               </button>
@@ -1041,19 +1057,21 @@ export default function PaymentModal({
 
         {/* Error Alert */}
         {(paymentError || localError) && (
-          <div className="p-2.5 bg-danger/10 border border-danger/30 rounded-xl text-caption text-danger text-center font-medium flex items-center justify-center gap-1.5">
+          <div role="alert" className="min-w-0 p-2.5 bg-danger/10 border border-danger/30 rounded-xl text-caption text-danger text-center font-medium flex items-center justify-center gap-1.5">
             <ExclamationTriangleIcon className="h-4 w-4 shrink-0" />
-            <span>{localError || paymentError}</span>
+            <span className="min-w-0 break-words">{localError || paymentError}</span>
           </div>
         )}
 
+        </div>
+
         {/* Action Buttons Footer */}
-        <div className="flex space-x-3 pt-2 border-t border-border-default">
+        <div data-testid="payment-modal-footer" className="shrink-0 flex flex-col-reverse sm:flex-row gap-2 sm:gap-3 border-t border-border-default bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
           <Button
             type="button"
             variant="outline"
             size="md"
-            className="flex-1"
+            className="w-full min-h-[44px] sm:flex-1"
             onClick={withTrustedClick(onClose)}
             disabled={paymentStatus === 'initiating' || paymentStatus === 'polling'}
           >
@@ -1065,7 +1083,8 @@ export default function PaymentModal({
               type="button"
               variant="primary"
               size="md"
-              className="flex-1 font-bold"
+              className="w-full min-h-[44px] font-bold sm:flex-1"
+              loading={processingPayment}
               onClick={withTrustedClick(onPayment)}
               disabled={
                 processingPayment || 
@@ -1083,7 +1102,7 @@ export default function PaymentModal({
               type="button"
               variant="primary"
               size="md"
-              className="flex-1 font-bold"
+              className="w-full min-h-[44px] font-bold sm:flex-1"
               onClick={handleMpesaPay}
             >
               Send STK Push
@@ -1095,7 +1114,7 @@ export default function PaymentModal({
               type="button"
               variant="primary"
               size="md"
-              className="flex-1 font-bold"
+              className="w-full min-h-[44px] font-bold sm:flex-1"
               onClick={handleCardPay}
             >
               Pay with Card
@@ -1107,7 +1126,7 @@ export default function PaymentModal({
               type="button"
               variant="primary"
               size="md"
-              className="flex-1 font-bold"
+              className="w-full min-h-[44px] font-bold sm:flex-1"
               onClick={withTrustedClick(handleSplitComplete)}
               disabled={!canSubmitSplit}
             >

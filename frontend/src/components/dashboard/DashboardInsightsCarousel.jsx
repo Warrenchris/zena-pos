@@ -351,10 +351,10 @@ export default function DashboardInsightsCarousel({
           setIsFocused(false);
         }
       }}
-      className={`rounded-2xl border border-border-default bg-surface p-4 shadow-floating transition-all duration-200 hover:border-border-hover flex flex-col justify-between ${className}`.trim()}
+      className={`min-w-0 overflow-hidden rounded-2xl border border-border-default bg-surface p-4 shadow-floating transition-all duration-200 hover:border-border-hover flex flex-col justify-between ${className}`.trim()}
     >
       {/* Header: Title / Badge + View All */}
-      <div className="flex items-center justify-between gap-2 mb-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-2 mb-2">
         <div className="flex items-center gap-2 min-w-0">
           {currentItem.kind === 'alert' ? (
             <ExclamationTriangleIcon className="h-4 w-4 text-amber-500 shrink-0" aria-hidden="true" />
@@ -385,7 +385,7 @@ export default function DashboardInsightsCarousel({
         role="group"
         aria-roledescription="slide"
         aria-label={`${currentIndex + 1} of ${items.length}`}
-        className="my-1.5 transition-opacity duration-200 motion-reduce:transition-none"
+        className="my-1.5 min-w-0 transition-opacity duration-200 motion-reduce:transition-none"
       >
         <h4 className="text-body font-semibold text-text-primary tracking-tight truncate">
           {currentItem.title}
@@ -396,9 +396,9 @@ export default function DashboardInsightsCarousel({
       </div>
 
       {/* Footer: Pagination Dots + Slide Counter + Controls */}
-      <div className="flex items-center justify-between gap-2 pt-1 mt-1 border-t border-border-default/40">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 pt-2 mt-1 border-t border-border-default/40">
         {hasMultiple ? (
-          <div className="flex items-center gap-1.5" role="tablist" aria-label="Insight slides">
+          <div className="flex min-w-0 max-w-full flex-1 items-center gap-1.5 overflow-x-auto py-1" role="tablist" aria-label="Insight slides">
             {items.map((item, idx) => {
               const isSelected = idx === currentIndex;
               return (
@@ -409,10 +409,15 @@ export default function DashboardInsightsCarousel({
                   onClick={() => handleSelectSlide(idx)}
                   aria-label={`Go to slide ${idx + 1} of ${items.length}`}
                   aria-selected={isSelected}
-                  className={`h-1.5 rounded-full transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                    isSelected ? 'w-5 bg-primary' : 'w-2 bg-border-default hover:bg-border-hover'
-                  }`}
-                />
+                  className="group flex h-6 w-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`block h-1.5 rounded-full transition-all duration-200 ${
+                      isSelected ? 'w-5 bg-primary' : 'w-2 bg-border-default group-hover:bg-border-hover'
+                    }`}
+                  />
+                </button>
               );
             })}
           </div>

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Optional project hook. Activate only after reviewing docs/engineering/AI-ENVIRONMENT.md.
+node scripts/ai-quality/pre-commit.js

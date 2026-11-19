@@ -144,9 +144,9 @@ export default function ProductModal({ product, categories = [], onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/65 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+    <div className="fixed inset-0 bg-black/65 backdrop-blur-sm z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain animate-fadeIn">
       <div 
-        className="relative w-full max-w-2xl bg-surface border border-border-default shadow-modal rounded-2xl p-6 text-text-primary transition-all duration-200"
+        className="relative w-full max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-surface border border-border-default shadow-modal rounded-2xl p-4 sm:p-6 text-text-primary transition-all duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}

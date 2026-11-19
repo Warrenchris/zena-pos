@@ -78,10 +78,10 @@ const StatsCard = ({
   return (
     <div
       className={`rounded-2xl border border-border-default bg-surface shadow-floating transition-all duration-200 hover:shadow-lg hover:border-border-hover ${
-        featured ? 'p-5 flex flex-col justify-start overflow-visible relative' : 'p-3 overflow-hidden'
+        featured ? 'p-4 sm:p-5 flex min-w-0 flex-col justify-start overflow-visible relative' : 'p-3 min-w-0 overflow-hidden'
       } ${className}`.trim()}
     >
-      <div className={`flex items-start justify-between gap-4 ${featured ? 'mb-2' : 'mb-2'}`}>
+      <div className={`flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2 mb-2`}>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <h3 className="text-caption font-semibold uppercase tracking-wider text-text-muted">{title}</h3>
@@ -103,7 +103,7 @@ const StatsCard = ({
           </div>
           <p
             className={`font-bold text-text-primary tracking-tight transition-all duration-200 select-none ${
-              featured ? 'mt-1.5 text-h2 md:text-2xl' : 'mt-1 text-body md:text-base'
+              featured ? 'mt-1.5 text-2xl sm:text-3xl' : 'mt-1 text-body md:text-base'
             }`}
           >
             {featured && isMasked ? value.replace(/[0-9,.]/g, '•') : value}
@@ -162,7 +162,7 @@ const StatsCard = ({
       </div>
 
       {featured ? (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 bg-surface-2/60 p-1 rounded-xl border border-border-default w-fit dashboard-metric-pills">
+        <div className="mt-3 flex max-w-full flex-wrap items-center gap-1.5 bg-surface-2/60 p-1 rounded-xl border border-border-default w-fit dashboard-metric-pills">
           <QuickFilter label="Today" value="today" current={period} setCurrent={onPeriodChange} />
           <QuickFilter label="This Week" value="week" current={period} setCurrent={onPeriodChange} />
           <QuickFilter label="Month" value="month" current={period} setCurrent={onPeriodChange} />
@@ -345,10 +345,10 @@ const StatsGrid = ({
 
   if (loading) {
     return (
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3 stats-asymmetric-grid">
+      <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3 stats-asymmetric-grid">
         {/* Left Column: Featured Skeleton + Carousel */}
-        <div className="md:col-span-2 flex flex-col gap-3">
-          <div className="rounded-2xl border border-border-default bg-surface p-5 shadow-floating animate-pulse flex flex-col justify-start w-full">
+        <div className="min-w-0 md:col-span-2 flex flex-col gap-3">
+          <div className="min-w-0 rounded-2xl border border-border-default bg-surface p-4 sm:p-5 shadow-floating animate-pulse flex flex-col justify-start w-full">
             <div className="mb-2 flex items-start justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="h-3.5 w-24 rounded bg-surface-2" />
@@ -358,7 +358,7 @@ const StatsGrid = ({
               <div className="h-6 w-16 rounded-full bg-surface-2" />
             </div>
             <div className="h-20 md:h-24 rounded bg-surface-2" />
-            <div className="mt-3 flex items-center gap-1.5 bg-surface-2/60 p-1 rounded-xl border border-border-default w-fit">
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 bg-surface-2/60 p-1 rounded-xl border border-border-default max-w-full w-full sm:w-fit">
               {[1, 2, 3, 4, 5].map((p) => (
                 <div key={p} className="h-6 w-14 rounded-lg bg-surface-2" />
               ))}
@@ -374,9 +374,9 @@ const StatsGrid = ({
         </div>
 
         {/* Secondary Skeletons: Orders, Visitors, Conversion Rate */}
-        <div className="md:col-span-1 flex flex-col gap-3">
+        <div className="min-w-0 md:col-span-1 flex flex-col gap-3">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="rounded-2xl border border-border-default bg-surface p-3 shadow-floating animate-pulse flex-1 w-full">
+            <div key={i} className="min-w-0 rounded-2xl border border-border-default bg-surface p-3 shadow-floating animate-pulse flex-1 w-full">
               <div className="mb-2 flex items-start justify-between gap-4">
                 <div className="space-y-1">
                   <div className="h-3 w-20 rounded bg-surface-2" />
@@ -397,8 +397,8 @@ const StatsGrid = ({
   const secondaryStats = stats.filter((s) => s !== featuredStat);
 
   return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-3 stats-asymmetric-grid">
-      <div className="md:col-span-2 flex flex-col gap-3">
+    <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-3 stats-asymmetric-grid">
+      <div className="min-w-0 md:col-span-2 flex flex-col gap-3">
         {featuredStat && (
           <StatsCard
             {...featuredStat}
@@ -420,7 +420,7 @@ const StatsGrid = ({
           onRetry={onRetryInsights}
         />
       </div>
-      <div className="md:col-span-1 flex flex-col gap-3">
+      <div className="min-w-0 md:col-span-1 flex flex-col gap-3">
         {secondaryStats.map((stat, index) => (
           <StatsCard key={index} {...stat} className="w-full flex-1" />
         ))}

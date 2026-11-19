@@ -56,7 +56,7 @@ const VisitorGraph = ({ filter = { period: 'week' } }) => {
 
   if (loading) {
     return (
-      <Card variant="default" className="p-6">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1.5">
             <div className="h-5 w-36 rounded bg-surface-2 animate-pulse" />
@@ -76,7 +76,7 @@ const VisitorGraph = ({ filter = { period: 'week' } }) => {
 
   if (error) {
     return (
-      <Card variant="default" className="p-6 border-danger/20 bg-danger/5">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6 border-danger/20 bg-danger/5">
         <div className="flex h-[320px] flex-col items-center justify-center text-center">
           <p className="text-danger font-semibold mb-1">Error loading visitor statistics</p>
           <p className="text-text-muted text-caption">{error}</p>
@@ -86,10 +86,10 @@ const VisitorGraph = ({ filter = { period: 'week' } }) => {
   }
 
   return (
-    <Card variant="default" className="p-6">
+    <Card variant="default" className="min-w-0 p-4 sm:p-6">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-h4 font-semibold text-text-primary tracking-tight">Daily Visitors</h2>
             {percentageChange !== undefined && (
               <span
@@ -106,7 +106,7 @@ const VisitorGraph = ({ filter = { period: 'week' } }) => {
           </div>
           <p className="mt-0.5 text-small text-text-secondary">Traffic engagement across the selected period</p>
         </div>
-        <div className="flex items-center gap-3 text-small">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-small">
           <div className="rounded-xl border border-border-default/60 bg-surface-2/40 px-3 py-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">Total</span>
             <p className="font-bold text-text-primary">{total.toLocaleString()}</p>
@@ -118,7 +118,7 @@ const VisitorGraph = ({ filter = { period: 'week' } }) => {
         </div>
       </div>
 
-      <div className="h-[320px] dashboard-chart-viewport">
+      <div className="h-[320px] min-w-0 overflow-hidden dashboard-chart-viewport">
         {(!visitorData || visitorData.length === 0) ? (
           <div className="flex h-full w-full items-center justify-center text-center text-text-muted">
             <div>
@@ -148,6 +148,7 @@ const VisitorGraph = ({ filter = { period: 'week' } }) => {
                 dy={6}
               />
               <YAxis
+                width={42}
                 stroke="var(--border-default)"
                 tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
                 tickLine={false}

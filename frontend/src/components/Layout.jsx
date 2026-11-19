@@ -110,7 +110,7 @@ export default function Layout() {
       />
       
       {/* Floating Content Area dynamically offset */}
-      <div className={`${paddingLeftClass} flex flex-col min-h-screen transition-[padding-left] duration-200 ease-out`}>
+      <div className={`${paddingLeftClass} flex min-w-0 w-full flex-col min-h-screen transition-[padding-left] duration-200 ease-out`}>
         <PlatformHoldBanner />
         <SubscriptionBanner />
         <EmailVerificationBanner />
@@ -119,7 +119,7 @@ export default function Layout() {
           onMenuClick={() => setSidebarOpen(true)}
           isSidebarOpen={sidebarOpen}
         />
-        <main id="main-content" className="flex-1 pb-12 safe-area-padding">
+        <main id="main-content" className="min-w-0 w-full flex-1 pb-12 safe-area-padding">
           <div className={location.pathname === '/pos' ? 'w-full px-3 sm:px-6' : 'app-shell app-shell--wide'}>
             <Outlet />
           </div>

@@ -1449,7 +1449,7 @@ const Settings = () => {
         <div className="flex flex-col lg:flex-row min-h-[600px]">
           {/* Sidebar Tabs */}
           <div className="w-full lg:w-64 bg-surface-2/40 border-b lg:border-b-0 lg:border-r border-border-default shrink-0 p-3">
-            <nav className="space-y-1 flex lg:flex-col overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0 scrollbar-none">
+            <nav className="flex w-max min-w-full lg:w-full lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0 scrollbar-none">
               {tabs.map((tab) => {
                 const Icon = tab.icon;
                 const isActive = activeTab === tab.id;
@@ -1457,7 +1457,7 @@ const Settings = () => {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-small rounded-xl transition-all duration-150 whitespace-nowrap lg:whitespace-normal ${
+                    className={`w-auto min-w-max lg:w-full min-h-11 flex shrink-0 items-center gap-3 px-3.5 py-2.5 text-small rounded-xl transition-all duration-150 whitespace-nowrap lg:whitespace-normal ${
                       isActive
                         ? 'bg-primary text-white font-semibold shadow-2xs'
                         : 'text-text-secondary hover:text-text-primary hover:bg-surface font-medium'
@@ -1472,7 +1472,7 @@ const Settings = () => {
           </div>
 
           {/* Main Content Pane */}
-          <div className="flex-1 p-6 sm:p-8 flex flex-col justify-between">
+          <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8 flex flex-col justify-between">
             <div className="space-y-6">
               <div className="border-b border-border-default pb-4">
                 <h2 className="text-h2 font-semibold text-text-primary">
@@ -1491,12 +1491,12 @@ const Settings = () => {
               <button
                 type="button"
                 onClick={() => setShowResetConfirm(true)}
-                className="h-10 px-4 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-danger bg-danger-muted border border-danger-border hover:bg-danger/10 transition-all shadow-2xs"
+                className="w-full sm:w-auto min-h-11 px-4 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-danger bg-danger-muted border border-danger-border hover:bg-danger/10 transition-all shadow-2xs"
               >
                 Reset to Defaults
               </button>
 
-              <div className="flex items-center gap-3 self-end sm:self-auto">
+              <div className="w-full sm:w-auto flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-3 self-stretch sm:self-auto">
                 <button
                   type="button"
                   onClick={() => {
@@ -1504,7 +1504,7 @@ const Settings = () => {
                     setHasChanges(false);
                   }}
                   disabled={!hasChanges}
-                  className="h-10 px-4 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-text-primary bg-surface border border-border-default hover:bg-surface-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs"
+                  className="w-full sm:w-auto min-h-11 px-4 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-text-primary bg-surface border border-border-default hover:bg-surface-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs"
                 >
                   Cancel
                 </button>
@@ -1512,7 +1512,7 @@ const Settings = () => {
                   type="button"
                   onClick={handleSave}
                   disabled={!hasChanges || saveStatus === 'saving'}
-                  className="h-10 px-5 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-white bg-primary hover:bg-primary-hover active:bg-primary-active transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+                  className="w-full sm:w-auto min-h-11 px-5 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-white bg-primary hover:bg-primary-hover active:bg-primary-active transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
                 >
                   {saveStatus === 'saving' ? 'Saving...' : 'Save Changes'}
                 </button>
@@ -1524,8 +1524,8 @@ const Settings = () => {
 
       {/* Reset Confirmation Modal */}
       {showResetConfirm && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs overflow-y-auto h-full w-full z-50 flex items-center justify-center p-4">
-          <div className="relative mx-auto p-6 border w-full max-w-md shadow-modal rounded-2xl bg-surface border-border-default">
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs overflow-y-auto h-full w-full z-50 flex items-center justify-center p-3 sm:p-4 overscroll-contain">
+          <div className="relative mx-auto my-auto p-5 sm:p-6 border w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain shadow-modal rounded-2xl bg-surface border-border-default">
             <div className="text-center">
               <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-2xl bg-danger-muted border border-danger-border">
                 <ExclamationTriangleIcon className="h-6 w-6 text-danger" />
@@ -1538,18 +1538,18 @@ const Settings = () => {
                   Are you sure you want to reset all settings to their default values? This action cannot be undone.
                 </p>
               </div>
-              <div className="flex items-center justify-center gap-3 mt-6">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-center gap-3 mt-6">
                 <button
                   type="button"
                   onClick={() => setShowResetConfirm(false)}
-                  className="h-10 px-4 inline-flex items-center justify-center rounded-xl text-small font-semibold text-text-primary bg-surface border border-border-default hover:bg-surface-2 transition-all shadow-2xs"
+                  className="w-full sm:w-auto min-h-11 px-4 inline-flex items-center justify-center rounded-xl text-small font-semibold text-text-primary bg-surface border border-border-default hover:bg-surface-2 transition-all shadow-2xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="h-10 px-4 inline-flex items-center justify-center rounded-xl text-small font-semibold text-white bg-danger hover:bg-danger/90 transition-all shadow-sm"
+                  className="w-full sm:w-auto min-h-11 px-4 inline-flex items-center justify-center rounded-xl text-small font-semibold text-white bg-danger hover:bg-danger/90 transition-all shadow-sm"
                 >
                   Reset Settings
                 </button>

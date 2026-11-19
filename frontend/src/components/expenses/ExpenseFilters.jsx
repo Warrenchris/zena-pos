@@ -116,7 +116,7 @@ export default function ExpenseFilters({ value = {}, onChange, onReset }) {
         </div>
       </div>
 
-      <div className="flex items-center justify-between pt-1">
+      <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           {hasActiveFilters && (
             <span className="inline-flex items-center gap-1.5 text-caption font-medium text-primary bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20">

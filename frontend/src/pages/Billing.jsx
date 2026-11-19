@@ -300,8 +300,8 @@ export default function Billing() {
 
       {/* Subscription Status Alerts */}
       {subscription?.status === 'suspended' && (
-        <div role="alert" className="p-4 rounded-xl bg-danger/10 border border-danger/30 text-danger flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div role="alert" className="p-4 rounded-xl bg-danger/10 border border-danger/30 text-danger flex flex-col sm:flex-row sm:items-center sm:justify-between items-start gap-4">
+          <div className="flex min-w-0 items-start gap-3">
             <ExclamationTriangleIcon className="h-6 w-6 shrink-0" />
             <div>
               <p className="font-bold text-small">
@@ -318,6 +318,7 @@ export default function Billing() {
             <Button
               variant="danger"
               size="sm"
+              className="w-full sm:w-auto min-h-11"
               disabled={Boolean(subscription?.platformHold)}
               title={subscription?.platformHold ? 'Renewals disabled while account is on platform hold' : undefined}
               onClick={() => openRenewalModal(currentPlan)}
@@ -329,8 +330,8 @@ export default function Billing() {
       )}
 
       {subscription?.status === 'past_due' && (
-        <div role="alert" className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div role="alert" className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 flex flex-col sm:flex-row sm:items-center sm:justify-between items-start gap-4">
+          <div className="flex min-w-0 items-start gap-3">
             <ClockIcon className="h-6 w-6 shrink-0 text-amber-500" />
             <div>
               <p className="font-bold text-small">Payment Past Due (Grace Period Active)</p>
@@ -343,6 +344,7 @@ export default function Billing() {
             <Button
               variant="primary"
               size="sm"
+              className="w-full sm:w-auto min-h-11"
               onClick={() => openRenewalModal(currentPlan)}
             >
               Settle Invoice
@@ -352,8 +354,8 @@ export default function Billing() {
       )}
 
       {subscription?.cancelAtPeriodEnd && (
-        <div role="alert" className="p-4 rounded-xl bg-surface-2 border border-border-default text-text-secondary flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div role="alert" className="p-4 rounded-xl bg-surface-2 border border-border-default text-text-secondary flex flex-col sm:flex-row sm:items-center sm:justify-between items-start gap-4">
+          <div className="flex min-w-0 items-start gap-3">
             <ClockIcon className="h-5 w-5 shrink-0 text-text-muted" />
             <p className="text-small">
               Subscription cancellation scheduled for <strong className="text-text-primary">{subscription.currentPeriodEnd ? formatDateLong(subscription.currentPeriodEnd) : 'end of period'}</strong>.
@@ -363,6 +365,7 @@ export default function Billing() {
             <Button
               variant="outline"
               size="sm"
+              className="w-full sm:w-auto min-h-11"
               loading={actionLoading.reactivate}
               onClick={handleReactivateSubscription}
             >
@@ -394,7 +397,7 @@ export default function Billing() {
               )}
             </div>
 
-            <div className="flex items-baseline gap-2 mb-2">
+            <div className="flex flex-wrap items-baseline gap-2 mb-2">
               <h2 className="text-h2 font-bold text-text-primary tracking-tight">
                 {currentPlan?.name || (loading.subscription ? 'Loading...' : 'Current Plan')}
               </h2>
@@ -412,18 +415,18 @@ export default function Billing() {
                   <CalendarDaysIcon className="h-4 w-4" />
                   Billing Cycle
                 </span>
-                <span className="font-medium text-text-primary capitalize">
+                <span className="font-medium text-text-primary capitalize text-right break-words">
                   {subscription?.billingCycle || 'Monthly'}
                 </span>
               </div>
 
               {subscription?.status === 'trialing' && (
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <span className="flex items-center gap-1.5 text-text-muted">
                     <ClockIcon className="h-4 w-4" />
                     Trial Status
                   </span>
-                  <span className="font-semibold text-primary">
+                  <span className="font-semibold text-primary text-right break-words">
                     {subscription.daysRemainingInTrial !== null && subscription.daysRemainingInTrial !== undefined
                       ? `${subscription.daysRemainingInTrial} day(s) remaining`
                       : 'Active Trial'}
@@ -435,15 +438,15 @@ export default function Billing() {
                 <span className="text-text-muted">
                   {subscription?.status === 'trialing' ? 'Trial Ends' : 'Current Period End'}
                 </span>
-                <span className="font-medium text-text-primary">
+                <span className="font-medium text-text-primary text-right break-words">
                   {subscription?.currentPeriodEnd ? formatDateLong(subscription.currentPeriodEnd) : '—'}
                 </span>
               </div>
 
               {subscription?.lastPaymentMethod && (
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <span className="text-text-muted">Last Payment Method</span>
-                  <span className="font-medium text-text-primary uppercase text-caption">
+                  <span className="font-medium text-text-primary uppercase text-caption text-right break-words">
                     {subscription.lastPaymentMethod}
                   </span>
                 </div>
@@ -612,7 +615,7 @@ export default function Billing() {
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-3">
-                      <h3 className="text-h3 font-bold text-text-primary tracking-tight">
+                      <h3 className="text-h3 font-bold text-text-primary tracking-tight break-words">
                         {plan.name}
                       </h3>
                       {isCurrent && (
@@ -728,8 +731,8 @@ export default function Billing() {
 
       {/* Renewal / Upgrade Modal */}
       {selectedPlan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
-          <div className="bg-surface border border-border-default rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4 animate-fadeIn">
+          <div className="bg-surface border border-border-default rounded-2xl max-w-md w-full max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain p-4 sm:p-6 shadow-2xl relative">
             <button
               type="button"
               onClick={closeRenewalModal}
@@ -797,7 +800,7 @@ export default function Billing() {
                     <button
                       type="button"
                       onClick={() => setPaymentChannel('mpesa')}
-                      className={`p-3 rounded-xl border text-small font-semibold flex items-center justify-center gap-2 transition-all ${
+                      className={`min-h-11 p-3 rounded-xl border text-small font-semibold flex items-center justify-center gap-2 transition-all ${
                         paymentChannel === 'mpesa'
                           ? 'border-primary bg-primary/10 text-primary'
                           : 'border-border-default bg-surface-2 text-text-secondary'
@@ -809,7 +812,7 @@ export default function Billing() {
                     <button
                       type="button"
                       onClick={() => setPaymentChannel('card')}
-                      className={`p-3 rounded-xl border text-small font-semibold flex items-center justify-center gap-2 transition-all ${
+                      className={`min-h-11 p-3 rounded-xl border text-small font-semibold flex items-center justify-center gap-2 transition-all ${
                         paymentChannel === 'card'
                           ? 'border-primary bg-primary/10 text-primary'
                           : 'border-border-default bg-surface-2 text-text-secondary'
@@ -832,7 +835,7 @@ export default function Billing() {
                       value={phoneNumber}
                       onChange={(e) => setPhoneNumber(e.target.value)}
                       required
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-border-default bg-surface-2 text-text-primary text-small focus:outline-none focus:ring-2 focus:ring-primary"
+                      className="w-full min-h-11 px-3.5 py-2.5 rounded-xl border border-border-default bg-surface-2 text-text-primary text-small focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                     <p className="text-caption text-text-muted mt-1">
                       An STK push prompt will appear on this handset.
@@ -840,12 +843,12 @@ export default function Billing() {
                   </div>
                 )}
 
-                <div className="pt-2 flex gap-3">
+                <div className="pt-2 flex flex-col-reverse sm:flex-row gap-3">
                   <Button
                     type="button"
                     variant="outline"
                     size="md"
-                    className="w-1/2"
+                    className="w-full sm:w-1/2 min-h-11"
                     onClick={closeRenewalModal}
                   >
                     Cancel
@@ -854,7 +857,7 @@ export default function Billing() {
                     type="submit"
                     variant="primary"
                     size="md"
-                    className="w-1/2"
+                    className="w-full sm:w-1/2 min-h-11"
                     disabled={Boolean(subscription?.platformHold) || renewal.loading}
                     loading={renewal.loading}
                   >
@@ -869,19 +872,19 @@ export default function Billing() {
 
       {/* Cancel Confirmation Modal */}
       {showCancelModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-fadeIn">
-          <div className="bg-surface border border-border-default rounded-2xl max-w-sm w-full p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4 animate-fadeIn">
+          <div className="bg-surface border border-border-default rounded-2xl max-w-sm w-full max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain p-4 sm:p-6 shadow-2xl">
             <h3 className="text-h3 font-bold text-text-primary mb-2">
               Cancel Subscription?
             </h3>
             <p className="text-small text-text-secondary mb-5">
               Your subscription will remain active until the end of your billing cycle on {subscription?.currentPeriodEnd ? formatDateShort(subscription.currentPeriodEnd) : 'current period end'}. You can reactivate anytime before then.
             </p>
-            <div className="flex gap-3">
+            <div className="flex flex-col-reverse sm:flex-row gap-3">
               <Button
                 variant="outline"
                 size="md"
-                className="w-1/2"
+                className="w-full sm:w-1/2 min-h-11"
                 onClick={() => setShowCancelModal(false)}
               >
                 Keep Active
@@ -889,7 +892,7 @@ export default function Billing() {
               <Button
                 variant="danger"
                 size="md"
-                className="w-1/2"
+                className="w-full sm:w-1/2 min-h-11"
                 loading={actionLoading.cancel}
                 onClick={handleCancelSubscription}
               >

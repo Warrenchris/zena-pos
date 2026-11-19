@@ -91,9 +91,9 @@ export default function ImportProductsModal({ onClose, onImportComplete, onImpor
   };
 
   return (
-    <div className="fixed inset-0 bg-black/65 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+    <div className="fixed inset-0 bg-black/65 backdrop-blur-sm z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto overscroll-contain animate-fadeIn">
       <div 
-        className="relative w-full max-w-2xl bg-surface border border-border-default shadow-modal rounded-2xl p-6 text-text-primary transition-all duration-200"
+        className="relative w-full max-w-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-surface border border-border-default shadow-modal rounded-2xl p-4 sm:p-6 text-text-primary transition-all duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -157,7 +157,7 @@ export default function ImportProductsModal({ onClose, onImportComplete, onImpor
               </div>
 
               {/* Template Download */}
-              <div className="flex items-center justify-between p-4 bg-surface-2 rounded-xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-surface-2 rounded-xl">
                 <div>
                   <p className="text-small font-medium text-text-primary">
                     Need a template?
@@ -169,7 +169,7 @@ export default function ImportProductsModal({ onClose, onImportComplete, onImpor
                 <button
                   type="button"
                   onClick={handleDownloadTemplate}
-                  className="px-4 py-2 rounded-xl border border-border-default text-text-secondary hover:text-text-primary bg-surface-2 hover:bg-surface-3 font-medium text-small transition-colors"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-border-default text-text-secondary hover:text-text-primary bg-surface-2 hover:bg-surface-3 font-medium text-small transition-colors"
                 >
                   Download Template
                 </button>
@@ -187,12 +187,12 @@ export default function ImportProductsModal({ onClose, onImportComplete, onImpor
               )}
 
               {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-border-default/80">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 pt-4 border-t border-border-default/80">
                 <button
                   type="button"
                   onClick={onClose}
                   disabled={uploading}
-                  className="px-4 py-2.5 rounded-xl border border-border-default text-text-secondary hover:text-text-primary bg-surface-2 hover:bg-surface-3 font-medium text-small transition-colors disabled:opacity-50"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-border-default text-text-secondary hover:text-text-primary bg-surface-2 hover:bg-surface-3 font-medium text-small transition-colors disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -201,7 +201,7 @@ export default function ImportProductsModal({ onClose, onImportComplete, onImpor
                   type="button"
                   onClick={handleUpload}
                   disabled={!file || uploading}
-                  className="px-5 py-2.5 bg-primary text-white rounded-xl font-semibold text-small hover:bg-primary-hover active:bg-primary-active shadow-sm transition-all duration-150 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full sm:w-auto px-5 py-2.5 bg-primary text-white rounded-xl font-semibold text-small hover:bg-primary-hover active:bg-primary-active shadow-sm transition-all duration-150 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {uploading ? 'Importing...' : 'Import Products'}
                 </button>
@@ -212,7 +212,7 @@ export default function ImportProductsModal({ onClose, onImportComplete, onImpor
               {/* Import Results */}
               <div className="space-y-4">
                 {/* Summary */}
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                   <div className="p-4 bg-success/10 border border-success/30 rounded-xl text-center">
                     <p className="text-2xl font-bold text-success">{result.summary.successful}</p>
                     <p className="text-caption text-success/80">Successful</p>
@@ -309,11 +309,11 @@ export default function ImportProductsModal({ onClose, onImportComplete, onImpor
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-border-default/80">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 pt-4 border-t border-border-default/80">
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="px-4 py-2.5 rounded-xl border border-border-default text-text-secondary hover:text-text-primary bg-surface-2 hover:bg-surface-3 font-medium text-small transition-colors"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-border-default text-text-secondary hover:text-text-primary bg-surface-2 hover:bg-surface-3 font-medium text-small transition-colors"
                 >
                   Import More
                 </button>
@@ -321,7 +321,7 @@ export default function ImportProductsModal({ onClose, onImportComplete, onImpor
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-5 py-2.5 bg-primary text-white rounded-xl font-semibold text-small hover:bg-primary-hover active:bg-primary-active shadow-sm transition-all duration-150 active:scale-[0.98]"
+                  className="w-full sm:w-auto px-5 py-2.5 bg-primary text-white rounded-xl font-semibold text-small hover:bg-primary-hover active:bg-primary-active shadow-sm transition-all duration-150 active:scale-[0.98]"
                 >
                   Done
                 </button>

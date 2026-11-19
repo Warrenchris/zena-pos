@@ -125,22 +125,22 @@ export default function AdminSales() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Sales Management</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Sales Management</h1>
           <p className="text-gray-600">View and manage all sales transactions</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
           <button
             onClick={() => setShowFilters(!showFilters)}
-            className="bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700 flex items-center gap-2"
+            className="min-h-11 w-full justify-center bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700 flex items-center gap-2 sm:w-auto"
           >
             <FunnelIcon className="h-5 w-5" />
             Filters
           </button>
           <button
             onClick={() => setShowPOSModal(true)}
-            className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center gap-2"
+            className="min-h-11 w-full justify-center bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center gap-2 sm:w-auto"
           >
             <PlusIcon className="h-5 w-5" />
             New Sale
@@ -150,7 +150,7 @@ export default function AdminSales() {
 
       {/* Filters */}
       {showFilters && (
-        <div className="bg-surface rounded-2xl border border-border-default shadow-floating p-6">
+        <div className="bg-surface rounded-2xl border border-border-default shadow-floating p-4 sm:p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
             <div>
               <label className="block text-sm font-medium text-text-secondary mb-1">
@@ -234,7 +234,7 @@ export default function AdminSales() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-border-default">
+            <table className="min-w-[1050px] divide-y divide-border-default">
               <thead className="bg-surface-2/60">
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-text-secondary uppercase tracking-wider">
@@ -334,19 +334,19 @@ export default function AdminSales() {
 
         {/* Pagination */}
         {pagination.totalPages > 1 && (
-          <div className="bg-surface px-4 py-3 flex items-center justify-between border-t border-border-default sm:px-6">
+          <div className="bg-surface px-3 py-3 flex flex-col gap-3 border-t border-border-default sm:px-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex-1 flex justify-between sm:hidden">
               <button
                 onClick={() => setCurrentPage(currentPage - 1)}
                 disabled={currentPage === 1}
-                className="relative inline-flex items-center px-4 py-2 border border-border-default text-sm font-medium rounded-md text-text-secondary bg-surface hover:bg-surface-2 disabled:opacity-50"
+                className="min-h-11 relative inline-flex items-center justify-center px-4 py-2 border border-border-default text-sm font-medium rounded-md text-text-secondary bg-surface hover:bg-surface-2 disabled:opacity-50"
               >
                 Previous
               </button>
               <button
                 onClick={() => setCurrentPage(currentPage + 1)}
                 disabled={currentPage === pagination.totalPages}
-                className="ml-3 relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50"
+                className="ml-3 min-h-11 relative inline-flex items-center justify-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50"
               >
                 Next
               </button>
@@ -364,7 +364,7 @@ export default function AdminSales() {
                     <button
                       key={page}
                       onClick={() => setCurrentPage(page)}
-                      className={`relative inline-flex items-center px-4 py-2 border text-sm font-medium ${
+                      className={`relative inline-flex min-h-11 items-center px-4 py-2 border text-sm font-medium ${
                         page === currentPage
                           ? 'z-10 bg-blue-50 border-blue-500 text-blue-600'
                           : 'bg-white border-gray-300 text-gray-500 hover:bg-gray-50'

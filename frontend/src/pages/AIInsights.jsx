@@ -28,7 +28,7 @@ function CustomerSegmentsPanel() {
   React.useEffect(() => { load(); }, [load]);
 
   return (
-    <div className="bg-surface border border-border-default rounded-2xl shadow-floating p-6 text-text-primary">
+    <div className="min-w-0 bg-surface border border-border-default rounded-2xl shadow-floating p-4 sm:p-6 text-text-primary">
       <h3 className="text-lg font-bold text-primary mb-4">Customer Segments</h3>
       {loading && <PanelSkeleton />}
       {!loading && error && <PanelError message={error} onRetry={load} />}
@@ -36,14 +36,14 @@ function CustomerSegmentsPanel() {
         <p className="text-sm text-text-muted">{data.message}</p>
       )}
       {!loading && !error && data?.segments?.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-3">
           {data.segments.map((seg) => (
             <div
               key={seg.segment_id}
-              className={SEGMENT_COLORS[seg.label] || 'border-l-4 border-border-default bg-surface-2 p-4 rounded-xl text-text-primary'}
+              className={`min-w-0 ${SEGMENT_COLORS[seg.label] || 'border-l-4 border-border-default bg-surface-2 p-3 sm:p-4 rounded-xl text-text-primary'}`}
             >
-              <p className="font-semibold text-text-primary">{seg.label}</p>
-              <p className="text-xs text-text-secondary font-medium mt-1">{seg.customer_count} customers ({seg.percentage_of_customers}%)</p>
+              <p className="break-words font-semibold text-text-primary">{seg.label}</p>
+              <p className="mt-1 break-words text-xs text-text-secondary font-medium">{seg.customer_count} customers ({seg.percentage_of_customers}%)</p>
               <div className="mt-2 text-xs space-y-0.5 text-text-secondary">
                 <p>Avg spend: <span className="font-semibold text-text-primary">{formatCurrency(seg.avg_total_spend)}</span></p>
                 <p>Avg frequency: <span className="font-semibold text-text-primary">{seg.avg_purchase_frequency} purchases</span></p>
@@ -85,7 +85,7 @@ function AnomalyPanel() {
   React.useEffect(() => { load(); }, [load]);
 
   return (
-    <div className="bg-surface border border-border-default rounded-2xl shadow-floating p-6 text-text-primary">
+    <div className="min-w-0 bg-surface border border-border-default rounded-2xl shadow-floating p-4 sm:p-6 text-text-primary">
       <h3 className="text-lg font-bold text-primary mb-4">Anomaly Detection</h3>
       {loading && <PanelSkeleton />}
       {!loading && error && <PanelError message={error} onRetry={load} />}
@@ -95,7 +95,8 @@ function AnomalyPanel() {
         </p>
       )}
       {!loading && !error && anomalies.length > 0 && (
-        <table className="w-full text-sm">
+        <div className="w-full min-w-0 overflow-x-auto">
+        <table className="w-full min-w-[40rem] text-sm">
           <thead>
             <tr className="text-left text-text-secondary border-b border-border-default">
               <th className="pb-3 font-semibold">Date</th>
@@ -119,6 +120,7 @@ function AnomalyPanel() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );
@@ -152,7 +154,7 @@ function StockDepletionPanel() {
   };
 
   return (
-    <div className="bg-surface border border-border-default rounded-2xl shadow-floating p-6 text-text-primary">
+    <div className="min-w-0 bg-surface border border-border-default rounded-2xl shadow-floating p-4 sm:p-6 text-text-primary">
       <h3 className="text-lg font-bold text-primary mb-4">Stock Depletion Alerts</h3>
       {loading && <PanelSkeleton />}
       {!loading && error && <PanelError message={error} onRetry={load} />}
@@ -162,7 +164,8 @@ function StockDepletionPanel() {
         </p>
       )}
       {!loading && !error && alerts.length > 0 && (
-        <table className="w-full text-sm">
+        <div className="w-full min-w-0 overflow-x-auto">
+        <table className="w-full min-w-[48rem] text-sm">
           <thead>
             <tr className="text-left text-text-secondary border-b border-border-default">
               <th className="pb-3 font-semibold">Product</th>
@@ -186,6 +189,7 @@ function StockDepletionPanel() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );
@@ -198,26 +202,26 @@ const RELATED_LINKS = [
 
 export default function AIInsights() {
   return (
-    <div className="space-y-6 py-4">
+    <div className="min-w-0 space-y-6 py-4">
       <PageHeader
         title="Market Insights"
         description="Customer segmentation, sales anomaly detection, and stock depletion alerts powered by ML."
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-4">
         {RELATED_LINKS.map((link) => (
           <Link
             key={link.to}
             to={link.to}
-            className="bg-surface border border-border-default rounded-2xl shadow-floating p-5 hover:bg-surface-2 transition-all duration-200 block group"
+            className="block min-w-0 bg-surface border border-border-default rounded-2xl shadow-floating p-4 sm:p-5 hover:bg-surface-2 transition-all duration-200 group"
           >
-            <p className="font-bold text-primary group-hover:text-primary-hover">{link.title}</p>
-            <p className="text-sm text-text-secondary mt-1">{link.desc}</p>
+            <p className="break-words font-bold text-primary group-hover:text-primary-hover">{link.title}</p>
+            <p className="mt-1 break-words text-sm text-text-secondary">{link.desc}</p>
           </Link>
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-6">
         <CustomerSegmentsPanel />
         <AnomalyPanel />
       </div>

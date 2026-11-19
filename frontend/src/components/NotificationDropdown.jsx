@@ -9,7 +9,7 @@ import {
   CurrencyDollarIcon,
   InformationCircleIcon
 } from '@heroicons/react/24/outline';
-import { addNotification, markAsRead, markAllAsRead, removeNotification } from '../store/slices/notificationsSlice';
+import { markAsRead, markAllAsRead, removeNotification } from '../store/slices/notificationsSlice';
 
 const NotificationDropdown = () => {
   const dispatch = useDispatch();
@@ -101,7 +101,7 @@ const NotificationDropdown = () => {
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="relative h-9 w-9 flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 rounded-lg transition-colors duration-150"
+        className="relative h-11 w-11 sm:h-9 sm:w-9 flex shrink-0 items-center justify-center text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 rounded-lg transition-colors duration-150"
         aria-label="Notifications"
       >
         <BellIcon className="h-5 w-5" />
@@ -114,10 +114,7 @@ const NotificationDropdown = () => {
 
       {isOpen && (
         <div
-          className="absolute right-0 mt-2 bg-white border border-border-default rounded-xl shadow-floating z-50 flex flex-col w-[22rem] sm:w-[24rem] max-h-[85vh]"
-          style={{
-            insetInlineEnd: 0,
-          }}
+          className="fixed left-[max(0.5rem,calc((100vw-22rem)/2))] right-auto top-[4.5rem] bg-surface border border-border-default rounded-xl shadow-floating z-50 flex flex-col w-[calc(100vw-1rem)] max-w-[22rem] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 sm:max-w-none max-h-[85vh]"
         >
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-border-default/70">

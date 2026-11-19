@@ -13,7 +13,7 @@ const safeFormat = (dateInput, formatStr) => {
   return format(d, formatStr);
 };
 
-const DateRangePicker = ({ startDate, endDate, onChange, renderTrigger, align = 'right', panelClassName = '' }) => {
+const DateRangePicker = ({ startDate, endDate, onChange, renderTrigger, panelClassName = '' }) => {
   const parsedStart = startDate ? (typeof startDate === 'string' ? new Date(startDate) : startDate) : new Date();
   const parsedEnd = endDate ? (typeof endDate === 'string' ? new Date(endDate) : endDate) : new Date();
 
@@ -81,7 +81,7 @@ const DateRangePicker = ({ startDate, endDate, onChange, renderTrigger, align = 
             leaveFrom="opacity-100 translate-y-0 scale-100"
             leaveTo="opacity-0 translate-y-1 scale-95"
           >
-            <Popover.Panel className={`absolute ${align === 'left' ? 'left-0' : 'right-0 sm:left-0'} z-[100] mt-2 w-auto bg-surface/98 backdrop-blur-md rounded-2xl shadow-floating border border-border-default p-4 min-w-[340px] text-text-primary ${panelClassName}`}>
+            <Popover.Panel className={`fixed left-2 right-2 z-[100] mt-2 w-auto max-w-[calc(100vw-1rem)] min-w-0 bg-surface rounded-2xl shadow-floating border border-border-default p-3 sm:absolute sm:mt-2 sm:w-auto sm:min-w-[340px] sm:p-4 sm:backdrop-blur-md sm:left-0 sm:right-auto text-text-primary ${panelClassName}`} >
               {({ close }) => (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between border-b border-border-default pb-2.5">

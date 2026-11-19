@@ -502,7 +502,7 @@ export default function Purchases() {
         ) : (
           <div>
             <div className="overflow-x-auto scrollbar-thin">
-              <table className="w-full text-left text-small">
+              <table className="w-full min-w-[1000px] text-left text-small">
                 <thead className="bg-surface-2/60 text-text-secondary text-caption font-semibold uppercase tracking-wider border-b border-border-default">
                   <tr>
                     <th className="p-3.5">Reference #</th>
@@ -861,8 +861,8 @@ export default function Purchases() {
 
             {/* Added Items List */}
             {purchaseItems.length > 0 && (
-              <div className="border border-border-default rounded-lg overflow-hidden bg-surface max-h-40 overflow-y-auto scrollbar-thin">
-                <table className="w-full text-left text-caption">
+              <div className="border border-border-default rounded-lg overflow-x-auto overflow-y-auto bg-surface max-h-40 scrollbar-thin">
+                <table className="w-full min-w-[620px] text-left text-caption">
                   <thead className="bg-surface-2 text-text-secondary font-semibold uppercase border-b border-border-default">
                     <tr>
                       <th className="p-2">Product</th>
@@ -907,7 +907,7 @@ export default function Purchases() {
             />
           </div>
 
-          <div className="flex items-center justify-between pt-3 border-t border-border-default">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-border-default">
             <div>
               <span className="text-caption text-text-muted uppercase tracking-wider block">Grand Total</span>
               <span className="text-h2 font-extrabold text-primary">{formatCurrency(calculateGrandTotal())}</span>
@@ -972,7 +972,7 @@ export default function Purchases() {
               </select>
             </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-border-default">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-border-default">
               <Button type="button" variant="outline" onClick={() => setShowPaymentModal(false)}>
                 Cancel
               </Button>
@@ -1012,7 +1012,7 @@ export default function Purchases() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 p-3 bg-surface-2/40 border border-border-default rounded-xl text-small">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-surface-2/40 border border-border-default rounded-xl text-small">
               <div>
                 <p className="text-caption text-text-muted uppercase tracking-wider">Supplier</p>
                 <p className="font-bold text-text-primary">{selectedPurchase.supplierName}</p>
@@ -1030,8 +1030,8 @@ export default function Purchases() {
 
             <div>
               <h4 className="text-caption font-semibold uppercase tracking-wider text-text-muted mb-2">Itemized Products</h4>
-              <div className="border border-border-default rounded-xl overflow-hidden bg-surface">
-                <table className="w-full text-left text-small">
+              <div className="border border-border-default rounded-xl overflow-x-auto scrollbar-thin bg-surface">
+                <table className="w-full min-w-[1000px] text-left text-small">
                   <thead className="bg-surface-2 text-text-secondary text-caption font-semibold uppercase border-b border-border-default">
                     <tr>
                       <th className="p-2.5">Product</th>
@@ -1083,7 +1083,7 @@ export default function Purchases() {
             )}
 
             {/* Print Voucher Signature Section */}
-            <div className="pt-6 border-t border-border-default grid grid-cols-2 gap-8 text-caption text-text-muted">
+            <div className="pt-6 border-t border-border-default grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8 text-caption text-text-muted">
               <div>
                 <div className="border-b border-text-muted/40 h-8"></div>
                 <p className="mt-1 font-semibold">Authorized Signature & Stamp</p>
@@ -1094,7 +1094,7 @@ export default function Purchases() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-border-default no-print">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-border-default no-print">
               <Button variant="outline" leftIcon={PrinterIcon} onClick={() => window.print()}>
                 Print Voucher
               </Button>
@@ -1115,7 +1115,7 @@ export default function Purchases() {
         >
           <div className="space-y-4">
             <p className="text-small text-text-secondary">{confirmDialog.message}</p>
-            <div className="flex justify-end gap-2 pt-3 border-t border-border-default">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-border-default">
               <Button variant="outline" onClick={() => setConfirmDialog(null)}>
                 Cancel
               </Button>

@@ -75,6 +75,26 @@ describe('Responsive navigation primitives', () => {
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the authenticated mobile top bar compact and gives primary actions mobile-sized targets', () => {
+    render(
+      <MemoryRouter>
+        <TopNavBar onMenuClick={jest.fn()} isSidebarOpen={false} />
+      </MemoryRouter>
+    );
+
+    const header = document.querySelector('header');
+    expect(header.className).toContain('px-2');
+    expect(header.className).toContain('sm:px-6');
+
+    const posLink = screen.getByRole('link', { name: 'Open POS terminal' });
+    expect(posLink.className).toContain('min-w-11');
+    expect(posLink.className).toContain('sm:min-w-0');
+
+    const themeButton = screen.getByRole('button', { name: /toggle theme/i });
+    expect(themeButton.className).toContain('h-11');
+    expect(themeButton.className).toContain('sm:h-9');
+  });
+
   it('triggers onMenuClick when mobile menu button is clicked in TopNavBar', () => {
     const handleMenuClick = jest.fn();
     render(

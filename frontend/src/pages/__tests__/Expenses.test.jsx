@@ -117,6 +117,9 @@ describe('Expenses Page UI & Consistency Audit', () => {
     // Verify PageHeader
     expect(screen.getByText('Expense Management')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /add expense/i })).toBeInTheDocument();
+    const exportButtons = screen.getByRole('button', { name: /^csv$/i }).parentElement;
+    expect(exportButtons.className).toContain('flex-wrap');
+    expect(screen.getByRole('button', { name: /^csv$/i }).className).toContain('min-h-[40px]');
 
     // Verify KPI summary metrics
     await waitFor(() => {
@@ -149,6 +152,10 @@ describe('Expenses Page UI & Consistency Audit', () => {
     });
 
     const dialog = screen.getByRole('dialog');
+    const formActions = within(dialog).getByRole('button', { name: /cancel/i }).parentElement;
+    expect(formActions.className).toContain('flex-col-reverse');
+    expect(within(dialog).getByRole('button', { name: /cancel/i }).className).toContain('min-h-[44px]');
+    expect(within(dialog).getByRole('button', { name: /add expense/i }).className).toContain('w-full');
     expect(within(dialog).getByLabelText(/description/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/amount/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/category/i)).toBeInTheDocument();
@@ -177,6 +184,10 @@ describe('Expenses Page UI & Consistency Audit', () => {
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       expect(screen.getByText(/are you sure you want to delete/i)).toBeInTheDocument();
+      const cancelButton = within(screen.getByRole('dialog')).getByRole('button', { name: /cancel/i });
+      expect(cancelButton.parentElement.className).toContain('flex-col-reverse');
+      expect(cancelButton.className).toContain('min-h-[44px]');
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: /delete expense/i }).className).toContain('w-full');
     });
   });
 
@@ -212,5 +223,9 @@ describe('Expenses Page UI & Consistency Audit', () => {
         })
       );
     });
+
+    const activeFilterLabel = screen.getByText('Active Filters Applied');
+    expect(activeFilterLabel.parentElement.parentElement.className).toContain('flex-col');
+    expect(screen.getByRole('button', { name: /reset filters/i })).toBeInTheDocument();
   });
 });

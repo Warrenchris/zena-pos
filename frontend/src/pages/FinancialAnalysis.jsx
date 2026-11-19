@@ -4,15 +4,15 @@ import api from '../services/api';
 import aiService from '../services/ai.service';
 import { formatCurrency } from '../utils/formatters';
 import {
-  PageHeader, PanelSkeleton, PanelError, DemoDataBanner, AiHealthCard, formatPercent
+  PageHeader, PanelSkeleton, PanelError, DemoDataBanner, AiHealthCard
 } from '../components/ai/shared';
 
 function MetricCard({ label, value, hint }) {
   return (
-    <div className="bg-surface border border-border-default rounded-2xl shadow-floating p-5 text-text-primary">
+    <div className="min-w-0 bg-surface border border-border-default rounded-2xl shadow-floating p-4 sm:p-5 text-text-primary">
       <p className="text-xs uppercase tracking-wider text-text-secondary font-semibold">{label}</p>
-      <p className="text-2xl font-bold text-text-primary mt-1">{value}</p>
-      {hint && <p className="text-xs text-text-muted mt-1">{hint}</p>}
+      <p className="mt-1 break-words text-xl font-bold text-text-primary sm:text-2xl">{value}</p>
+      {hint && <p className="mt-1 break-words text-xs text-text-muted">{hint}</p>}
     </div>
   );
 }
@@ -57,13 +57,7 @@ export default function FinancialAnalysis() {
         value: parseFloat(revenueResp.values[idx] || 0)
       })) : [];
 
-      const costHistory = expenseStatsResp?.monthlyTrend ? expenseStatsResp.monthlyTrend.map((item) => ({
-        date: item.month,
-        value: parseFloat(item.total || 0)
-      })) : [];
-
       let totalRevenue = revenueHistory.reduce((sum, x) => sum + (x.value || 0), 0);
-      let totalCosts = costHistory.reduce((sum, x) => sum + (x.value || 0), 0);
 
       // Fallback to stats totalIncome if monthly revenue history sum is 0 but sales exist
       if (totalRevenue === 0 && statsResp?.totalIncome > 0) {
@@ -163,7 +157,7 @@ export default function FinancialAnalysis() {
   }, [loadFinancialData]);
 
   return (
-    <div className="space-y-6 py-4">
+    <div className="min-w-0 space-y-6 py-4">
       <PageHeader
         title="Financial Analysis"
         description="Profitability ratios, liquidity metrics, and AI-generated recommendations for your business."
@@ -181,7 +175,7 @@ export default function FinancialAnalysis() {
       {!loading && !error && (
         <>
           {shopSummary && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid min-w-0 grid-cols-1 md:grid-cols-3 gap-4">
               <MetricCard label="Shop" value={shopSummary.shopName} />
               <MetricCard label="Revenue (tracked)" value={formatCurrency(shopSummary.totalRevenue)} />
               <MetricCard
@@ -192,8 +186,8 @@ export default function FinancialAnalysis() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 bg-surface border border-border-default rounded-2xl shadow-floating p-6 text-text-primary">
+          <div className="grid min-w-0 grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="min-w-0 lg:col-span-2 bg-surface border border-border-default rounded-2xl shadow-floating p-4 sm:p-6 text-text-primary">
               <h2 className="text-lg font-bold text-primary mb-4">Key Financial Ratios</h2>
               {!metrics && (
                 <p className="text-sm text-text-muted">No financial metrics recorded yet. Complete sales in POS to calculate live ratios.</p>
@@ -253,7 +247,7 @@ export default function FinancialAnalysis() {
                     <div className="sm:col-span-2 bg-yellow-50 border border-yellow-200 rounded-xl p-3">
                       <p className="text-xs font-semibold text-yellow-700 mb-1">Data quality notes</p>
                       <ul className="text-xs text-yellow-600 space-y-0.5 list-disc list-inside">
-                        {metrics.data_quality_warnings.map((w, i) => <li key={i}>{w}</li>)}
+                        {metrics.data_quality_warnings.map((w, i) => <li key={i} className="break-words">{w}</li>)}
                       </ul>
                     </div>
                   )}
@@ -263,7 +257,7 @@ export default function FinancialAnalysis() {
 
             <div className="space-y-4">
               <AiHealthCard health={health} onRefresh={fetchHealth} loading={loading} />
-              <div className="bg-surface border border-border-default rounded-2xl shadow-floating p-5 text-sm text-text-secondary space-y-3">
+              <div className="min-w-0 bg-surface border border-border-default rounded-2xl shadow-floating p-4 sm:p-5 text-sm text-text-secondary space-y-3">
                 <p className="font-bold text-primary">Related analytics</p>
                 <p>
                   <Link to="/ai/forecasting" className="inline-flex items-center min-h-[44px] text-primary font-medium hover:underline">Sales Forecasting</Link>
@@ -277,20 +271,20 @@ export default function FinancialAnalysis() {
             </div>
           </div>
 
-          <div className="bg-surface border border-border-default rounded-2xl shadow-floating p-6 text-text-primary">
+          <div className="min-w-0 bg-surface border border-border-default rounded-2xl shadow-floating p-4 sm:p-6 text-text-primary">
             <h2 className="text-lg font-bold text-primary mb-4">Business Recommendations</h2>
             {insights.length === 0 && (
               <p className="text-sm text-text-muted">No recommendations returned yet.</p>
             )}
             {insights.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid min-w-0 grid-cols-1 md:grid-cols-2 gap-4">
                 {insights.map((ins, idx) => (
-                  <div key={idx} className="bg-surface-2 border border-border-default rounded-xl p-4 text-text-primary">
+                  <div key={idx} className="min-w-0 bg-surface-2 border border-border-default rounded-xl p-3 sm:p-4 text-text-primary">
                     <p className="font-semibold text-primary">{ins?.type || 'Insight'}</p>
-                    <p className="text-sm text-text-secondary mt-1">{ins?.message || ''}</p>
+                    <p className="mt-1 break-words text-sm text-text-secondary">{ins?.message || ''}</p>
                     {ins?.recommendations?.length > 0 && (
                       <ul className="text-xs text-text-secondary mt-2 list-disc list-inside space-y-1">
-                        {ins.recommendations.map((r, i) => <li key={i}>{r}</li>)}
+                        {ins.recommendations.map((r, i) => <li key={i} className="break-words">{r}</li>)}
                       </ul>
                     )}
                   </div>

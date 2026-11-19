@@ -349,12 +349,12 @@ function ProductsContent() {
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               {/* View Mode Toggle */}
               <div className="flex items-center bg-surface-2 rounded-xl p-1 border border-border-default shadow-2xs">
                 <button
                   onClick={() => setViewMode('grid')}
-                  className={`p-2 rounded-lg transition-all ${
+                  className={`min-h-10 min-w-10 p-2 rounded-lg transition-all ${
                     viewMode === 'grid' 
                       ? 'bg-surface text-primary shadow-xs font-semibold' 
                       : 'text-text-muted hover:text-text-primary'
@@ -366,7 +366,7 @@ function ProductsContent() {
                 </button>
                 <button
                   onClick={() => setViewMode('list')}
-                  className={`p-2 rounded-lg transition-all ${
+                  className={`min-h-10 min-w-10 p-2 rounded-lg transition-all ${
                     viewMode === 'list' 
                       ? 'bg-surface text-primary shadow-xs font-semibold' 
                       : 'text-text-muted hover:text-text-primary'
@@ -393,7 +393,7 @@ function ProductsContent() {
               {/* Add Product Button */}
               <button
                 onClick={() => navigate('/products/create')}
-                className="bg-primary text-white px-4 py-2.5 rounded-xl hover:bg-primary-hover active:bg-primary-active shadow-sm flex items-center gap-2 text-small font-semibold transition-all duration-150 active:scale-[0.98]"
+                className="flex flex-1 sm:flex-none justify-center items-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl hover:bg-primary-hover active:bg-primary-active shadow-sm text-small font-semibold transition-all duration-150 active:scale-[0.98]"
                 disabled={loading || localLoading.delete}
               >
                 <PlusIcon className="h-4.5 w-4.5 stroke-[2.5]" />
@@ -403,7 +403,7 @@ function ProductsContent() {
               {/* Import Products Button */}
               <button
                 onClick={() => setShowImportModal(true)}
-                className="bg-surface-2 text-text-primary px-4 py-2.5 rounded-xl hover:bg-surface-3 active:bg-surface-4 border border-border-default shadow-sm flex items-center gap-2 text-small font-semibold transition-all duration-150 active:scale-[0.98]"
+                className="flex flex-1 sm:flex-none justify-center items-center gap-2 bg-surface-2 text-text-primary px-4 py-2.5 rounded-xl hover:bg-surface-3 active:bg-surface-4 border border-border-default shadow-sm text-small font-semibold transition-all duration-150 active:scale-[0.98]"
                 disabled={loading || localLoading.delete}
               >
                 <DocumentArrowUpIcon className="h-4.5 w-4.5 stroke-[2.5]" />
@@ -523,7 +523,7 @@ function ProductsContent() {
               </div>
             ) : viewMode === 'grid' ? (
               /* GRID VIEW */
-              <div className="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+              <div className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
                 {sortedAndFilteredProducts.map((product) => {
                   const stockStatus = getStockStatus(product);
                   const StatusIcon = stockStatus.icon;
@@ -584,7 +584,7 @@ function ProductsContent() {
                         <div className="pt-2 flex items-center gap-2">
                           <button
                             onClick={() => handleEditProduct(product)}
-                            className="flex-1 py-1.5 px-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-text-primary border border-border-default text-caption font-medium transition-colors flex items-center justify-center gap-1"
+                            className="flex-1 min-h-10 py-2.5 px-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-text-primary border border-border-default text-caption font-medium transition-colors flex items-center justify-center gap-1"
                             title="Edit Product"
                           >
                             <PencilIcon className="h-3.5 w-3.5 text-text-secondary" />
@@ -594,7 +594,7 @@ function ProductsContent() {
                           {product.carried === false ? (
                             <button
                               onClick={() => handleAddToBranch(product)}
-                              className="flex-1 py-1.5 px-2 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 text-caption font-medium transition-colors flex items-center justify-center gap-1"
+                              className="flex-1 min-h-10 py-2.5 px-2 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 text-caption font-medium transition-colors flex items-center justify-center gap-1"
                               title="Add to this branch"
                               disabled={localLoading.stock}
                             >
@@ -604,7 +604,7 @@ function ProductsContent() {
                           ) : (
                             <button
                               onClick={() => handleStockUpdate(product)}
-                              className="flex-1 py-1.5 px-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-text-primary border border-border-default text-caption font-medium transition-colors flex items-center justify-center gap-1"
+                              className="flex-1 min-h-10 py-2.5 px-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-text-primary border border-border-default text-caption font-medium transition-colors flex items-center justify-center gap-1"
                               title="Adjust Stock Level"
                             >
                               <ArrowPathIcon className="h-3.5 w-3.5 text-primary" />

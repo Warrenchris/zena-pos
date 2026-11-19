@@ -83,8 +83,8 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
   return (
     <>
       <Transition show={!!employee} as={Fragment}>
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div className="flex min-h-full items-center justify-center p-4 text-center sm:p-0">
+        <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain">
+          <div className="flex min-h-full items-start justify-center p-2 sm:items-center sm:p-4 sm:text-center">
             <Transition.Child 
               as={Fragment} 
               enter="transition-opacity duration-300" 
@@ -106,17 +106,17 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
               leaveFrom="translate-y-0 opacity-100 sm:scale-100" 
               leaveTo="translate-y-8 opacity-0 sm:scale-95"
             >
-              <div className="relative transform overflow-hidden rounded-2xl bg-surface border border-border-default text-left shadow-modal transition-all sm:my-8 sm:w-full sm:max-w-4xl max-h-[90vh] flex flex-col">
+              <div className="relative flex w-full min-h-0 max-h-[calc(100dvh-1rem)] flex-col transform overflow-hidden rounded-2xl bg-surface border border-border-default text-left shadow-modal transition-all sm:my-8 sm:max-h-[90vh] sm:max-w-4xl">
                 
                 {/* Header */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-border-default bg-surface-2">
-                  <div className="flex items-center space-x-3">
-                    <div className="h-12 w-12 rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center text-primary font-bold text-lg">
+                <div className="flex shrink-0 items-start justify-between gap-3 px-4 py-4 border-b border-border-default bg-surface-2 sm:px-6">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div className="h-10 w-10 shrink-0 rounded-full sm:h-12 sm:w-12 bg-primary/10 border border-primary/30 flex items-center justify-center text-primary font-bold text-lg">
                       {fullName.charAt(0).toUpperCase()}
                     </div>
                     <div>
-                      <div className="flex items-center space-x-2">
-                        <h3 className="text-xl font-bold text-text-primary">{fullName}</h3>
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <h3 className="min-w-0 break-words text-lg font-bold text-text-primary sm:text-xl">{fullName}</h3>
                         <span className={`px-2 py-0.5 text-xs font-semibold rounded-full border ${
                           emp.status === 'active' 
                             ? 'bg-success-muted text-success-text border-success-border' 
@@ -125,7 +125,7 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                           {emp.status ? emp.status.toUpperCase() : 'ACTIVE'}
                         </span>
                       </div>
-                      <p className="text-xs text-text-secondary">
+                      <p className="mt-1 break-words text-xs text-text-secondary">
                         {emp.position || 'Staff Member'} • Hired {emp.hireDate ? new Date(emp.hireDate).toLocaleDateString() : 'N/A'}
                       </p>
                     </div>
@@ -140,7 +140,7 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                 </div>
 
                 {/* Content Container */}
-                <div className="p-6 overflow-y-auto space-y-6 flex-1 text-text-primary">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 space-y-5 text-text-primary sm:p-6 sm:space-y-6">
                   {loading ? (
                     <div className="py-12 text-center">
                       <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-primary border-t-transparent"></div>
@@ -149,13 +149,13 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                   ) : (
                     <>
                       {/* Stat Cards */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
                         <div className="bg-surface-2 border border-border-default rounded-xl p-4">
                           <div className="flex items-center justify-between text-text-secondary text-xs mb-1">
                             <span>Total Revenue</span>
                             <CurrencyDollarIcon className="h-4 w-4 text-primary" />
                           </div>
-                          <p className="text-xl font-bold text-text-primary">{formatCurrency(stats.totalRevenue)}</p>
+                          <p className="break-words text-lg font-bold text-text-primary sm:text-xl">{formatCurrency(stats.totalRevenue)}</p>
                         </div>
 
                         <div className="bg-surface-2 border border-border-default rounded-xl p-4">
@@ -189,9 +189,9 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                       <div className="bg-surface-2 border border-border-default rounded-xl p-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
                         <div className="flex items-center space-x-3">
                           <EnvelopeIcon className="h-5 w-5 text-primary flex-shrink-0" />
-                          <div className="truncate">
+                          <div className="min-w-0">
                             <p className="text-xs text-text-secondary">Email</p>
-                            <p className="text-text-primary truncate">{emp.email || 'N/A'}</p>
+                            <p className="break-all text-text-primary">{emp.email || 'N/A'}</p>
                           </div>
                         </div>
 
@@ -214,7 +214,7 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
 
                       {/* Top Products Sold Section */}
                       <div className="space-y-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <h4 className="text-sm font-semibold text-primary flex items-center gap-1.5">
                             <StarIcon className="h-4 w-4" />
                             Top Products Sold
@@ -229,12 +229,12 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                         ) : (
                           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                             {topProducts.map((prod, idx) => (
-                              <div key={prod.productId || idx} className="bg-surface-2 border border-border-default rounded-lg p-3 text-xs flex justify-between items-center">
-                                <div>
-                                  <p className="font-semibold text-text-primary truncate max-w-[140px]">{prod.name}</p>
+                              <div key={prod.productId || idx} className="bg-surface-2 border border-border-default rounded-lg p-3 text-xs flex flex-wrap justify-between items-start gap-2">
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-text-primary break-words">{prod.name}</p>
                                   <p className="text-text-secondary mt-0.5">{prod.timesSold} sales • {prod.totalQuantity} units</p>
                                 </div>
-                                <span className="font-bold text-primary">{formatCurrency(prod.totalRevenue)}</span>
+                                <span className="shrink-0 font-bold text-primary">{formatCurrency(prod.totalRevenue)}</span>
                               </div>
                             ))}
                           </div>
@@ -243,7 +243,7 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
 
                       {/* Sales Order History */}
                       <div className="space-y-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <h4 className="text-sm font-semibold text-primary flex items-center gap-1.5">
                             <ShoppingBagIcon className="h-4 w-4" />
                             Sales History
@@ -258,7 +258,8 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                           </div>
                         ) : (
                           <div className="bg-surface-2 border border-border-default rounded-xl overflow-hidden">
-                            <table className="w-full text-left text-xs">
+                            <div className="overflow-x-auto scrollbar-thin">
+                            <table className="w-full min-w-[720px] text-left text-xs">
                               <thead className="bg-surface-3 text-text-secondary border-b border-border-default">
                                 <tr>
                                   <th className="px-4 py-2.5">Invoice</th>
@@ -292,10 +293,11 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                                 ))}
                               </tbody>
                             </table>
+                            </div>
 
                             {/* Pagination Controls */}
                             {pagination.totalPages > 1 && (
-                              <div className="flex items-center justify-between px-4 py-2.5 bg-surface-2 border-t border-border-default text-xs text-text-secondary">
+                              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-surface-2 border-t border-border-default text-xs text-text-secondary">
                                 <span>Page {pagination.currentPage} of {pagination.totalPages}</span>
                                 <div className="flex space-x-2">
                                   <button
@@ -323,10 +325,10 @@ export default function EmployeeDetailsCard({ employee, onClose }) {
                 </div>
 
                 {/* Footer */}
-                <div className="px-6 py-4 border-t border-border-default bg-surface-2 flex justify-end">
+                <div className="shrink-0 px-4 py-3 border-t border-border-default bg-surface-2 flex justify-end sm:px-6 sm:py-4">
                   <button 
                     onClick={onClose} 
-                    className="px-4 py-2 rounded-lg border border-border-input text-text-primary hover:bg-surface-2 text-sm font-medium transition-colors"
+                    className="w-full min-h-[44px] px-4 py-2 rounded-lg border border-border-input text-text-primary hover:bg-surface-2 text-sm font-medium transition-colors sm:w-auto"
                   >
                     Close Profile
                   </button>

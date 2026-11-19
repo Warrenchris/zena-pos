@@ -144,15 +144,11 @@ export default function StockAdjustment() {
       <PageHeader
         title="Stock Adjustment Log"
         description="Record manual inventory stock modifications, damaged items, and audit write-offs"
-        action={
-          <Button
-            variant="primary"
-            leftIcon={PlusIcon}
-            onClick={() => setShowModal(true)}
-          >
-            New Adjustment
-          </Button>
-        }
+        primaryAction={{
+          label: 'New Adjustment',
+          icon: PlusIcon,
+          onClick: () => setShowModal(true),
+        }}
       />
 
       <Card className="p-4">
@@ -174,7 +170,7 @@ export default function StockAdjustment() {
 
       <Card className="overflow-hidden border border-border-default">
         <div className="overflow-x-auto scrollbar-thin">
-          <table className="w-full text-left text-small">
+          <table className="w-full min-w-[1050px] text-left text-small">
             <thead className="bg-surface-2/60 text-text-secondary text-caption font-semibold uppercase border-b border-border-default">
               <tr>
                 <th className="p-3.5">Log #</th>
@@ -244,7 +240,7 @@ export default function StockAdjustment() {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-caption font-semibold text-text-secondary mb-1">Adjustment Type</label>
               <select
@@ -284,11 +280,11 @@ export default function StockAdjustment() {
             </select>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-border-default">
-            <Button variant="outline" onClick={() => setShowModal(false)}>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-border-default">
+            <Button variant="outline" className="w-full sm:w-auto" onClick={() => setShowModal(false)}>
               Cancel
             </Button>
-            <Button variant="primary" type="submit" loading={submitting}>
+            <Button variant="primary" className="w-full sm:w-auto" type="submit" loading={submitting}>
               Submit Adjustment
             </Button>
           </div>

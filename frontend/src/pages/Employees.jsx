@@ -338,7 +338,7 @@ export default function Employees() {
           <button
             onClick={() => !emp.isUserAccount && openEdit(emp)}
             disabled={emp.isUserAccount}
-            className={`p-1.5 rounded-lg transition-colors ${
+            className={`min-h-[40px] min-w-[40px] p-2 rounded-lg transition-colors ${
               emp.isUserAccount
                 ? 'text-text-muted/40 cursor-not-allowed opacity-50'
                 : 'text-text-muted hover:text-text-primary hover:bg-surface-2'
@@ -350,7 +350,7 @@ export default function Employees() {
           <button
             onClick={() => !emp.isUserAccount && remove(emp)}
             disabled={emp.isUserAccount}
-            className={`p-1.5 rounded-lg transition-colors ${
+            className={`min-h-[40px] min-w-[40px] p-2 rounded-lg transition-colors ${
               emp.isUserAccount
                 ? 'text-text-muted/40 cursor-not-allowed opacity-50'
                 : 'text-danger hover:bg-danger/10'
@@ -385,10 +385,10 @@ export default function Employees() {
           onClick: isUserLocked ? () => navigate('/billing') : openCreate
         }}
         secondaryActions={
-          <div className="flex items-center gap-2 bg-surface-2/60 p-1 rounded-xl border border-border-default">
+          <div className="flex w-full flex-wrap items-center gap-1.5 bg-surface-2/60 p-1 rounded-xl border border-border-default sm:w-auto sm:gap-2">
             <button
               onClick={() => setActiveTab('list')}
-              className={`px-3 py-1.5 text-small font-semibold rounded-lg transition-colors ${
+              className={`min-h-[44px] flex-1 px-3 py-2 text-small font-semibold rounded-lg transition-colors sm:flex-none ${
                 activeTab === 'list' ? 'bg-surface text-primary shadow-2xs' : 'text-text-secondary hover:text-text-primary'
               }`}
             >
@@ -396,7 +396,7 @@ export default function Employees() {
             </button>
             <button
               onClick={() => { setActiveTab('analytics'); loadEmployeeStats(); }}
-              className={`px-3 py-1.5 text-small font-semibold rounded-lg transition-colors ${
+              className={`min-h-[44px] flex-1 px-3 py-2 text-small font-semibold rounded-lg transition-colors sm:flex-none ${
                 activeTab === 'analytics' ? 'bg-surface text-primary shadow-2xs' : 'text-text-secondary hover:text-text-primary'
               }`}
             >
@@ -404,7 +404,7 @@ export default function Employees() {
             </button>
             <button
               onClick={() => { setActiveTab('activity'); loadActivity(); }}
-              className={`px-3 py-1.5 text-small font-semibold rounded-lg transition-colors ${
+              className={`min-h-[44px] flex-1 px-3 py-2 text-small font-semibold rounded-lg transition-colors sm:flex-none ${
                 activeTab === 'activity' ? 'bg-surface text-primary shadow-2xs' : 'text-text-secondary hover:text-text-primary'
               }`}
             >
@@ -474,8 +474,8 @@ export default function Employees() {
         <Card variant="default">
           <Card.Header title="Sales Performance by Employee" subtitle="Total completed transactions and revenue generated per staff member" />
           <Card.Body>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-body">
+            <div className="overflow-x-auto scrollbar-thin">
+              <table className="w-full min-w-[680px] text-left text-body">
                 <thead className="bg-surface-2/60 text-text-secondary text-caption font-semibold uppercase tracking-wider border-b border-border-default">
                   <tr>
                     <th className="p-4">Employee</th>
@@ -527,7 +527,7 @@ export default function Employees() {
                 <p className="text-center py-8 text-text-muted">No activity logs recorded yet.</p>
               ) : (
                 activity.map((a) => (
-                  <div key={a.id} className="p-3.5 rounded-xl border border-border-default bg-surface-2/30 flex items-center justify-between">
+                  <div key={a.id} className="p-3.5 rounded-xl border border-border-default bg-surface-2/30 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="text-small font-semibold text-text-primary">
                         {a.action} {a.entity ? `on ${a.entity}` : ''} {a.entityId ? `#${a.entityId}` : ''}
@@ -537,7 +537,7 @@ export default function Employees() {
                       </p>
                     </div>
                     {a.metadata && (
-                      <pre className="text-caption font-mono p-2 rounded-lg bg-surface border border-border-default text-text-secondary max-w-xs overflow-x-auto">
+                      <pre className="text-caption font-mono p-2 rounded-lg bg-surface border border-border-default text-text-secondary w-full max-w-full overflow-x-auto whitespace-pre-wrap break-words sm:max-w-xs">
                         {JSON.stringify(a.metadata)}
                       </pre>
                     )}
@@ -706,11 +706,11 @@ export default function Employees() {
             />
           </div>
 
-          <div className="flex gap-3 justify-end pt-4 border-t border-border-default">
-            <Button variant="outline" type="button" onClick={handleCloseModal} disabled={saving}>
+          <div className="flex flex-col-reverse gap-2 pt-4 border-t border-border-default sm:flex-row sm:justify-end sm:gap-3">
+            <Button className="w-full min-h-[44px] sm:w-auto" variant="outline" type="button" onClick={handleCloseModal} disabled={saving}>
               Cancel
             </Button>
-            <Button variant="primary" type="submit" loading={saving} disabled={saving}>
+            <Button className="w-full min-h-[44px] sm:w-auto" variant="primary" type="submit" loading={saving} disabled={saving}>
               {editing ? 'Update Employee' : 'Create Employee'}
             </Button>
           </div>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { LightBulbIcon, ExclamationTriangleIcon, ChartBarIcon } from '@heroicons/react/24/outline';
 import {
   AreaChart,
@@ -44,16 +44,16 @@ const RecommendationCard = ({ recommendation }: RecommendationCardProps): JSX.El
   };
 
   return (
-    <div className={`p-4 mb-4 border-l-4 ${getBorderColor(recommendation.priority)} bg-brand-gray text-gray-200 rounded-lg shadow border border-zana-borderTint`}>
-      <div className="flex items-start">
-        <LightBulbIcon className="h-6 w-6 mr-3 text-yellow-500" />
-        <div>
-          <h3 className="text-lg font-semibold">{recommendation.type}</h3>
-          <p className="text-gray-400 mt-1">{recommendation.message}</p>
+    <div className={`min-w-0 p-3 sm:p-4 mb-3 sm:mb-4 border-l-4 ${getBorderColor(recommendation.priority)} bg-brand-gray text-gray-200 rounded-lg shadow border border-zana-borderTint`}>
+      <div className="flex min-w-0 items-start gap-2 sm:gap-3">
+        <LightBulbIcon className="mt-0.5 h-5 w-5 shrink-0 text-yellow-500 sm:h-6 sm:w-6" />
+        <div className="min-w-0 flex-1 break-words">
+          <h3 className="text-base font-semibold sm:text-lg">{recommendation.type}</h3>
+          <p className="mt-1 break-words text-gray-400">{recommendation.message}</p>
           {Array.isArray(recommendation.details) && (
             <ul className="mt-2 space-y-1">
               {recommendation.details.map((detail: any, index: number) => (
-                <li key={index} className="text-sm text-gray-500">
+                <li key={index} className="break-words text-sm text-gray-500">
                   {detail.daysToDeplete !== undefined ? (
                     `${detail.name}: Depleting in ${detail.daysToDeplete} days`
                   ) : detail.currentStock !== undefined ? (
@@ -108,15 +108,15 @@ const AlertCard = ({ alert }: AlertCardProps): JSX.Element => {
   const description = alert.description || alert.message || '';
 
   return (
-    <div className={`p-4 mb-4 border-l-4 ${getBorderColor(alert.severity)} bg-brand-gray text-gray-200 rounded-lg shadow border border-zana-borderTint`}>
-      <div className="flex items-start">
-        <ExclamationTriangleIcon className="h-6 w-6 mr-3 text-red-500" />
-        <div>
-          <h3 className="text-lg font-semibold">{title}</h3>
-          {description && <p className="text-gray-400 mt-1">{description}</p>}
+    <div className={`min-w-0 p-3 sm:p-4 mb-3 sm:mb-4 border-l-4 ${getBorderColor(alert.severity)} bg-brand-gray text-gray-200 rounded-lg shadow border border-zana-borderTint`}>
+      <div className="flex min-w-0 items-start gap-2 sm:gap-3">
+        <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-red-500 sm:h-6 sm:w-6" />
+        <div className="min-w-0 flex-1 break-words">
+          <h3 className="text-base font-semibold sm:text-lg">{title}</h3>
+          {description && <p className="mt-1 break-words text-gray-400">{description}</p>}
           
           {alert.recommendation && (
-            <p className="text-sm text-brand-yellow mt-2 font-medium">
+            <p className="mt-2 break-words text-sm text-brand-yellow font-medium">
               Recommendation: {alert.recommendation}
             </p>
           )}
@@ -125,18 +125,18 @@ const AlertCard = ({ alert }: AlertCardProps): JSX.Element => {
             <div className="mt-2 space-y-1">
               {Array.isArray(alert.details) ? (
                 alert.details.map((detail: any, index: number) => (
-                  <p key={index} className="text-xs text-gray-500">
+                  <p key={index} className="break-words text-xs text-gray-500">
                     {detail.name ? `${detail.name}: Current stock ${detail.currentStock} units` : JSON.stringify(detail)}
                   </p>
                 ))
               ) : typeof alert.details === 'object' ? (
                 Object.entries(alert.details).map(([key, value]) => (
-                  <p key={key} className="text-xs text-gray-500">
+                  <p key={key} className="break-words text-xs text-gray-500">
                     {`${key}: ${value}`}
                   </p>
                 ))
               ) : (
-                <p className="text-xs text-gray-500">{String(alert.details)}</p>
+                <p className="break-words text-xs text-gray-500">{String(alert.details)}</p>
               )}
             </div>
           )}
@@ -169,12 +169,12 @@ const TrendCard = ({ trends }: TrendCardProps): JSX.Element | null => {
   };
 
   return (
-    <div className="p-6 mb-4 bg-brand-gray border border-zana-borderTint text-gray-200 rounded-lg shadow">
-      <div className="flex items-center mb-4">
-        <ChartBarIcon className="h-6 w-6 mr-2 text-brand-yellow" />
-        <h3 className="text-lg font-semibold text-brand-yellow">Sales Trends</h3>
+    <div className="min-w-0 p-4 sm:p-6 mb-3 sm:mb-4 bg-brand-gray border border-zana-borderTint text-gray-200 rounded-lg shadow">
+      <div className="flex min-w-0 items-center gap-2 mb-4">
+        <ChartBarIcon className="h-5 w-5 shrink-0 text-brand-yellow sm:h-6 sm:w-6" />
+        <h3 className="min-w-0 break-words text-base font-semibold text-brand-yellow sm:text-lg">Sales Trends</h3>
       </div>
-      <div className="h-64 w-full">
+      <div className="h-56 w-full min-w-0 sm:h-64">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
             <defs>
@@ -191,10 +191,11 @@ const TrendCard = ({ trends }: TrendCardProps): JSX.Element | null => {
               tickLine={false}
             />
             <YAxis
+              width={56}
               stroke="#9ca3af"
-              fontSize={11}
+              fontSize={10}
               tickLine={false}
-              tickFormatter={(value) => formatCurrency(value)}
+              tickFormatter={(value) => value >= 1000000 ? formatCurrency(value / 1000000) + 'M' : value >= 1000 ? formatCurrency(value / 1000) + 'k' : formatCurrency(value)}
             />
             <Tooltip content={<CustomTooltip />} />
             <Area
@@ -212,31 +213,50 @@ const TrendCard = ({ trends }: TrendCardProps): JSX.Element | null => {
 };
 
 const BusinessInsights: React.FC<BusinessInsightsProps> = ({ insights }) => {
+  const [showAllRecommendations, setShowAllRecommendations] = useState(false);
+
   if (!insights) return null;
 
+  const recommendations = insights.recommendations || [];
+  const visibleRecommendations = showAllRecommendations
+    ? recommendations
+    : recommendations.slice(0, 5);
+
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-4 sm:space-y-6">
       {insights.alerts.length > 0 && (
         <div>
-          <h2 className="text-xl font-semibold text-brand-yellow mb-4">Alerts</h2>
+          <h2 className="mb-4 text-base font-semibold text-brand-yellow sm:text-xl">Alerts</h2>
           {insights.alerts.map((alert, index) => (
             <AlertCard key={index} alert={alert} />
           ))}
         </div>
       )}
 
-      {insights.recommendations.length > 0 && (
-        <div>
-          <h2 className="text-xl font-semibold text-brand-yellow mb-4">Recommendations</h2>
-          {insights.recommendations.map((recommendation, index) => (
-            <RecommendationCard key={index} recommendation={recommendation} />
+      {recommendations.length > 0 && (
+        <div className="min-w-0">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-brand-yellow sm:text-xl">Recommendations</h2>
+            {recommendations.length > 5 && (
+              <button
+                type="button"
+                onClick={() => setShowAllRecommendations((current) => !current)}
+                aria-expanded={showAllRecommendations}
+                className="inline-flex min-h-10 items-center rounded-lg border border-zana-borderTint px-3 py-2 text-sm font-semibold text-brand-yellow transition-colors hover:bg-brand-black/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-yellow/60"
+              >
+                {showAllRecommendations ? 'Show less' : `Show all (${recommendations.length})`}
+              </button>
+            )}
+          </div>
+          {visibleRecommendations.map((recommendation, index) => (
+            <RecommendationCard key={`${recommendation.type}-${index}`} recommendation={recommendation} />
           ))}
         </div>
       )}
 
       {insights.trends.length > 0 && (
         <div>
-          <h2 className="text-xl font-semibold text-brand-yellow mb-4">Trends</h2>
+          <h2 className="mb-4 text-base font-semibold text-brand-yellow sm:text-xl">Trends</h2>
           <TrendCard trends={insights.trends} />
         </div>
       )}

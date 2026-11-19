@@ -177,15 +177,11 @@ export default function ManageStock() {
       <PageHeader
         title="Stock & Inventory Control"
         description="Monitor real-time stock levels, low-stock threshold warnings, and execute manual adjustments"
-        action={
-          <Button
-            variant="outline"
-            leftIcon={ArrowPathIcon}
-            onClick={fetchProducts}
-          >
-            Refresh Stock Data
-          </Button>
-        }
+        primaryAction={{
+          label: 'Refresh Stock Data',
+          icon: ArrowPathIcon,
+          onClick: fetchProducts,
+        }}
       />
 
       {/* Metrics Cards */}
@@ -262,7 +258,7 @@ export default function ManageStock() {
       {/* Data Table */}
       <Card className="overflow-hidden border border-border-default">
         <div className="overflow-x-auto scrollbar-thin">
-          <table className="w-full text-left text-small">
+          <table className="w-full min-w-[1000px] text-left text-small">
             <thead className="bg-surface-2/60 text-text-secondary text-caption font-semibold uppercase tracking-wider border-b border-border-default">
               <tr>
                 <th className="p-3.5">SKU / Code</th>
@@ -351,11 +347,11 @@ export default function ManageStock() {
               <label className="block text-caption font-semibold text-text-secondary mb-1">
                 Adjustment Action
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setAdjustmentType('ADD')}
-                  className={`p-2.5 rounded-xl border text-caption font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                  className={`min-h-11 p-2.5 rounded-xl border text-caption font-bold flex items-center justify-center gap-1.5 transition-colors ${
                     adjustmentType === 'ADD'
                       ? 'bg-success/15 border-success text-success'
                       : 'bg-surface border-border-default text-text-secondary'
@@ -366,7 +362,7 @@ export default function ManageStock() {
                 <button
                   type="button"
                   onClick={() => setAdjustmentType('REMOVE')}
-                  className={`p-2.5 rounded-xl border text-caption font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                  className={`min-h-11 p-2.5 rounded-xl border text-caption font-bold flex items-center justify-center gap-1.5 transition-colors ${
                     adjustmentType === 'REMOVE'
                       ? 'bg-danger/15 border-danger text-danger'
                       : 'bg-surface border-border-default text-text-secondary'
@@ -377,7 +373,7 @@ export default function ManageStock() {
                 <button
                   type="button"
                   onClick={() => setAdjustmentType('SET')}
-                  className={`p-2.5 rounded-xl border text-caption font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                  className={`min-h-11 p-2.5 rounded-xl border text-caption font-bold flex items-center justify-center gap-1.5 transition-colors ${
                     adjustmentType === 'SET'
                       ? 'bg-primary/15 border-primary text-primary'
                       : 'bg-surface border-border-default text-text-secondary'
@@ -429,11 +425,11 @@ export default function ManageStock() {
               </span>
             </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-border-default">
-              <Button type="button" variant="outline" onClick={() => setShowAdjustModal(false)}>
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-border-default">
+              <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setShowAdjustModal(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" loading={submitting}>
+              <Button type="submit" variant="primary" className="w-full sm:w-auto" loading={submitting}>
                 Save Stock Adjustment
               </Button>
             </div>

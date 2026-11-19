@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { MemoryRouter } from 'react-router-dom';
@@ -93,6 +93,7 @@ describe('ManageStock Multi-Page Pagination', () => {
     });
 
     renderWithProviders(<ManageStock />);
+    expect(screen.getByRole('button', { name: 'Refresh Stock Data' })).toBeInTheDocument();
 
     // Wait for data to load and assert all 3 page requests occurred
     await waitFor(() => {
@@ -113,6 +114,10 @@ describe('ManageStock Multi-Page Pagination', () => {
 
     // Total stock count: 10 + 20 + 15 + 25 + 30 + 40 = 140 units
     expect(screen.getByText('140 units')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Adjust Stock/ })[0]);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelector('.grid-cols-1.sm\\:grid-cols-3')).toBeInTheDocument();
   });
 });
 
