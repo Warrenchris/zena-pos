@@ -121,7 +121,7 @@ export default function ExpenseTable({
   return (
     <div className="overflow-hidden rounded-2xl border border-border-default bg-surface shadow-floating">
       <div className="overflow-x-auto scrollbar-thin">
-        <table className="responsive-table w-full text-left text-body border-collapse">
+        <table className="responsive-table w-full min-w-[40rem] text-left text-body border-collapse">
           <thead className="bg-surface-2/70 text-text-secondary border-b border-border-default sticky top-0 z-10">
             <tr>
               <SortHeader field="description">Description</SortHeader>

@@ -86,9 +86,9 @@ const TopSellingProducts = ({ filter = { period: 'week' } }) => {
   // --- Loading skeleton ---
   if (loading) {
     return (
-      <Card variant="default" className="p-6">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6">
         <div className="animate-pulse space-y-5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-2">
               <div className="h-6 w-44 bg-surface-2 rounded-md" />
               <div className="h-3.5 w-28 bg-surface-2/70 rounded-md" />
@@ -118,7 +118,7 @@ const TopSellingProducts = ({ filter = { period: 'week' } }) => {
   // --- Error ---
   if (error) {
     return (
-      <Card variant="default" className="p-6 border-danger/20 bg-danger/5">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6 border-danger/20 bg-danger/5">
         <div className="flex h-[320px] flex-col items-center justify-center text-center">
           <p className="text-danger font-semibold text-body mb-1">Unable to load top products</p>
           <p className="text-text-muted text-caption">{error}</p>
@@ -130,7 +130,7 @@ const TopSellingProducts = ({ filter = { period: 'week' } }) => {
   // --- Empty ---
   if (!products || products.length === 0) {
     return (
-      <Card variant="default" className="p-6">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6">
         <div className="mb-4">
           <h2 className="text-h3 font-semibold text-text-primary tracking-tight">Top Selling Products</h2>
           <p className="text-caption text-text-muted mt-0.5">No sales data available for this period</p>
@@ -147,7 +147,7 @@ const TopSellingProducts = ({ filter = { period: 'week' } }) => {
 
   // --- Main render ---
   return (
-    <Card variant="default" className="p-6">
+    <Card variant="default" className="min-w-0 p-4 sm:p-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div>
@@ -156,7 +156,7 @@ const TopSellingProducts = ({ filter = { period: 'week' } }) => {
             Best performers by revenue this period
           </p>
         </div>
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Total items sold badge */}
           <div className="px-3 py-1.5 rounded-xl bg-surface-2/60 border border-border-default/50 text-right">
             <span className="text-[10px] uppercase font-semibold text-text-muted block tracking-wider">

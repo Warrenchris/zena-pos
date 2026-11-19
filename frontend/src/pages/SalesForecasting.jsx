@@ -129,7 +129,7 @@ export default function SalesForecasting() {
       <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
         <CartesianGrid strokeDasharray="3 3" stroke="var(--border-default)" />
         <XAxis dataKey="date" tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} tickLine={false} />
-        <YAxis width={100} tick={{ fontSize: 11, fill: 'var(--text-secondary)' }} tickLine={false} tickFormatter={(v) => formatCurrency(v)} />
+        <YAxis width={60} tick={{ fontSize: 10, fill: 'var(--text-secondary)' }} tickLine={false} tickFormatter={(v) => v >= 1000000 ? formatCurrency(v / 1000000) + 'M' : v >= 1000 ? formatCurrency(v / 1000) + 'k' : formatCurrency(v)} />
         <Tooltip
           contentStyle={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-default)', borderRadius: '12px', color: 'var(--text-primary)', boxShadow: '0 12px 32px rgba(0,0,0,0.12)' }}
           itemStyle={{ color: 'var(--text-primary)' }}
@@ -152,7 +152,7 @@ export default function SalesForecasting() {
   );
 
   return (
-    <div className="space-y-6 py-4">
+    <div className="min-w-0 space-y-6 py-4">
       <PageHeader
         title="Sales Forecasting"
         description="Prophet and Random Forest revenue projections based on your shop's monthly sales history."
@@ -162,8 +162,8 @@ export default function SalesForecasting() {
         message={isUsingDemoData ? 'Showing sample data because live AI data is unavailable.' : null}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-surface border border-border-default rounded-2xl shadow-floating p-6 text-text-primary">
+      <div className="grid min-w-0 grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="min-w-0 lg:col-span-2 bg-surface border border-border-default rounded-2xl shadow-floating p-4 sm:p-6 text-text-primary">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 className="text-lg font-bold text-primary">Revenue Forecast</h2>
             <div className="flex flex-wrap items-center gap-2">
@@ -240,7 +240,7 @@ export default function SalesForecasting() {
 
           {!loading && !error && forecast && chartData.length > 0 && (
             <div>
-              <div className="h-64">{renderChart(256)}</div>
+              <div className="h-64 min-w-0">{renderChart(256)}</div>
               <p className="text-xs text-text-muted mt-3">
                 Solid line = historical actuals · Dashed line = forecast · Shaded band = confidence interval
               </p>
@@ -256,7 +256,7 @@ export default function SalesForecasting() {
 
         <div className="space-y-4">
           <AiHealthCard health={health} onRefresh={fetchHealth} loading={loading} />
-          <div className="bg-surface border border-border-default rounded-2xl shadow-floating p-5 text-sm text-text-secondary space-y-3">
+          <div className="min-w-0 bg-surface border border-border-default rounded-2xl shadow-floating p-4 sm:p-5 text-sm text-text-secondary space-y-3">
             <p className="font-bold text-primary">Related analytics</p>
             <p>
               <Link to="/ai/insights" className="inline-flex items-center min-h-[44px] text-primary font-medium hover:underline">Market Insights</Link>
@@ -271,15 +271,15 @@ export default function SalesForecasting() {
       </div>
 
       {expanded && forecast && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
-          <div className="bg-surface border border-border-default w-11/12 lg:w-3/4 p-6 rounded-2xl shadow-modal text-text-primary">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-xs sm:p-6">
+          <div className="my-auto max-h-[90vh] w-full max-w-5xl overflow-y-auto bg-surface border border-border-default p-4 sm:p-6 rounded-2xl shadow-modal text-text-primary">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold text-primary">Sales Forecast (expanded)</h3>
               <button type="button" onClick={() => setExpanded(false)} className="px-3 py-1.5 bg-surface-2 border border-border-default text-text-primary rounded-xl hover:bg-surface-3 transition-colors text-xs font-semibold">
                 Close
               </button>
             </div>
-            <div style={{ height: 420 }}>{renderChart(420)}</div>
+            <div className="min-w-0" style={{ height: 420 }}>{renderChart(420)}</div>
           </div>
         </div>
       )}

@@ -146,8 +146,8 @@ export default function CreateProduct() {
   }
 
   return (
-    <div className="px-6 py-6">
-      <div className="mb-6 flex items-center justify-between">
+    <div className="px-4 sm:px-6 py-4 sm:py-6">
+      <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-primary">Create Product</h1>
           <p className="text-sm text-text-secondary">Add a new product to your catalog.</p>

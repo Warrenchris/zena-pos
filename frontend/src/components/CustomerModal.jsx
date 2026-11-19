@@ -137,13 +137,13 @@ const CustomerModal = ({ isOpen = false, customer, onClose, onSubmit }) => {
                 <div
                   key={c.id}
                   onClick={() => handleSelectCustomer(c)}
-                  className="p-3 hover:bg-surface-2 cursor-pointer transition-colors flex justify-between items-center text-small"
+                  className="p-3 hover:bg-surface-2 cursor-pointer transition-colors flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-center text-small"
                 >
-                  <div>
-                    <div className="font-bold text-text-primary">{c.name}</div>
-                    <div className="text-caption text-text-muted">{c.phone || 'No Phone'} • {c.email || 'No Email'}</div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-text-primary break-words">{c.name}</div>
+                    <div className="text-caption text-text-muted break-words">{c.phone || 'No Phone'} • {c.email || 'No Email'}</div>
                   </div>
-                  <div className="text-right text-caption text-text-muted">
+                  <div className="text-left sm:text-right text-caption text-text-muted shrink-0">
                     <div>Points: {c.loyaltyPoints || 0}</div>
                   </div>
                 </div>
@@ -213,11 +213,11 @@ const CustomerModal = ({ isOpen = false, customer, onClose, onSubmit }) => {
             />
           </div>
 
-          <div className="flex gap-3 justify-end pt-4 border-t border-border-default">
-            <Button variant="outline" type="button" onClick={onClose}>
+          <div className="flex flex-col-reverse sm:flex-row gap-3 justify-end pt-4 border-t border-border-default">
+            <Button variant="outline" type="button" onClick={onClose} className="w-full sm:w-auto min-h-[44px]">
               Cancel
             </Button>
-            <Button variant="primary" type="submit">
+            <Button variant="primary" type="submit" className="w-full sm:w-auto min-h-[44px]">
               {customer ? 'Update Profile' : isLocked ? 'Link Customer' : 'Save Customer'}
             </Button>
           </div>

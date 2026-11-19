@@ -31,11 +31,11 @@ const TopNavBar = ({ onMenuClick, className = '', isSidebarOpen }) => {
   };
 
   return (
-    <header className={`sticky top-4 z-30 px-4 sm:px-6 mb-6 ${className}`}>
-      <div className="mx-auto max-w-[1440px] bg-surface border border-border-default shadow-floating rounded-2xl h-14 px-4 flex items-center justify-between gap-4 transition-colors duration-200">
+    <header className={`sticky top-2 sm:top-4 z-30 px-2 sm:px-6 mb-3 sm:mb-6 ${className}`}>
+      <div className="mx-auto w-full max-w-[1440px] min-w-0 bg-surface border border-border-default shadow-floating rounded-2xl h-14 px-2 sm:px-4 flex items-center justify-between gap-1 sm:gap-4 transition-colors duration-200">
         
         {/* Left Side: Mobile Menu Toggle & Brand */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-3 shrink-0">
           <button
             type="button"
             className="touch-target lg:hidden p-2.5 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
@@ -46,11 +46,11 @@ const TopNavBar = ({ onMenuClick, className = '', isSidebarOpen }) => {
             <Squares2X2Icon className="h-5 w-5" />
           </button>
 
-          <Link to="/" className="flex items-center gap-2.5 lg:hidden">
+          <Link to="/" aria-label="Zana POS home" className="flex min-w-0 items-center gap-2 lg:hidden">
             <div className="w-8 h-8 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center text-primary shadow-2xs">
               <BuildingStorefrontIcon className="h-4 w-4" />
             </div>
-            <span className="text-body font-bold text-text-primary tracking-tight">
+            <span className="hidden min-[440px]:inline text-body font-bold text-text-primary tracking-tight">
               Zana POS
             </span>
           </Link>
@@ -78,27 +78,28 @@ const TopNavBar = ({ onMenuClick, className = '', isSidebarOpen }) => {
         </div>
 
         {/* Right Side Actions — Baseline Aligned Height */}
-        <div className="flex items-center gap-2 sm:gap-2.5">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
           
           {/* Store / Workspace Switcher */}
-          <div className="hidden sm:block">
+          <div className="hidden md:block">
             <BranchSwitcher variant="topbar" />
           </div>
 
           {/* Quick POS Terminal Button */}
           <Link
             to="/pos"
-            className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl text-small font-semibold text-white bg-primary hover:bg-primary-hover active:bg-primary-active shadow-sm transition-all duration-150"
+            aria-label="Open POS terminal"
+            className="h-11 min-w-11 sm:h-9 sm:min-w-0 inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-3.5 rounded-xl text-small font-semibold text-white bg-primary hover:bg-primary-hover active:bg-primary-active shadow-sm transition-all duration-150"
           >
             <ShoppingCartIcon className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden xs:inline">POS Terminal</span>
+            <span className="hidden md:inline">POS Terminal</span>
           </Link>
 
           {/* Light / Dark Mode Toggle Button */}
           <button
             type="button"
             onClick={toggleTheme}
-            className="h-9 w-9 flex items-center justify-center rounded-xl border border-border-default bg-surface hover:bg-surface-2 text-text-secondary hover:text-text-primary transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-2xs"
+            className="h-11 w-11 sm:h-9 sm:w-9 flex shrink-0 items-center justify-center rounded-xl border border-border-default bg-surface hover:bg-surface-2 text-text-secondary hover:text-text-primary transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-2xs"
             title={`Switch to ${resolvedTheme === 'dark' ? 'Light' : 'Dark'} mode`}
             aria-label="Toggle theme"
           >
@@ -114,7 +115,7 @@ const TopNavBar = ({ onMenuClick, className = '', isSidebarOpen }) => {
 
           {/* User Profile Menu */}
           <Menu as="div" className="relative">
-            <Menu.Button className="h-9 flex items-center gap-2 px-2 border border-border-default rounded-xl bg-surface hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors shadow-2xs">
+            <Menu.Button aria-label="Open user menu" className="h-11 min-w-11 sm:h-9 sm:min-w-0 flex shrink-0 items-center gap-2 px-2 border border-border-default rounded-xl bg-surface hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors shadow-2xs">
               <div className="w-6 h-6 rounded-lg bg-primary text-white font-semibold text-caption flex items-center justify-center shadow-2xs">
                 {user?.name?.[0]?.toUpperCase() || 'U'}
               </div>

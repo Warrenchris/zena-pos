@@ -21,12 +21,13 @@ export default function DeleteConfirmModal({ open, title = 'Delete Expense', mes
           </p>
         </div>
 
-        <div className="flex items-center justify-end gap-3 pt-3 border-t border-border-default">
+        <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 pt-3 border-t border-border-default">
           <Button
             variant="secondary"
             size="md"
             onClick={onCancel}
             disabled={loading}
+            className="w-full sm:w-auto min-h-[44px]"
           >
             Cancel
           </Button>
@@ -35,6 +36,7 @@ export default function DeleteConfirmModal({ open, title = 'Delete Expense', mes
             size="md"
             onClick={onConfirm}
             loading={loading}
+            className="w-full sm:w-auto min-h-[44px]"
           >
             Delete Expense
           </Button>

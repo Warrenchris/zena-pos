@@ -100,3 +100,21 @@
 .custom-calendar-container .react-calendar__month-view__days__day--neighboringMonth {
   color: var(--text-muted) !important;
 }
+
+
+@media (max-width: 479px) {
+  .custom-calendar-container .react-calendar {
+    width: 100%;
+    padding: 8px;
+  }
+
+  .custom-calendar-container .react-calendar__navigation button {
+    min-width: 32px;
+    font-size: 13px;
+  }
+
+  .custom-calendar-container .react-calendar__month-view__weekdays__weekday {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+}

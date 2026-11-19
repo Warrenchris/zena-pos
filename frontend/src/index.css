@@ -69,8 +69,8 @@
 
   --container-max-width: min(1280px, 94vw);
   --container-max-width-wide: min(1440px, 94vw);
-  --layout-padding-inline: clamp(1rem, 2vw, 2.5rem);
-  --layout-padding-inline-wide: clamp(1.5rem, 3.5vw, 3.5rem);
+  --layout-padding-inline: clamp(0.75rem, 2vw, 2.5rem);
+  --layout-padding-inline-wide: clamp(0.75rem, 3.5vw, 3.5rem);
   color-scheme: light;
 }
 
@@ -174,6 +174,7 @@
 @layer components {
   .app-shell {
     width: 100%;
+    min-width: 0;
     max-width: var(--container-max-width);
     margin-left: auto;
     margin-right: auto;
@@ -263,52 +264,16 @@
   }
 
   @media (max-width: 768px) {
-    .responsive-table,
-    .responsive-table thead,
-    .responsive-table tbody,
-    .responsive-table th,
-    .responsive-table td,
-    .responsive-table tr {
-      display: block;
-    }
-
-    .responsive-table thead {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      padding: 0;
-      margin: -1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      border: 0;
-    }
-
-    .responsive-table tr {
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border-default);
-      border-radius: 16px;
-      margin-bottom: 1rem;
-      padding: 0.875rem;
+    /* Keep real table semantics on touch devices. The parent owns horizontal
+       scrolling, so headers, row selection and column relationships remain
+       available instead of being converted into visually stacked blocks. */
+    .responsive-table th {
+      padding: 0.75rem;
+      white-space: nowrap;
     }
 
     .responsive-table td {
-      display: flex;
-      justify-content: space-between;
-      padding: 0.5rem 0;
-      border-bottom: 1px solid var(--border-default);
-    }
-
-    .responsive-table td:last-child {
-      border-bottom: none;
-    }
-
-    .responsive-table td::before {
-      content: attr(data-label);
-      font-weight: 600;
-      font-size: 0.75rem;
-      color: var(--text-secondary);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      padding: 0.75rem;
     }
   }
 

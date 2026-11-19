@@ -55,13 +55,13 @@ export default function PlatformLayout({ children }) {
     <div className="min-h-screen bg-app text-text-primary flex flex-col font-sans transition-colors duration-200">
       {/* Platform Navigation Header */}
       <header className="bg-surface border-b border-border-default sticky top-0 z-40 transition-colors duration-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto w-full min-w-0 px-2 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Brand & Mobile Hamburger */}
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="touch-target md:hidden p-2.5 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
+              className="touch-target lg:hidden p-2.5 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-colors"
               aria-label="Toggle platform menu"
               aria-expanded={mobileMenuOpen}
             >
@@ -77,8 +77,8 @@ export default function PlatformLayout({ children }) {
                 <ShieldCheckIcon className="h-5 w-5" aria-hidden="true" />
               </div>
               <div className="flex items-center">
-                <span className="font-bold text-base tracking-tight text-text-primary">Zana POS</span>
-                <span className="ml-2 px-2 py-0.5 text-caption font-semibold uppercase tracking-wider bg-primary/10 text-primary border border-primary/20 rounded-md">
+                <span className="font-bold text-sm sm:text-base tracking-tight text-text-primary whitespace-nowrap">Zana POS</span>
+                <span className="hidden xl:inline ml-2 px-2 py-0.5 text-caption font-semibold uppercase tracking-wider bg-primary/10 text-primary border border-primary/20 rounded-md">
                   Platform
                 </span>
               </div>
@@ -86,7 +86,7 @@ export default function PlatformLayout({ children }) {
           </div>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden md:flex items-center gap-1" aria-label="Platform navigation">
+          <nav className="hidden lg:flex items-center gap-1" aria-label="Platform navigation">
             {navLinks.map((link) => (
               <NavLink
                 key={link.to}
@@ -101,12 +101,12 @@ export default function PlatformLayout({ children }) {
           </nav>
 
           {/* Operator Profile, Theme Toggle & Logout */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-3">
             {/* Theme Toggle */}
             <button
               type="button"
               onClick={toggleTheme}
-              className="h-9 w-9 flex items-center justify-center rounded-xl border border-border-default bg-surface hover:bg-surface-2 text-text-secondary hover:text-text-primary transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-2xs"
+              className="h-11 w-11 sm:h-9 sm:w-9 flex items-center justify-center rounded-xl border border-border-default bg-surface hover:bg-surface-2 text-text-secondary hover:text-text-primary transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-2xs"
               title={`Switch to ${resolvedTheme === 'dark' ? 'Light' : 'Dark'} mode`}
               aria-label="Toggle theme"
             >
@@ -131,17 +131,18 @@ export default function PlatformLayout({ children }) {
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border-default bg-surface hover:bg-surface-2 text-text-secondary hover:text-text-primary text-small font-medium transition-colors shadow-2xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+              aria-label="Sign Out"
+              className="h-[44px] w-[44px] min-w-[44px] sm:h-auto sm:w-auto sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border border-border-default bg-surface hover:bg-surface-2 text-text-secondary hover:text-text-primary text-small font-medium transition-colors shadow-2xs focus:outline-none focus:ring-2 focus:ring-primary/40"
             >
               <ArrowRightOnRectangleIcon className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
-              <span>Sign Out</span>
+              <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
         </div>
 
         {/* Mobile Navigation Drawer / Dropdown */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-border-default bg-surface px-4 pt-3 pb-4 space-y-1 shadow-lg transition-all animate-in fade-in slide-in-from-top-2">
+          <div className="lg:hidden border-t border-border-default bg-surface px-4 pt-3 pb-4 space-y-1 shadow-lg transition-all animate-in fade-in slide-in-from-top-2">
             <div className="px-3 py-2 mb-2 bg-surface-2 rounded-xl">
               <p className="text-small font-semibold text-text-primary">{user?.name || 'Super Admin'}</p>
               <p className="text-caption text-text-muted font-mono truncate">{user?.email}</p>

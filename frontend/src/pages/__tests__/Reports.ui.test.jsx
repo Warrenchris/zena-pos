@@ -216,3 +216,55 @@ describe('Reports Page UI Theme & Consistency Audit', () => {
     });
   });
 });
+describe('Reports responsive layout', () => {
+  test('keeps report tabs scrollable and filter controls usable on narrow screens', () => {
+    const store = createTestStore();
+    const { getByTestId, getAllByRole } = render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <Reports />
+        </MemoryRouter>
+      </Provider>
+    );
+
+    expect(getByTestId('reports-tabs')).toHaveClass('overflow-x-auto');
+    expect(getByTestId('reports-tabs').firstElementChild).toHaveClass('w-max');
+    expect(getByTestId('reports-quick-filters')).toHaveClass('flex-wrap');
+    expect(getByTestId('reports-filter-controls')).toHaveClass('min-w-0');
+    expect(getAllByRole('combobox')).toHaveLength(2);
+    getAllByRole('combobox').forEach((control) => {
+      expect(control).toHaveClass('min-h-11');
+    });
+  });
+
+  test('preserves a horizontally scrollable cashier report ledger', async () => {
+    const store = createTestStore();
+    const { getByRole, getByTestId } = render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <Reports />
+        </MemoryRouter>
+      </Provider>
+    );
+
+    await waitFor(() => expect(screen.getByText('Total Revenue')).toBeInTheDocument());
+    apiModule.reportsAPI.employeeSales.mockResolvedValue({
+      data: [{
+        performerId: 7,
+        performerName: 'Sample Cashier',
+        role: 'Cashier',
+        totalSales: 2,
+        totalRevenue: 500,
+        averageSaleValue: 250,
+      }],
+    });
+
+    fireEvent.click(getByRole('button', { name: 'Cashier & Shifts' }));
+    await waitFor(() => {
+      const tableRegion = getByTestId('cashier-report-table-scroll');
+      expect(tableRegion).toHaveClass('overflow-x-auto');
+      expect(tableRegion).toHaveClass('overscroll-x-contain');
+      expect(tableRegion.querySelector('table')).toHaveClass('min-w-[900px]');
+    });
+  });
+});

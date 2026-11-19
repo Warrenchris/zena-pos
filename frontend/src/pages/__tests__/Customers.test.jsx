@@ -77,8 +77,27 @@ test('reads flat pagination and opens add and edit dialogs with the customer', a
 
   fireEvent.click(screen.getByRole('button', { name: /add customer/i }));
   expect(await screen.findByRole('heading', { name: /customer account information/i })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Save Customer' })).toHaveClass('w-full', 'min-h-[44px]');
+  expect(screen.getByRole('button', { name: 'Cancel' }).parentElement).toHaveClass('flex-col-reverse', 'sm:flex-row');
 
   fireEvent.click(screen.getByTitle('Edit Customer'));
   expect(await screen.findByRole('heading', { name: /edit customer/i })).toBeInTheDocument();
   expect(screen.getByPlaceholderText('Enter customer name')).toHaveValue('aggy');
+});
+
+test('keeps the customer profile and order history usable in a narrow viewport', async () => {
+  renderPage();
+
+  fireEvent.click((await screen.findByText('aggy')).closest('button'));
+
+  const profileHeading = await screen.findByRole('heading', { name: 'aggy' });
+  const profile = profileHeading.closest('.max-w-4xl');
+  expect(profile).toHaveClass('flex', 'flex-col', 'max-h-[calc(100dvh-1rem)]');
+  expect(profile.querySelector('.overflow-y-auto')).toHaveClass('flex-1', 'min-h-0', 'overscroll-contain');
+
+  const statsGrid = screen.getByText('Total Spend').closest('.grid');
+  expect(statsGrid).toHaveClass('grid-cols-1', 'min-[420px]:grid-cols-2', 'md:grid-cols-4');
+
+  const closeButton = screen.getByRole('button', { name: 'Close' });
+  expect(closeButton).toHaveClass('w-full', 'min-h-[44px]');
 });

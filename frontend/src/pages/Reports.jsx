@@ -1075,17 +1075,19 @@ export default function Reports() {
       />
 
       {/* Sticky Filter Toolbar */}
-      <Card variant="default" className="p-4 sticky top-0 z-40 backdrop-blur-md bg-surface/95 !overflow-visible border border-border-default shadow-floating">
+      <Card variant="default" className="p-3 sm:p-4 sticky top-0 z-30 bg-surface/95 !overflow-visible border border-border-default shadow-floating">
         <div className="flex flex-wrap gap-3 items-center justify-between">
-          <div className="flex items-center gap-1.5 bg-surface-2/70 p-1 rounded-xl border border-border-default">
-            <TabButton active={tab === 'sales'} onClick={() => setTab('sales')}>Sales Summary</TabButton>
-            <TabButton active={tab === 'cashier'} onClick={() => setTab('cashier')}>Cashier & Shifts</TabButton>
-            <TabButton active={tab === 'pl'} onClick={() => setTab('pl')}>Profit & Loss</TabButton>
-            <TabButton active={tab === 'tax'} onClick={() => setTab('tax')}>Tax Reports</TabButton>
-            <TabButton active={tab === 'insights'} onClick={() => setTab('insights')}>Trends & Insights</TabButton>
+          <div data-testid="reports-tabs" className="w-full min-w-0 overflow-x-auto overscroll-x-contain scrollbar-thin bg-surface-2/70 p-1 rounded-xl border border-border-default">
+            <div className="flex w-max min-w-full items-center gap-1.5">
+              <TabButton active={tab === 'sales'} onClick={() => setTab('sales')}>Sales Summary</TabButton>
+              <TabButton active={tab === 'cashier'} onClick={() => setTab('cashier')}>Cashier & Shifts</TabButton>
+              <TabButton active={tab === 'pl'} onClick={() => setTab('pl')}>Profit & Loss</TabButton>
+              <TabButton active={tab === 'tax'} onClick={() => setTab('tax')}>Tax Reports</TabButton>
+              <TabButton active={tab === 'insights'} onClick={() => setTab('insights')}>Trends & Insights</TabButton>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-surface-2/70 p-1 rounded-xl border border-border-default">
+          <div data-testid="reports-quick-filters" className="w-full flex flex-wrap items-center gap-1.5 bg-surface-2/70 p-1 rounded-xl border border-border-default">
             <QuickFilter label="Today" value="today" current={quick} setCurrent={setQuick} />
             <QuickFilter label="This Week" value="week" current={quick} setCurrent={setQuick} />
             <QuickFilter label="Month" value="month" current={quick} setCurrent={setQuick} />
@@ -1093,7 +1095,7 @@ export default function Reports() {
             <QuickFilter label="Custom" value="custom" current={quick} setCurrent={setQuick} />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div data-testid="reports-filter-controls" className="w-full min-w-0 flex flex-wrap items-center gap-2">
             <DateRangePicker 
               startDate={startDate} 
               endDate={endDate} 
@@ -1108,7 +1110,7 @@ export default function Reports() {
             <select
               value={cashierId}
               onChange={(e) => setCashierId(e.target.value)}
-              className="h-10 rounded-xl border border-border-default px-3 bg-surface text-text-primary text-small focus:ring-2 focus:ring-primary/30 cursor-pointer"
+              className="min-h-11 w-full flex-1 sm:w-auto sm:min-w-[150px] rounded-xl border border-border-default px-3 bg-surface text-text-primary text-small focus:ring-2 focus:ring-primary/30 cursor-pointer"
               aria-label="Filter by employee"
             >
               <option value="">All Employees</option>
@@ -1121,7 +1123,7 @@ export default function Reports() {
             <select
               value={categoryId}
               onChange={(e) => setCategoryId(e.target.value)}
-              className="h-10 rounded-xl border border-border-default px-3 bg-surface text-text-primary text-small focus:ring-2 focus:ring-primary/30 cursor-pointer"
+              className="min-h-11 w-full flex-1 sm:w-auto sm:min-w-[150px] rounded-xl border border-border-default px-3 bg-surface text-text-primary text-small focus:ring-2 focus:ring-primary/30 cursor-pointer"
               aria-label="Filter by category"
             >
               <option value="">All Categories</option>
@@ -1131,13 +1133,15 @@ export default function Reports() {
                 </option>
               ))}
             </select>
-            <Button variant="outline" size="sm" onClick={load}>Apply</Button>
-            <Button variant="primary" size="sm" onClick={handleRefresh}>Refresh</Button>
-            <div className="w-px h-6 bg-border-default mx-1" />
-            <IconButton title="Export CSV" onClick={exportCsv} icon="csv" disabled={Boolean(exporting)} loading={exporting === 'csv'} />
-            <IconButton title="Export Excel" onClick={exportExcel} icon="excel" disabled={Boolean(exporting)} loading={exporting === 'excel'} />
-            <IconButton title="Export PDF" onClick={exportPdf} icon="pdf" disabled={Boolean(exporting)} loading={exporting === 'pdf'} />
-            <IconButton title="Print" onClick={printReport} icon="print" disabled={Boolean(exporting)} loading={exporting === 'print'} />
+            <Button variant="outline" size="sm" className="min-h-11 flex-1 sm:flex-none" onClick={load}>Apply</Button>
+            <Button variant="primary" size="sm" className="min-h-11 flex-1 sm:flex-none" onClick={handleRefresh}>Refresh</Button>
+            <div className="hidden sm:block w-px h-6 bg-border-default mx-1" />
+            <div className="ml-auto flex items-center gap-2">
+              <IconButton title="Export CSV" onClick={exportCsv} icon="csv" disabled={Boolean(exporting)} loading={exporting === 'csv'} />
+              <IconButton title="Export Excel" onClick={exportExcel} icon="excel" disabled={Boolean(exporting)} loading={exporting === 'excel'} />
+              <IconButton title="Export PDF" onClick={exportPdf} icon="pdf" disabled={Boolean(exporting)} loading={exporting === 'pdf'} />
+              <IconButton title="Print" onClick={printReport} icon="print" disabled={Boolean(exporting)} loading={exporting === 'print'} />
+            </div>
           </div>
         </div>
       </Card>
@@ -1347,7 +1351,7 @@ export default function Reports() {
                     subtitle={`Staff sales performance and register totals for ${startDate} to ${endDate}${selectedCashierName ? ` (Filtered: ${selectedCashierName})` : ''}`}
                   />
                   <Card.Body>
-                    <div className="overflow-x-auto">
+                    <div data-testid="cashier-report-table-scroll" className="overflow-x-auto overscroll-x-contain">
                       {(!data?.employees || data.employees.length === 0) ? (
                         <div className="p-8 text-center text-text-secondary">
                           <UserGroupIcon className="h-10 w-10 text-text-muted mx-auto mb-2 stroke-1" aria-hidden="true" />
@@ -1355,7 +1359,7 @@ export default function Reports() {
                           <p className="text-caption text-text-muted mt-1">There are no sales transactions attributed to staff for this selected timeframe.</p>
                         </div>
                       ) : (
-                        <table className="w-full text-small text-left border-collapse">
+                        <table className="w-full min-w-[900px] text-small text-left border-collapse">
                           <thead>
                             <tr className="border-b border-border-default text-text-secondary">
                               <th className="py-3 px-4 font-semibold">Staff Member</th>
@@ -1938,7 +1942,7 @@ function TabButton({ active, onClick, children }) {
     <button
       type="button"
       onClick={onClick}
-      className={`px-3 py-1.5 rounded-xl text-small font-semibold transition-all duration-150 ${
+      className={`min-h-11 px-3 py-2 rounded-xl text-small font-semibold transition-all duration-150 ${
         active
           ? 'bg-primary text-white shadow-2xs'
           : 'text-text-secondary hover:text-text-primary hover:bg-surface-2'
@@ -1955,7 +1959,7 @@ function QuickFilter({ label, value, current, setCurrent }) {
     <button
       type="button"
       onClick={() => setCurrent(value)}
-      className={`px-3 py-1 rounded-xl text-caption font-semibold transition-all duration-150 ${
+      className={`min-h-10 px-3 py-2 rounded-xl text-caption font-semibold transition-all duration-150 ${
         isActive
           ? 'bg-primary/15 text-primary border border-primary/30 font-bold'
           : 'text-text-muted hover:text-text-primary hover:bg-surface-2 border border-transparent'

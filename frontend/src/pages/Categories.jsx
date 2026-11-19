@@ -121,7 +121,7 @@ const Categories = () => {
             level === 0 
               ? 'bg-surface border border-border-default shadow-sm' 
               : 'bg-surface border border-border-default'
-          } hover:bg-surface-2 hover:shadow-md flex items-center justify-between group text-text-primary`}
+          } hover:bg-surface-2 hover:shadow-md flex flex-col sm:flex-row sm:items-center items-stretch gap-3 group text-text-primary`}
           style={{ marginLeft: `${level * 14}px` }}
         >
           <div className="flex items-center flex-1 min-w-0 gap-3">
@@ -159,7 +159,7 @@ const Categories = () => {
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-2">
             <button
               onClick={() => {
                 setEditingCategory(null);
@@ -197,9 +197,9 @@ const Categories = () => {
   };
 
   return (
-    <div className="min-h-[calc(100vh-120px)] px-6 py-6 max-w-6xl mx-auto bg-surface border border-border-default rounded-2xl">
+    <div className="min-h-[calc(100vh-120px)] px-4 sm:px-6 py-4 sm:py-6 max-w-6xl mx-auto bg-surface border border-border-default rounded-2xl">
       <div className="mb-8 space-y-5">
-        <div className="flex justify-between items-center">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
           <div>
             <h1 className="text-2xl font-bold text-text-primary">Categories</h1>
             <p className="text-text-secondary">Manage your product categories and subcategories</p>
@@ -209,7 +209,7 @@ const Categories = () => {
               setEditingCategory(null);
               setShowModal(true);
             }}
-            className="px-4 py-2 rounded-xl bg-primary text-text-primary dark:text-surface font-medium shadow-sm hover:bg-primary-hover active:translate-y-[1px] transition-all duration-200 flex items-center gap-2"
+            className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-xl bg-primary text-text-primary dark:text-surface font-medium shadow-sm hover:bg-primary-hover active:translate-y-[1px] transition-all duration-200 flex items-center gap-2"
             title="Create a new category"
           >
             <PlusIcon className="h-5 w-5" />

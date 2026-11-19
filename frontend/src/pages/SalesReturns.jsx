@@ -834,7 +834,7 @@ export default function SalesReturns() {
               </div>
             ) : selectedSaleDetails && (
               <div className="space-y-4 pt-2 border-t border-border-default">
-                <div className="flex justify-between items-center">
+                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                   <h4 className="text-small font-bold text-text-primary uppercase tracking-wider">
                     2. Select Line Items, Disposition & Reason
                   </h4>
@@ -849,7 +849,7 @@ export default function SalesReturns() {
                       key={item.productId}
                       className="p-3.5 rounded-xl border border-border-default bg-surface-2/30 space-y-3 text-small"
                     >
-                      <div className="flex justify-between items-start">
+                      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
                         <div>
                           <p className="font-semibold text-text-primary">{item.name}</p>
                           <p className="text-caption text-text-muted">
@@ -975,7 +975,7 @@ export default function SalesReturns() {
                     </select>
                   </div>
 
-                  <div className="p-4 rounded-xl bg-surface-2/60 border border-border-default flex justify-between items-center">
+                  <div className="p-4 rounded-xl bg-surface-2/60 border border-border-default flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
                     <div>
                       <p className="text-caption font-semibold text-text-muted uppercase">Total Items to Return</p>
                       <p className="text-body font-bold text-text-primary">{totalReturnQuantity} units</p>
@@ -990,10 +990,11 @@ export default function SalesReturns() {
             )
           )}
 
-          <div className="flex gap-3 justify-end pt-3 border-t border-border-default">
+          <div className="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end pt-3 border-t border-border-default">
             <Button
               variant="outline"
               type="button"
+              className="w-full sm:w-auto min-h-[44px]"
               onClick={() => setShowProcessModal(false)}
               disabled={submittingRefund}
             >
@@ -1002,6 +1003,7 @@ export default function SalesReturns() {
             <Button
               variant="primary"
               type="submit"
+              className="w-full sm:w-auto min-h-[44px]"
               loading={submittingRefund}
               disabled={!selectedSaleId || totalReturnQuantity === 0 || submittingRefund}
             >
@@ -1022,7 +1024,7 @@ export default function SalesReturns() {
         description="This refund total exceeds the unapproved threshold (5,000 KSh). Select or authenticate an authorized manager."
       >
         <form onSubmit={handleConfirmManagerApproval} className="space-y-4">
-          <div className="p-3.5 rounded-xl bg-warning/10 border border-warning/30 flex items-center space-x-3 text-warning text-small">
+          <div className="p-3.5 rounded-xl bg-warning/10 border border-warning/30 flex items-start gap-3 text-warning text-small">
             <ShieldExclamationIcon className="h-6 w-6 flex-shrink-0" />
             <div>
               <p className="font-bold">High Value Refund Authorization</p>
@@ -1069,10 +1071,11 @@ export default function SalesReturns() {
             />
           </div>
 
-          <div className="flex gap-3 justify-end pt-3 border-t border-border-default">
+          <div className="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end pt-3 border-t border-border-default">
             <Button
               variant="outline"
               type="button"
+              className="w-full sm:w-auto min-h-[44px]"
               onClick={() => {
                 setShowManagerModal(false);
                 setModalError('Manager approval required to proceed with refunds over threshold.');
@@ -1083,6 +1086,7 @@ export default function SalesReturns() {
             <Button
               variant="primary"
               type="submit"
+              className="w-full sm:w-auto min-h-[44px]"
               loading={submittingRefund}
               disabled={!selectedManagerId || submittingRefund}
             >
@@ -1103,18 +1107,18 @@ export default function SalesReturns() {
           <div className="space-y-5 text-text-primary">
             {/* Printable Container */}
             <div className="p-5 rounded-xl bg-surface-2/40 border border-border-default space-y-4 print:p-0 print:border-none">
-              <div className="flex justify-between items-start border-b border-border-default pb-3">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2 border-b border-border-default pb-3">
                 <div>
                   <h3 className="text-h3 font-bold text-primary">CREDIT NOTE</h3>
                   <p className="text-small font-mono text-text-primary font-bold">{creditNoteData.creditNoteNumber}</p>
                 </div>
-                <div className="text-right text-caption text-text-muted">
+                <div className="text-left sm:text-right text-caption text-text-muted">
                   <p>Issue Date: {creditNoteData.issuedAt ? format(new Date(creditNoteData.issuedAt), 'PPP') : '-'}</p>
                   <p>Status: <span className="font-bold text-success">ISSUED / PROCESSED</span></p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 text-small">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-small">
                 <div>
                   <p className="text-caption font-semibold text-text-muted uppercase">Original Invoice #</p>
                   <p className="font-bold text-text-primary">{creditNoteData.originalInvoiceNumber}</p>
@@ -1130,9 +1134,9 @@ export default function SalesReturns() {
                 <p className="text-caption font-bold text-text-muted uppercase">Returned Items Breakdown</p>
                 <div className="space-y-2 border-t border-border-default pt-2">
                   {(creditNoteData.items || []).map((it, idx) => (
-                    <div key={idx} className="flex justify-between items-center text-small">
-                      <div>
-                        <p className="font-bold text-text-primary">{it.productName}</p>
+                    <div key={idx} className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-1 text-small">
+                      <div className="min-w-0">
+                        <p className="font-bold text-text-primary break-words">{it.productName}</p>
                         <p className="text-caption text-text-muted">Qty: {it.quantity} • Net Rate: {formatCurrency(it.unitPrice)}</p>
                       </div>
                       <p className="font-bold text-danger">{formatCurrency(it.refundAmount)}</p>
@@ -1141,15 +1145,16 @@ export default function SalesReturns() {
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-border-default flex justify-between items-center">
+              <div className="pt-3 border-t border-border-default flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                 <span className="text-body font-bold text-text-primary">Total Credit Amount</span>
                 <span className="text-h2 font-bold text-danger">{formatCurrency(creditNoteData.totalRefundAmount)}</span>
               </div>
             </div>
 
-            <div className="flex gap-3 justify-end pt-3 border-t border-border-default">
+            <div className="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end pt-3 border-t border-border-default">
               <Button
                 variant="outline"
+                className="w-full sm:w-auto min-h-[44px]"
                 leftIcon={PrinterIcon}
                 onClick={() => handlePrintCreditNote(creditNoteData)}
               >
@@ -1157,6 +1162,7 @@ export default function SalesReturns() {
               </Button>
               <Button
                 variant="primary"
+                className="w-full sm:w-auto min-h-[44px]"
                 onClick={() => setCreditNoteData(null)}
               >
                 Close
@@ -1175,7 +1181,7 @@ export default function SalesReturns() {
           description="Detailed breakdown of processed return and inventory adjustment."
         >
           <div className="space-y-5 text-text-primary">
-            <div className="p-4 rounded-xl bg-surface-2/40 border border-border-default grid grid-cols-2 gap-4 text-small">
+            <div className="p-4 rounded-xl bg-surface-2/40 border border-border-default grid grid-cols-1 sm:grid-cols-2 gap-4 text-small">
               <div>
                 <p className="text-caption font-semibold text-text-muted uppercase">Sale / Invoice #</p>
                 <p className="text-body font-bold text-text-primary">{selectedReturn.sale?.invoiceNumber || `#${selectedReturn.saleId}`}</p>
@@ -1198,19 +1204,19 @@ export default function SalesReturns() {
 
             <div className="p-4 rounded-xl border border-border-default space-y-3">
               <h4 className="text-caption font-bold text-text-muted uppercase tracking-wider">Item Returned</h4>
-              <div className="flex justify-between items-center text-body font-medium">
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 text-body font-medium">
                 <div>
                   <p className="font-bold text-text-primary">{selectedReturn.product?.name || `Product #${selectedReturn.productId}`}</p>
                   <p className="text-caption text-text-muted">Quantity Returned: <span className="font-bold text-text-primary">{selectedReturn.quantity}</span></p>
                 </div>
-                <div className="text-right">
+                <div className="text-left sm:text-right">
                   <p className="text-caption font-semibold text-text-muted uppercase">Amount Refunded</p>
                   <p className="text-h3 font-bold text-danger">{formatCurrency(selectedReturn.refundAmount || selectedReturn.amount || 0)}</p>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 text-small">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-small">
               <div>
                 <p className="text-caption font-semibold text-text-muted uppercase mb-1">Disposition</p>
                 {(() => {
@@ -1237,9 +1243,10 @@ export default function SalesReturns() {
               )}
             </div>
 
-            <div className="flex justify-between items-center pt-3 border-t border-border-default">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-between sm:items-center gap-3 pt-3 border-t border-border-default">
               <Button
                 variant="outline"
+                className="w-full sm:w-auto min-h-[44px]"
                 leftIcon={DocumentTextIcon}
                 onClick={() => {
                   handleFetchCreditNote(selectedReturn.saleId);
@@ -1248,7 +1255,7 @@ export default function SalesReturns() {
               >
                 View Credit Note
               </Button>
-              <Button variant="primary" onClick={() => setSelectedReturn(null)}>
+              <Button variant="primary" className="w-full sm:w-auto min-h-[44px]" onClick={() => setSelectedReturn(null)}>
                 Close
               </Button>
             </div>

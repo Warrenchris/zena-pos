@@ -293,7 +293,7 @@ export default function Dashboard() {
       const salesPromise = dispatch(fetchSales({ limit: 5 }));
       const customersPromise = dispatch(fetchCustomers({ limit: 5 }));
       const productsPromise = dispatch(fetchProducts({ limit: 5 }));
-      const restockPromise = fetchNeedsRestock();
+      fetchNeedsRestock();
 
       // Await all operations so callers (e.g. handleRefresh) know when the full dashboard load completes
       await Promise.allSettled([
@@ -456,12 +456,12 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="space-y-6 min-h-screen">
+    <div className="min-w-0 space-y-6 min-h-screen">
       {/* Welcome Header with Integrated Filter Options & Quick Actions */}
       <Card variant="default" className="p-4">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div>
-            <h1 className="text-h3 font-bold text-text-primary tracking-tight">
+        <div className="flex min-w-0 flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="break-words text-h3 font-bold text-text-primary tracking-tight">
               {getTimeOfDayGreeting()}, {user?.name || 'User'}!
             </h1>
             <p className="text-text-secondary mt-1 text-body">
@@ -469,7 +469,7 @@ export default function Dashboard() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:shrink-0">
             {isFirstRun && (
               <Button
                 size="sm"
@@ -500,7 +500,7 @@ export default function Dashboard() {
             <select
               value={employeeId}
               onChange={(e) => setEmployeeId(e.target.value)}
-              className="h-9 rounded-xl border border-border-default px-3 bg-surface text-text-primary text-small focus:ring-2 focus:ring-primary/30"
+              className="h-9 min-w-[150px] w-full basis-full flex-1 rounded-xl border border-border-default px-3 bg-surface text-text-primary text-small focus:ring-2 focus:ring-primary/30 sm:min-w-0 sm:w-auto sm:basis-auto sm:flex-none"
               aria-label="Filter by employee"
             >
               <option value="">All Employees</option>
@@ -602,7 +602,7 @@ export default function Dashboard() {
       />
 
       {/* Revenue and Visitors Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-6">
         <Suspense fallback={<Card variant="default" className="h-[400px] flex items-center justify-center"><Spinner size="lg" label="Loading revenue chart..." /></Card>}>
           <RevenueChart filter={dashboardFilter} />
         </Suspense>
@@ -612,7 +612,7 @@ export default function Dashboard() {
       </div>
 
       {/* Orders and Platform Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-6">
         <Suspense fallback={<Card variant="default" className="h-[400px] flex items-center justify-center"><Spinner size="lg" label="Loading order tracking..." /></Card>}>
           <OrderTracking filter={dashboardFilter} />
         </Suspense>
@@ -622,20 +622,20 @@ export default function Dashboard() {
       </div>
 
       {/* Location and Products Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-1">
+      <div className="grid min-w-0 grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="min-w-0 lg:col-span-1">
           <Suspense fallback={<Card variant="default" className="h-[400px] flex items-center justify-center"><Spinner size="lg" label="Loading audience location..." /></Card>}>
             <LocationAudience filter={dashboardFilter} />
           </Suspense>
         </div>
-        <div className="lg:col-span-2">
+        <div className="min-w-0 lg:col-span-2">
           <Suspense fallback={<Card variant="default" className="h-[400px] flex items-center justify-center"><Spinner size="lg" label="Loading top products..." /></Card>}>
             <TopSellingProducts filter={dashboardFilter} />
           </Suspense>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Recent Sales */}
         <Card variant="default">
           <Card.Header
@@ -709,36 +709,40 @@ export default function Dashboard() {
                           handleSaleClick(sale);
                         }
                       }}
-                      className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-surface-2/60 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 group"
+                      className="flex min-w-0 flex-col gap-2 p-2.5 rounded-xl hover:bg-surface-2/60 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 group sm:flex-row sm:items-center sm:gap-3"
                     >
-                      {/* Customer avatar */}
-                      <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                        <span className="text-[12px] font-bold text-primary">{initials}</span>
+                      <div className="flex min-w-0 items-center gap-3">
+                        {/* Customer avatar */}
+                        <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                          <span className="text-[12px] font-bold text-primary">{initials}</span>
+                        </div>
+
+                        {/* Name + invoice */}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-body font-medium text-text-primary break-words sm:truncate">
+                            {customerName}
+                          </p>
+                          <p className="text-caption text-text-muted break-all">
+                            {sale.invoiceNumber}
+                          </p>
+                        </div>
                       </div>
 
-                      {/* Name + invoice */}
-                      <div className="flex-1 min-w-0">
-                        <p className="text-body font-medium text-text-primary truncate">
-                          {customerName}
-                        </p>
-                        <p className="text-caption text-text-muted">
-                          {sale.invoiceNumber}
-                        </p>
-                      </div>
+                      <div className="flex min-w-0 items-center justify-between gap-3 pl-12 sm:ml-auto sm:justify-end sm:pl-0">
+                        {/* Payment method badge */}
+                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${methodColors}`}>
+                          {methodLabel}
+                        </span>
 
-                      {/* Payment method badge */}
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${methodColors}`}>
-                        {methodLabel}
-                      </span>
-
-                      {/* Amount + date */}
-                      <div className="text-right shrink-0">
-                        <p className="text-body font-bold text-primary">
-                          {formatCurrency(sale.total)}
-                        </p>
-                        <p className="text-caption text-text-muted">
-                          {formatDate(sale.createdAt)}
-                        </p>
+                        {/* Amount + date */}
+                        <div className="text-right shrink-0">
+                          <p className="text-body font-bold text-primary">
+                            {formatCurrency(sale.total)}
+                          </p>
+                          <p className="text-caption text-text-muted">
+                            {formatDate(sale.createdAt)}
+                          </p>
+                        </div>
                       </div>
                     </div>
                   );
@@ -755,7 +759,7 @@ export default function Dashboard() {
             action={
               <button
                 onClick={() => navigate('/products')}
-                className="text-caption font-semibold text-danger hover:text-danger/80 transition-colors"
+                className="whitespace-nowrap text-caption font-semibold text-danger hover:text-danger/80 transition-colors"
               >
                 Manage Stock →
               </button>

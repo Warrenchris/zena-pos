@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import BusinessInsights from './BusinessInsights';
 import { type Insight } from './types';
@@ -44,6 +44,30 @@ describe('BusinessInsights', () => {
     expect(screen.getByText('Low stock alert')).toBeInTheDocument();
     expect(screen.getByText('Sales decline detected')).toBeInTheDocument();
     expect(screen.getByText(/Product 1: 5 units/)).toBeInTheDocument();
+  });
+
+  it('shows five recommendations initially and can expand or collapse the full list', () => {
+    const insightsWithManyRecommendations: Insight = {
+      ...mockInsights,
+      recommendations: Array.from({ length: 7 }, (_, index) => ({
+        ...mockInsights.recommendations[0],
+        message: `Recommendation ${index + 1}`,
+      })),
+    };
+
+    render(<BusinessInsights insights={insightsWithManyRecommendations} />);
+
+    expect(screen.getByText('Recommendation 1')).toBeInTheDocument();
+    expect(screen.getByText('Recommendation 5')).toBeInTheDocument();
+    expect(screen.queryByText('Recommendation 6')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all (7)' }));
+
+    expect(screen.getByText('Recommendation 7')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(screen.queryByText('Recommendation 6')).not.toBeInTheDocument();
   });
 
   it('renders nothing when insights is null', () => {

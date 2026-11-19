@@ -75,17 +75,17 @@ const InvoiceDetailDrawer = ({ invoice, isOpen, onClose, onDownload, onPrint }) 
     <div className="fixed inset-0 overflow-hidden z-50">
       <div className="absolute inset-0 overflow-hidden">
         <div className="absolute inset-0 bg-stone-950/40 backdrop-blur-xs transition-opacity" onClick={onClose} />
-        <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-10">
-          <div className="pointer-events-auto w-screen max-w-md">
-            <div className="flex h-full flex-col overflow-y-auto bg-surface shadow-modal border-l border-border-default transition-all duration-200">
-              <div className="px-6 py-5 bg-surface-2/40 border-b border-border-default flex items-center justify-between">
+        <div className="pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-0 sm:pl-10">
+          <div className="pointer-events-auto w-screen max-w-full sm:max-w-md">
+            <div className="flex h-full min-h-0 flex-col overflow-hidden bg-surface shadow-modal border-l border-border-default transition-all duration-200">
+              <div className="shrink-0 px-4 py-4 sm:px-6 sm:py-5 bg-surface-2/40 border-b border-border-default flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-h3 font-bold text-text-primary tracking-tight">Invoice #{invoice.invoiceNumber}</h2>
+                  <h2 className="break-words text-h3 font-bold text-text-primary tracking-tight">Invoice #{invoice.invoiceNumber}</h2>
                   <p className="text-caption text-text-muted mt-0.5">
                     Issued on {invoice.dateIssued ? formatDateLong(invoice.dateIssued) : 'N/A'}
                   </p>
                 </div>
-                <div className="flex items-center space-x-2">
+                <div className="flex shrink-0 items-center gap-1 sm:gap-2">
                   <button
                     onClick={handlePrint}
                     className="touch-target inline-flex items-center justify-center p-2.5 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors"
@@ -109,11 +109,11 @@ const InvoiceDetailDrawer = ({ invoice, isOpen, onClose, onDownload, onPrint }) 
                 </div>
               </div>
 
-              <div className="relative flex-1 p-6 space-y-6 text-text-primary">
-                <div className="grid grid-cols-2 gap-4 p-4 rounded-xl bg-surface-2/40 border border-border-default">
+              <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5 sm:space-y-6 text-text-primary">
+                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-4 p-4 rounded-xl bg-surface-2/40 border border-border-default">
                   <div>
                     <h4 className="text-caption font-semibold text-text-muted uppercase tracking-wider">Customer</h4>
-                    <p className="mt-1 text-body font-semibold text-text-primary">{invoice.Customer?.name || invoice.customer?.name || invoice.customerName || WALK_IN_CUSTOMER_NAME}</p>
+                    <p className="mt-1 break-words text-body font-semibold text-text-primary">{invoice.Customer?.name || invoice.customer?.name || invoice.customerName || WALK_IN_CUSTOMER_NAME}</p>
                   </div>
                   <div>
                     <h4 className="text-caption font-semibold text-text-muted uppercase tracking-wider">Status</h4>
@@ -130,12 +130,12 @@ const InvoiceDetailDrawer = ({ invoice, isOpen, onClose, onDownload, onPrint }) 
                   <div className="space-y-2">
                     {invoice.items && invoice.items.length > 0 ? (
                       invoice.items.map((item, index) => (
-                        <div key={index} className="flex justify-between items-center p-3 rounded-xl border border-border-default bg-surface-2/20 text-small">
-                          <div>
-                            <p className="font-semibold text-text-primary">{item.name}</p>
+                        <div key={index} className="flex flex-col items-start gap-2 p-3 rounded-xl border border-border-default bg-surface-2/20 text-small sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0">
+                            <p className="break-words font-semibold text-text-primary">{item.name}</p>
                             <p className="text-caption text-text-muted">{item.quantity} × {formatCurrency(item.price)}</p>
                           </div>
-                          <p className="font-bold text-primary">{formatCurrency(item.quantity * item.price)}</p>
+                          <p className="max-w-full break-words font-bold text-primary sm:text-right">{formatCurrency(item.quantity * item.price)}</p>
                         </div>
                       ))
                     ) : (
@@ -145,27 +145,27 @@ const InvoiceDetailDrawer = ({ invoice, isOpen, onClose, onDownload, onPrint }) 
                 </div>
 
                 <div className="p-4 rounded-xl bg-surface-2/50 border border-border-default space-y-2 text-small">
-                  <div className="flex justify-between text-text-secondary">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-text-secondary">
                     <span>Subtotal</span>
                     <span>{formatCurrency(invoice.subtotal)}</span>
                   </div>
-                  <div className="flex justify-between text-text-secondary">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-text-secondary">
                     <span>Tax</span>
                     <span>{formatCurrency(invoice.tax)}</span>
                   </div>
                   {invoice.discount > 0 && (
-                    <div className="flex justify-between text-text-secondary">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-text-secondary">
                       <span>Discount</span>
                       <span className="text-danger">-{formatCurrency(invoice.discount)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between text-body font-bold text-text-primary pt-2 border-t border-border-default">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-body font-bold text-text-primary pt-2 border-t border-border-default">
                     <span>Total Amount</span>
                     <span className="text-primary">{formatCurrency(invoice.total)}</span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 text-small">
+                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-4 text-small">
                   <div>
                     <h4 className="text-caption font-semibold text-text-muted uppercase tracking-wider">Payment Method</h4>
                     <p className="mt-1 font-medium text-text-primary capitalize">{invoice.paymentMethod || 'cash'}</p>
@@ -231,7 +231,7 @@ function InvoiceCreateModal({ open, onClose, onCreated }) {
         <div>
           <label className="block text-small font-semibold text-text-primary mb-1.5">Select Sale Transaction</label>
           <select
-            className="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-border-default text-text-primary text-body focus:ring-2 focus:ring-primary/30"
+            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-surface border border-border-default text-text-primary text-body focus:ring-2 focus:ring-primary/30"
             value={selectedSale}
             onChange={(e) => setSelectedSale(e.target.value)}
             required
@@ -252,11 +252,11 @@ function InvoiceCreateModal({ open, onClose, onCreated }) {
           </div>
         )}
 
-        <div className="flex gap-3 justify-end pt-2">
-          <Button variant="outline" type="button" onClick={onClose} disabled={loading}>
+        <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+          <Button className="w-full sm:w-auto min-h-[44px]" variant="outline" type="button" onClick={onClose} disabled={loading}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" loading={loading} disabled={!selectedSale || loading}>
+          <Button className="w-full sm:w-auto min-h-[44px]" variant="primary" type="submit" loading={loading} disabled={!selectedSale || loading}>
             Generate Invoice
           </Button>
         </div>

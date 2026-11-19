@@ -237,31 +237,31 @@ const MySales = () => {
 
   return (
     <div className="p-4 space-y-6 bg-surface min-h-screen text-text-primary">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-bold text-primary tracking-tight">
           {isAdmin ? 'All Sales' : 'My Sales History'}
         </h1>
-        <div className="flex items-center gap-3">
+        <div className="flex w-full items-center gap-2 sm:w-auto sm:gap-3">
           <button
             onClick={handleRefresh}
             disabled={isRefreshing}
-            className="inline-flex items-center px-4 py-2 border border-border-default rounded-lg shadow-sm bg-surface text-sm font-medium text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+            className="inline-flex min-h-11 flex-1 items-center justify-center px-3 py-2 border border-border-default rounded-lg shadow-sm bg-surface text-sm font-medium text-text-primary hover:bg-surface-2 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 sm:flex-none sm:px-4"
           >
             <ArrowPathIcon className={`h-4 w-4 mr-2 ${isRefreshing ? 'animate-spin' : ''}`} />
             Refresh
           </button>
-          <div className="inline-flex rounded-lg shadow-sm">
+          <div className="inline-flex shrink-0 rounded-lg shadow-sm">
             <button
               onClick={() => handlePageChange(currentPage - 1)}
               disabled={currentPage === 1}
-              className="inline-flex items-center px-3 py-2 rounded-l-lg border border-border-default bg-surface text-sm font-medium text-text-secondary hover:bg-surface-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center px-3 py-2 rounded-l-lg border border-border-default bg-surface text-sm font-medium text-text-secondary hover:bg-surface-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               <ChevronLeftIcon className="h-4 w-4" />
             </button>
             <button
               onClick={() => handlePageChange(currentPage + 1)}
               disabled={currentPage === totalPages}
-              className="inline-flex items-center px-3 py-2 rounded-r-lg border border-l-0 border-border-default bg-surface text-sm font-medium text-text-secondary hover:bg-surface-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center px-3 py-2 rounded-r-lg border border-l-0 border-border-default bg-surface text-sm font-medium text-text-secondary hover:bg-surface-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               <ChevronRightIcon className="h-4 w-4" />
             </button>
@@ -280,7 +280,7 @@ const MySales = () => {
               <p className="text-sm">{isAdmin ? 'Sales from all cashiers will appear here.' : 'Your completed sales will appear here.'}</p>
             </div>
           ) : (
-            <table className="min-w-full divide-y divide-border-default">
+            <table className="min-w-[900px] divide-y divide-border-default">
               <thead className="bg-surface-2/80 backdrop-blur-sm sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3.5 text-left text-xs font-semibold text-text-secondary uppercase tracking-wider">Date</th>

@@ -183,15 +183,11 @@ export default function StockTransfer() {
       <PageHeader
         title="Inter-Location Stock Transfer"
         description="Track and record movement of product inventory between store branches"
-        action={
-          <Button
-            variant="primary"
-            leftIcon={PlusIcon}
-            onClick={() => setShowModal(true)}
-          >
-            New Transfer
-          </Button>
-        }
+        primaryAction={{
+          label: 'New Transfer',
+          icon: PlusIcon,
+          onClick: () => setShowModal(true),
+        }}
       />
 
       <Card className="p-4">
@@ -213,7 +209,7 @@ export default function StockTransfer() {
 
       <Card className="overflow-hidden border border-border-default">
         <div className="overflow-x-auto scrollbar-thin">
-          <table className="w-full text-left text-small">
+          <table className="w-full min-w-[950px] text-left text-small">
             <thead className="bg-surface-2/60 text-text-secondary text-caption font-semibold uppercase border-b border-border-default">
               <tr>
                 <th className="p-3.5">Transfer #</th>
@@ -287,7 +283,7 @@ export default function StockTransfer() {
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-caption font-semibold text-text-secondary mb-1">From Origin Branch *</label>
               <select
@@ -346,11 +342,11 @@ export default function StockTransfer() {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-border-default">
-            <Button variant="outline" type="button" onClick={() => setShowModal(false)}>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-border-default">
+            <Button variant="outline" type="button" className="w-full sm:w-auto" onClick={() => setShowModal(false)}>
               Cancel
             </Button>
-            <Button variant="primary" type="submit" loading={submitting}>
+            <Button variant="primary" type="submit" className="w-full sm:w-auto" loading={submitting}>
               Execute Transfer
             </Button>
           </div>

@@ -142,15 +142,11 @@ export default function PurchaseReturns() {
       <PageHeader
         title="Purchase Returns & Vendor Refunds"
         description="Process supplier returns, damaged stock items, and track credit refunds"
-        action={
-          <Button
-            variant="primary"
-            leftIcon={PlusIcon}
-            onClick={() => setShowCreateModal(true)}
-          >
-            Process Return
-          </Button>
-        }
+        primaryAction={{
+          icon: PlusIcon,
+          label: 'Process Return',
+          onClick: () => setShowCreateModal(true)
+        }}
       />
 
       {/* Metrics */}
@@ -211,7 +207,7 @@ export default function PurchaseReturns() {
       {/* Table */}
       <Card className="overflow-hidden border border-border-default">
         <div className="overflow-x-auto scrollbar-thin">
-          <table className="w-full text-left text-small">
+          <table className="w-full min-w-[900px] text-left text-small">
             <thead className="bg-surface-2/60 text-text-secondary text-caption font-semibold uppercase border-b border-border-default">
               <tr>
                 <th className="p-3.5">Return #</th>
@@ -296,8 +292,8 @@ export default function PurchaseReturns() {
           </div>
 
           {returnItems.length > 0 && (
-            <div className="border border-border-default rounded-xl overflow-hidden bg-surface">
-              <table className="w-full text-left text-small">
+            <div className="border border-border-default rounded-xl overflow-x-auto scrollbar-thin bg-surface">
+              <table className="w-full min-w-[900px] text-left text-small">
                 <thead className="bg-surface-2 text-text-secondary text-caption font-semibold uppercase border-b border-border-default">
                   <tr>
                     <th className="p-2.5">Product</th>
@@ -333,7 +329,7 @@ export default function PurchaseReturns() {
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-border-default">
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-3 border-t border-border-default">
             <Button variant="outline" onClick={() => setShowCreateModal(false)}>
               Cancel
             </Button>

@@ -1,0 +1,8 @@
+---
+description: Shared Zana POS engineering governance and approval-first workflow
+alwaysApply: true
+---
+
+Read and follow the repository-root AGENTS.md and docs/engineering/ZANA-PROJECT-PROFILE.md before substantive work. These are the authoritative shared standards.
+
+Default to approval-first. Audit and plan are read-only. Do not edit, install dependencies, run migrations, change databases, commit, push, deploy or run destructive commands unless the user explicitly authorizes that action and scope. Preserve all existing user changes and local commits. Read applicable scoped instructions before changing a subsystem.

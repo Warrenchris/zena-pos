@@ -96,7 +96,7 @@ export default function CustomerDetailsCard({ customer, onClose }) {
           </Transition.Child>
 
           {/* Slide-in / Centered Card */}
-          <div className="flex min-h-full items-center justify-center p-4">
+          <div className="flex min-h-full items-center justify-center p-2 sm:p-4">
             <Transition.Child
               as={Fragment}
               enter="transform transition ease-out duration-300"
@@ -106,16 +106,16 @@ export default function CustomerDetailsCard({ customer, onClose }) {
               leaveFrom="translate-y-0 opacity-100 scale-100"
               leaveTo="translate-y-8 opacity-0 scale-95"
             >
-              <div className="relative w-full max-w-4xl bg-surface border border-border-default rounded-2xl shadow-modal overflow-hidden my-8">
+              <div className="relative flex w-full max-w-4xl max-h-[calc(100dvh-1rem)] flex-col bg-surface border border-border-default rounded-2xl shadow-modal overflow-hidden my-2 sm:my-8">
                 {/* Header */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-border-default bg-surface-2">
-                  <div className="flex items-center space-x-3">
-                    <div className="h-12 w-12 rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center text-primary font-bold text-xl">
+                <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-6 py-4 border-b border-border-default bg-surface-2">
+                  <div className="flex min-w-0 items-start sm:items-center gap-3">
+                    <div className="h-10 w-10 sm:h-12 sm:w-12 shrink-0 rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center text-primary font-bold text-xl">
                       {activeCustomer.name ? activeCustomer.name.charAt(0).toUpperCase() : 'C'}
                     </div>
-                    <div>
-                      <div className="flex items-center space-x-3">
-                        <h3 className="text-2xl font-bold text-text-primary">{activeCustomer.name}</h3>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <h3 className="min-w-0 break-words text-lg sm:text-2xl font-bold text-text-primary">{activeCustomer.name}</h3>
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary text-text-primary dark:text-surface">
                           {activeCustomer.loyaltyPoints || 0} pts
                         </span>
@@ -131,9 +131,9 @@ export default function CustomerDetailsCard({ customer, onClose }) {
                 </div>
 
                 {/* Body Content */}
-                <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto custom-scrollbar">
+                <div className="flex-1 min-h-0 p-4 sm:p-6 space-y-5 sm:space-y-6 overflow-y-auto overscroll-contain custom-scrollbar">
                   {/* Top Analytics Cards */}
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
                     <div className="bg-surface-2 border border-border-default rounded-xl p-4 flex flex-col justify-between">
                       <div className="flex items-center justify-between text-text-secondary text-xs font-medium">
                         <span>Total Spend</span>
@@ -224,13 +224,13 @@ export default function CustomerDetailsCard({ customer, onClose }) {
 
                   {/* Order History */}
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-2">
-                        <DocumentTextIcon className="h-5 w-5 text-primary" />
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <DocumentTextIcon className="h-5 w-5 shrink-0 text-primary" />
                         <h4 className="text-lg font-semibold text-text-primary">Order History</h4>
                       </div>
                       {pagination.totalPages > 1 && (
-                        <div className="flex items-center space-x-2 text-xs text-text-secondary">
+                        <div className="flex items-center gap-2 text-xs text-text-secondary">
                           <span>Page {pagination.currentPage} of {pagination.totalPages}</span>
                           <button
                             disabled={currentPage === 1}
@@ -261,7 +261,7 @@ export default function CustomerDetailsCard({ customer, onClose }) {
                     ) : (
                       <div className="border border-border-default rounded-xl overflow-hidden bg-surface">
                         <div className="overflow-x-auto">
-                          <table className="w-full text-left text-xs text-text-primary">
+                          <table className="w-full min-w-[620px] text-left text-xs text-text-primary">
                             <thead className="bg-surface-2 text-text-secondary uppercase font-semibold border-b border-border-default">
                               <tr>
                                 <th className="px-4 py-3">Date</th>
@@ -306,23 +306,23 @@ export default function CustomerDetailsCard({ customer, onClose }) {
                 </div>
 
                 {/* Footer Action Bar */}
-                <div className="px-6 py-4 border-t border-border-default bg-surface-2 flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs text-text-secondary">
+                <div className="shrink-0 px-4 sm:px-6 py-4 border-t border-border-default bg-surface-2 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3">
+                  <div className="text-xs text-text-secondary break-all">
                     ID: <span className="font-mono text-text-primary">{activeCustomer.id}</span>
                   </div>
-                  <div className="flex items-center space-x-3">
+                  <div className="flex flex-col-reverse sm:flex-row gap-2 sm:gap-3">
                     <button 
                       onClick={() => {
                         onClose();
                         navigate(`/pos?customerId=${encodeURIComponent(activeCustomer.id)}`);
                       }} 
-                      className="px-4 py-2 rounded-xl bg-primary text-text-primary dark:text-surface font-semibold text-sm hover:bg-primary-hover transition-colors"
+                      className="min-h-[44px] w-full sm:w-auto px-4 py-2 rounded-xl bg-primary text-text-primary dark:text-surface font-semibold text-sm hover:bg-primary-hover transition-colors"
                     >
                       New Sale
                     </button>
                     <button 
                       onClick={onClose} 
-                      className="px-4 py-2 rounded-xl border border-border-input text-text-primary text-sm hover:bg-surface-2 transition-colors"
+                      className="min-h-[44px] w-full sm:w-auto px-4 py-2 rounded-xl border border-border-input text-text-primary text-sm hover:bg-surface-2 transition-colors"
                     >
                       Close
                     </button>

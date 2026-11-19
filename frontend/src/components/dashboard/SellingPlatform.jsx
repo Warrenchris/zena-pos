@@ -90,19 +90,19 @@ const SellingPlatform = ({ filter = { period: 'week' } }) => {
   // Skeleton loader
   if (loading) {
     return (
-      <Card variant="default" className="p-6">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6">
         <div className="animate-pulse space-y-5">
-          <div className="flex items-start justify-between">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-2">
               <div className="h-6 w-48 bg-surface-2 rounded-md" />
               <div className="h-3.5 w-32 bg-surface-2/70 rounded-md" />
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <div className="h-12 w-24 bg-surface-2 rounded-xl" />
               <div className="h-12 w-28 bg-surface-2 rounded-xl" />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-6">
+          <div className="grid min-w-0 grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
             <div className="h-[220px] flex items-center justify-center">
               <div className="w-40 h-40 rounded-full bg-surface-2/60" />
             </div>
@@ -125,7 +125,7 @@ const SellingPlatform = ({ filter = { period: 'week' } }) => {
 
   if (error) {
     return (
-      <Card variant="default" className="p-6 border-danger/20 bg-danger/5">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6 border-danger/20 bg-danger/5">
         <div className="flex h-[320px] flex-col items-center justify-center text-center">
           <p className="text-danger font-semibold text-body mb-1">Unable to load payment channels</p>
           <p className="text-text-muted text-caption">{error}</p>
@@ -135,9 +135,9 @@ const SellingPlatform = ({ filter = { period: 'week' } }) => {
   }
 
   return (
-    <Card variant="default" className="p-6">
+    <Card variant="default" className="min-w-0 p-4 sm:p-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-5">
+      <div className="flex min-w-0 flex-col sm:flex-row sm:items-start justify-between gap-3 mb-5">
         <div>
           <h2 className="text-h3 font-semibold text-text-primary tracking-tight">
             Payment Channels
@@ -148,7 +148,7 @@ const SellingPlatform = ({ filter = { period: 'week' } }) => {
         </div>
 
         {/* Summary Metric Cards */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="px-3 py-1.5 rounded-xl bg-surface-2/60 border border-border-default/50 text-right">
             <span className="text-[10px] uppercase font-semibold text-text-muted block tracking-wider">
               Total Sales
@@ -187,9 +187,9 @@ const SellingPlatform = ({ filter = { period: 'week' } }) => {
           <p className="text-caption mt-1">Sales processed via different payment methods will appear here.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 selling-platform-grid">
+        <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-6 md:grid-cols-2 selling-platform-grid">
           {/* Donut Chart */}
-          <div className="h-[240px] flex items-center justify-center">
+          <div className="h-[220px] min-w-0 flex items-center justify-center sm:h-[240px]">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <defs>

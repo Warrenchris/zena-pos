@@ -78,6 +78,27 @@ describe('EmployeeDetailsCard', () => {
     expect(await screen.findByText('Amina Otieno')).toBeInTheDocument();
     console.error.mockRestore();
   });
+
+  test('keeps the employee profile and sales history usable on narrow screens', async () => {
+    api.get.mockResolvedValue({ data: employeeProfile });
+    render(<EmployeeDetailsCard employee={employee} onClose={() => {}} />);
+
+    await screen.findByText('INV-001');
+    const profileHeading = screen.getByRole('heading', { name: 'Amina Otieno' });
+    const profile = profileHeading.closest('[class*="max-w-4xl"]');
+    expect(profile).toHaveClass('w-full', 'min-h-0', 'max-h-[calc(100dvh-1rem)]', 'sm:max-w-4xl');
+    expect(profile.querySelector('.overflow-y-auto')).toHaveClass('flex-1', 'min-h-0', 'overscroll-contain');
+
+    const statsGrid = screen.getByText('Total Revenue').closest('.grid');
+    expect(statsGrid).toHaveClass('grid-cols-1', 'min-[420px]:grid-cols-2', 'sm:grid-cols-4');
+
+    const salesTable = screen.getByText('INV-001').closest('table');
+    expect(salesTable).toHaveClass('min-w-[720px]');
+    expect(salesTable.parentElement).toHaveClass('overflow-x-auto');
+
+    const closeButton = screen.getByRole('button', { name: 'Close Profile' });
+    expect(closeButton).toHaveClass('w-full', 'min-h-[44px]');
+  });
 });
 
 describe('CustomerDetailsCard', () => {

@@ -398,13 +398,13 @@ export default function ExportButtons({
 
   return (
     <>
-      <div className="flex items-center gap-2">
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
         <Button
           variant="outline"
           size="sm"
           onClick={exportCSV}
           disabled={exporting !== null}
-          className="flex items-center gap-1.5"
+          className="w-full sm:w-auto min-h-[40px] flex items-center gap-1.5"
           title="Export CSV"
         >
           <ArrowDownTrayIcon className="w-4 h-4" />
@@ -416,7 +416,7 @@ export default function ExportButtons({
           size="sm"
           onClick={exportExcelHandler}
           disabled={exporting !== null}
-          className="flex items-center gap-1.5"
+          className="w-full sm:w-auto min-h-[40px] flex items-center gap-1.5"
           title="Export Excel"
         >
           <TableCellsIcon className="w-4 h-4 text-emerald-600" />
@@ -428,7 +428,7 @@ export default function ExportButtons({
           size="sm"
           onClick={exportPDFHandler}
           disabled={exporting !== null}
-          className="flex items-center gap-1.5"
+          className="w-full sm:w-auto min-h-[40px] flex items-center gap-1.5"
           title="Export PDF"
         >
           <DocumentTextIcon className="w-4 h-4 text-rose-500" />
@@ -440,7 +440,7 @@ export default function ExportButtons({
           size="sm"
           onClick={triggerPrint}
           disabled={exporting !== null}
-          className="flex items-center gap-1.5"
+          className="w-full sm:w-auto min-h-[40px] flex items-center gap-1.5"
           title="Print Expenses"
         >
           <PrinterIcon className="w-4 h-4 text-text-secondary" />

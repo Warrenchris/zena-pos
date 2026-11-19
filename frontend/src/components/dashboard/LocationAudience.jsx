@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { HiArrowUp, HiArrowDown } from 'react-icons/hi';
 import Flags from 'country-flag-icons/react/3x2';
@@ -116,7 +116,7 @@ const LocationAudience = ({ filter = { period: 'week' } }) => {
 
   if (loading) {
     return (
-      <Card variant="default" className="p-6">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6">
         <div className="flex h-[400px] items-center justify-center">
           <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-t-2 border-primary" />
         </div>
@@ -126,7 +126,7 @@ const LocationAudience = ({ filter = { period: 'week' } }) => {
 
   if (error) {
     return (
-      <Card variant="default" className="p-6 border-danger/20 bg-danger/5">
+      <Card variant="default" className="min-w-0 p-4 sm:p-6 border-danger/20 bg-danger/5">
         <div className="flex h-[400px] items-center justify-center text-center text-danger text-body">
           Error loading customer locations: {error}
         </div>
@@ -145,7 +145,7 @@ const LocationAudience = ({ filter = { period: 'week' } }) => {
   }) : [];
 
   return (
-    <Card variant="default" className="p-6">
+    <Card variant="default" className="min-w-0 p-4 sm:p-6">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-h3 font-semibold text-text-primary tracking-tight">
@@ -171,9 +171,9 @@ const LocationAudience = ({ filter = { period: 'week' } }) => {
           return (
             <div
               key={location.address || `${location.country}-${location.city}`}
-              className="flex items-center justify-between rounded-xl border border-border-default/70 bg-surface-0/60 px-4 py-2.5 transition hover:border-border-hover hover:bg-surface-2/60"
+              className="flex min-w-0 flex-col gap-3 rounded-xl border border-border-default/70 bg-surface-0/60 px-3 py-3 transition hover:border-border-hover hover:bg-surface-2/60 sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-2.5"
             >
-              <div className="flex items-center space-x-3">
+              <div className="flex min-w-0 items-center space-x-3">
                 <div className="h-7 w-10 overflow-hidden rounded-md border border-border-default shadow-2xs">
                   {Flag ? (
                     <Flag title={location.country} />
@@ -183,8 +183,8 @@ const LocationAudience = ({ filter = { period: 'week' } }) => {
                     </div>
                   )}
                 </div>
-                <div className="flex flex-col">
-                  <span className="font-medium text-text-primary text-body">
+                <div className="flex min-w-0 flex-col">
+                  <span className="break-words font-medium text-text-primary text-body">
                     {location.city}
                   </span>
                   <span className="text-caption text-text-muted">
@@ -193,7 +193,7 @@ const LocationAudience = ({ filter = { period: 'week' } }) => {
                 </div>
               </div>
 
-              <div className="flex items-center space-x-4">
+              <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:w-auto sm:justify-end sm:space-x-4">
                 <div className="flex flex-col items-end">
                   <span className="font-semibold text-text-primary text-body">
                     {(location.percentage || 0).toFixed(1)}%
@@ -205,7 +205,7 @@ const LocationAudience = ({ filter = { period: 'week' } }) => {
                 <div className="text-caption text-text-secondary hidden sm:block">
                   {location.orders} orders
                 </div>
-                <div className="flex items-center gap-2 text-body font-semibold text-text-primary">
+                <div className="flex min-w-0 items-center gap-2 break-words text-right text-body font-semibold text-text-primary">
                   {format(location.revenue || 0)}
                   <span
                     className={`flex items-center gap-0.5 text-caption font-medium ${

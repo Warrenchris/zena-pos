@@ -975,6 +975,7 @@ export default function CashierDashboard() {
   }, [undoToast]);
 
   const handleProceedToPayment = () => {
+    setShowCart(false);
     const pendingIds = Object.keys(pendingRemovals);
     if (pendingIds.length > 0) {
       pendingIds.forEach(id => {
@@ -1664,7 +1665,7 @@ export default function CashierDashboard() {
                   </div>
 
                   {/* Product Grid */}
-                  <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+                  <div className="flex-1 overflow-y-auto p-4 pb-24 sm:p-5 sm:pb-24 md:pb-5">
                     <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
                       {productsLoading ? (
                         Array.from({ length: 8 }).map((_, i) => (
@@ -1736,8 +1737,24 @@ export default function CashierDashboard() {
                   </div>
                 </div>
 
-                {/* Cart Panel Sidebar */}
-                <div className={`w-full md:w-80 lg:w-96 bg-surface border border-border-default rounded-2xl flex flex-col md:h-full shadow-floating overflow-hidden shrink-0 ${showCart ? 'flex' : 'hidden md:flex'}`}>
+                {/* Cart Panel Sidebar / Mobile Drawer */}
+                <div
+                  className={showCart
+                    ? 'fixed inset-0 z-50 flex justify-end md:static md:z-auto md:bg-transparent md:block md:shrink-0'
+                    : 'hidden md:block md:shrink-0'}
+                >
+                  <button
+                    type="button"
+                    aria-label="Close shopping cart"
+                    onClick={() => setShowCart(false)}
+                    className="absolute inset-0 bg-black/50 md:hidden"
+                  />
+                  <aside
+                    id="cashier-mobile-cart"
+                    aria-label="Shopping cart"
+                    onClick={(event) => event.stopPropagation()}
+                    className="relative z-10 flex h-[100dvh] w-full max-w-md shrink-0 flex-col overflow-hidden border-0 bg-surface shadow-2xl md:h-full md:w-80 md:max-w-none md:rounded-2xl md:border md:border-border-default md:shadow-floating lg:w-96"
+                  >
                   {/* Cart Header */}
                   <div className="p-4 border-b border-border-default bg-surface-2/30 flex items-center justify-between">
                     <div className="flex items-center space-x-3">
@@ -1749,20 +1766,31 @@ export default function CashierDashboard() {
                         <p className="text-h3 font-bold text-text-primary">{currentSale.items.length} items</p>
                       </div>
                     </div>
-                    {currentSale.items.length > 0 && (
+                    <div className="flex items-center gap-1">
+                      {currentSale.items.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => handleClearCart(false)}
+                          className="touch-target inline-flex items-center justify-center p-2.5 text-text-muted hover:text-danger hover:bg-danger/10 rounded-xl transition-colors"
+                          title="Clear cart"
+                          aria-label="Clear cart"
+                        >
+                          <TrashIcon className="h-5 w-5" />
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => handleClearCart(false)}
-                        className="touch-target inline-flex items-center justify-center p-2.5 text-text-muted hover:text-danger hover:bg-danger/10 rounded-xl transition-colors"
-                        title="Clear cart"
+                        onClick={() => setShowCart(false)}
+                        className="touch-target inline-flex items-center justify-center rounded-xl p-2.5 text-text-muted transition-colors hover:bg-surface-2 hover:text-text-primary md:hidden"
+                        aria-label="Close shopping cart"
                       >
-                        <TrashIcon className="h-5 w-5" />
+                        <XMarkIcon className="h-5 w-5" />
                       </button>
-                    )}
+                    </div>
                   </div>
 
                   {/* Cart Items List */}
-                  <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 space-y-2">
                     {currentSale.items.length === 0 ? (
                       <div className="h-full flex flex-col items-center justify-center text-center py-12 text-text-muted">
                         <ShoppingCartIcon className="h-10 w-10 text-text-muted/40 mb-2" />
@@ -1809,7 +1837,8 @@ export default function CashierDashboard() {
                               <button
                                 type="button"
                                 onClick={withTrustedClick(() => updateQuantity(item.id, item.quantity - 1))}
-                                className="w-7 h-7 rounded-lg bg-surface border border-border-default text-text-primary font-bold hover:bg-surface-2 flex items-center justify-center"
+                                className="h-11 w-11 shrink-0 rounded-lg bg-surface border border-border-default text-text-primary font-bold hover:bg-surface-2 flex items-center justify-center"
+                                aria-label={`Decrease quantity of ${item.name}`}
                                 disabled={item.quantity <= 1}
                               >
                                 <MinusIcon className="h-3 w-3" />
@@ -1818,7 +1847,8 @@ export default function CashierDashboard() {
                               <button
                                 type="button"
                                 onClick={withTrustedClick(() => updateQuantity(item.id, item.quantity + 1))}
-                                className="w-7 h-7 rounded-lg bg-surface border border-border-default text-text-primary font-bold hover:bg-surface-2 flex items-center justify-center"
+                                className="h-11 w-11 shrink-0 rounded-lg bg-surface border border-border-default text-text-primary font-bold hover:bg-surface-2 flex items-center justify-center"
+                                aria-label={`Increase quantity of ${item.name}`}
                                 disabled={item.quantity >= item.stockQuantity}
                               >
                                 <PlusIcon className="h-3 w-3" />
@@ -2079,6 +2109,7 @@ export default function CashierDashboard() {
                       </Button>
                     </div>
                   )}
+                  </aside>
                 </div>
               </div>
             )
@@ -2088,21 +2119,22 @@ export default function CashierDashboard() {
 
       {/* Mobile Cart Toggle Button */}
       {
-        salesMode === 'product-selection' && (
-          <div className="md:hidden fixed bottom-6 right-6 z-40">
+        salesMode === 'product-selection' && !showCart && (
+          <div className="md:hidden fixed bottom-4 right-4 z-40">
             <button
               type="button"
-              onClick={withTrustedClick(() => setShowCart(!showCart))}
-              className="group relative w-16 h-16 bg-gradient-to-br from-brand-yellow to-brand-yellowDark text-brand-black rounded-2xl shadow-2xl hover:shadow-brand-yellow/50 transition-all duration-300 flex items-center justify-center hover:scale-110 active:scale-95"
+              onClick={withTrustedClick(() => setShowCart(true))}
+              aria-label={`Open cart, ${currentSale.items.length} items`}
+              aria-expanded={showCart}
+              aria-controls="cashier-mobile-cart"
+              className="relative flex h-14 w-14 items-center justify-center rounded-full bg-primary text-white shadow-xl transition-transform hover:scale-105 active:scale-95"
             >
-              <ShoppingCartIcon className="h-7 w-7" />
+              <ShoppingCartIcon className="h-6 w-6" />
               {currentSale.items.length > 0 && (
-                <span className="absolute -top-3 -right-3 bg-red-500 text-white text-xs font-bold rounded-full h-7 w-7 flex items-center justify-center shadow-lg animate-bounce-gentle">
+                <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full bg-danger px-1 text-xs font-bold text-white shadow-md">
                   {currentSale.items.length}
                 </span>
               )}
-              {/* Glow effect */}
-              <div className="absolute inset-0 rounded-2xl bg-brand-yellow opacity-0 group-hover:opacity-20 transition-opacity duration-300 -z-10"></div>
             </button>
           </div>
         )
