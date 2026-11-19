@@ -18,7 +18,8 @@ frontend/node_modules/
 
 # Mobile
 mobile/node_modules/
-mobile/android/.gradle/
+.gradle/
+**/.gradle/
 mobile/android/.idea/
 mobile/android/build/
 mobile/android/app/build/
