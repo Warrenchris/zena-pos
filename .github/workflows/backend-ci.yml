@@ -215,7 +215,7 @@ jobs:
           REG_STATUS=$(curl -s -o /tmp/reg_resp.json -w "%{http_code}" \
             -X POST http://127.0.0.1:5000/api/auth/register \
             -H "Content-Type: application/json" \
-            -d '{"name":"CI Smoke User","email":"ci-smoke@zana-pos.org","password":"SmokePassword123!","shop":{"name":"CI Smoke Shop"}}')
+            -d '{"name":"CI Smoke User","email":"ci-smoke@zana-pos.org","password":"SmokePassword123!","shop":{"name":"CI Smoke Shop"},"agreeTerms":true,"agreePrivacy":true}')
           echo "POST /api/auth/register -> HTTP $REG_STATUS"
           if [ "$REG_STATUS" != "201" ]; then
             cat /tmp/reg_resp.json
