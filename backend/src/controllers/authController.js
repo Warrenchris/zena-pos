@@ -16,6 +16,8 @@ const { buildAuthPayload, resolveAuthRole } = require('../utils/serializeAuthRes
 const logger = require('../utils/logger');
 const tokenRevocationService = require('../services/tokenRevocationService');
 const { isIntegerId } = require('../utils/idKind');
+const getClientIp = require('../utils/getClientIp');
+const { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION } = require('../constants/legal');
 
 class PlanNotFoundError extends Error {
   constructor(planCode = 'growth') {
@@ -78,6 +80,10 @@ exports.register = async (req, res) => {
         }, { transaction: t });
       }
 
+      const consentDate = new Date();
+      const consentIp = getClientIp(req);
+      const consentUserAgent = (req.headers['user-agent'] || '').slice(0, 255) || null;
+
       // AUT-01: Initial self-registered tenant creator is authoritatively 'admin'
       const createdUser = await User.create({
         name,
@@ -85,7 +91,13 @@ exports.register = async (req, res) => {
         password,
         role: 'admin',
         shopId: newShop?.id,
-        emailVerifiedAt: null
+        emailVerifiedAt: null,
+        acceptedTermsAt: consentDate,
+        termsVersion: CURRENT_TERMS_VERSION,
+        acceptedPrivacyAt: consentDate,
+        privacyVersion: CURRENT_PRIVACY_VERSION,
+        consentIp,
+        consentUserAgent
       }, { transaction: t });
 
       if (createdOrg) {

@@ -161,6 +161,8 @@ describe('Email Verification & Gating Security Suite', () => {
           name: 'New Registered Merchant',
           email,
           password: 'password123',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: 'New Shop' }
         });
 
@@ -195,6 +197,8 @@ describe('Email Verification & Gating Security Suite', () => {
           name: 'Resilient Merchant',
           email,
           password: 'password123',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: 'Resilient Shop' }
         });
 

@@ -52,6 +52,8 @@ describe('Phase 7D: Disposable Email Blocking (SEC-02 Remainder)', () => {
           name: 'Spam User',
           email: `spammer_${ts}@mailinator.com`,
           password: 'Password123!',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: `Spam Shop ${ts}` }
         });
 
@@ -71,6 +73,8 @@ describe('Phase 7D: Disposable Email Blocking (SEC-02 Remainder)', () => {
           name: 'Temp User',
           email: `temp_${ts}@tempmail.com`,
           password: 'Password123!',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: `Temp Shop ${ts}` }
         });
 
@@ -87,6 +91,8 @@ describe('Phase 7D: Disposable Email Blocking (SEC-02 Remainder)', () => {
           name: 'Legit Merchant',
           email: legitimateEmail,
           password: 'Password123!',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: { name: `Legit Shop ${ts}` }
         });
 

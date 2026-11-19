@@ -854,6 +854,8 @@ describe('Phase 5 — Subscription Lifecycle, Entitlement, Billing & Multi-Tenan
           name: 'Trial Master',
           email: `trial-reg-${ts}@example.com`,
           password: 'Password123!',
+          agreeTerms: true,
+          agreePrivacy: true,
           shop: {
             name: `Trial Store ${ts}`
           }
