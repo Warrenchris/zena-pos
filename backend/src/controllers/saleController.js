@@ -2802,4 +2802,130 @@ exports.getCreditNote = async (req, res) => {
   }
 };
 
+/**
+ * GET /api/sales/returns/eligible-sales
+ * Returns completed sales in current shop eligible for returns.
+ * Accessible to cashiers with process_refunds or managers with manage_sales.
+ */
+exports.getEligibleSalesForReturn = async (req, res) => {
+  const shopId = req.shopId || req.user.shopId;
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+
+  try {
+    const where = {
+      shopId,
+      status: { [Op.notIn]: ['cancelled'] },
+      saleStatus: { [Op.notIn]: ['cancelled'] }
+    };
+
+    if (search) {
+      const escaped = escapeLikePattern(search);
+      const likeTerm = `%${escaped}%`;
+      const orConditions = [
+        { invoiceNumber: { [Op.like]: likeTerm } },
+        { customerName: { [Op.like]: likeTerm } }
+      ];
+      if (/^\d+$/.test(search)) {
+        orConditions.push({ id: parseInt(search, 10) });
+      }
+      where[Op.or] = orConditions;
+    }
+
+    const { count, rows } = await Sale.findAndCountAll({
+      where,
+      attributes: ['id', 'invoiceNumber', 'total', 'paymentMethod', 'status', 'saleStatus', 'customerName', 'createdAt'],
+      include: [
+        {
+          model: Customer,
+          required: false,
+          attributes: ['id', 'name', 'phone', 'email']
+        },
+        {
+          model: Employee,
+          required: false,
+          attributes: ['id', 'firstName', 'lastName'],
+          as: 'Employee'
+        }
+      ],
+      order: [['createdAt', 'DESC'], ['id', 'DESC']],
+      limit
+    });
+
+    res.json({
+      sales: rows,
+      total: count
+    });
+  } catch (error) {
+    console.error('Error fetching eligible sales for return:', error);
+    res.status(500).json({ error: 'Failed to fetch sales for returns' });
+  }
+};
+
+/**
+ * GET /api/sales/returns/sale/:id
+ * Fetches specific sale line items and past refunds for return processing.
+ * Branch-scoped; accessible with process_refunds or manage_sales.
+ */
+exports.getSaleForReturn = async (req, res) => {
+  const shopId = req.shopId || req.user.shopId;
+  const target = req.params.id;
+
+  try {
+    const where = { shopId };
+    if (/^\d+$/.test(target)) {
+      where.id = parseInt(target, 10);
+    } else {
+      where.invoiceNumber = target;
+    }
+
+    const sale = await Sale.findOne({
+      where,
+      attributes: {
+        exclude: ['UserId', 'CustomerId']
+      },
+      include: [
+        {
+          model: SaleItem,
+          include: [{
+            model: Product,
+            attributes: ['id', 'name', 'sku', 'price', 'barcode', 'nonReturnable']
+          }]
+        },
+        {
+          model: Customer,
+          attributes: ['id', 'name', 'email', 'phone']
+        },
+        {
+          model: Employee,
+          attributes: ['id', 'firstName', 'lastName', 'email'],
+          as: 'Employee'
+        }
+      ]
+    });
+
+    if (!sale) {
+      return res.status(404).json({ error: 'Sale not found' });
+    }
+
+    const pastRefunds = await SaleRefund.findAll({
+      where: {
+        saleId: sale.id,
+        shopId,
+        status: 'processed'
+      },
+      attributes: ['id', 'productId', 'quantity', 'amount', 'disposition', 'reasonCode', 'createdAt']
+    });
+
+    const saleJson = sale.toJSON();
+    saleJson.pastRefunds = pastRefunds;
+
+    res.json(saleJson);
+  } catch (error) {
+    console.error('Error fetching sale for return:', error);
+    res.status(500).json({ error: 'Failed to fetch sale details' });
+  }
+};
+
+
 

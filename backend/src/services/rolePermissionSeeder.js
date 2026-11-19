@@ -41,7 +41,7 @@ const managerPermNames = [
   'manage_held_carts'
 ];
 
-const cashierPermNames = ['access_pos', 'create_sales', 'view_products', 'view_own_sales'];
+const cashierPermNames = ['access_pos', 'create_sales', 'view_products', 'view_own_sales', 'process_refunds'];
 
 /**
  * Ensure default permissions exist globally and default role-permission mappings

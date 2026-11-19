@@ -8,12 +8,22 @@ const {
   getEmployeeById,
   createEmployee,
   updateEmployee,
-  deleteEmployee
+  deleteEmployee,
+  getApprovers
 } = require('../controllers/employeeController');
 
 // All employee routes require authentication and canonical authorization context
 router.use(auth);
 router.use(authzContext);
+
+// Get branch managers/admins eligible for approval overrides
+router.get('/approvers',
+  authorize({
+    permissions: { any: ['process_refunds', 'manage_sales', 'create_sales'] },
+    shopScope: 'current'
+  }),
+  getApprovers
+);
 
 // Get all employees – branch scoped, requires manage_employees capability
 router.get('/',

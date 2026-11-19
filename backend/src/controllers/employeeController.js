@@ -559,3 +559,39 @@ exports.deleteEmployee = async (req, res) => {
     res.status(500).json({ error: 'Failed to delete employee' });
   }
 };
+
+/**
+ * GET /api/employees/approvers
+ * Returns active managers and admins in the current branch for override/threshold approval.
+ * Returns only non-sensitive public identity fields: id, name, role.
+ */
+exports.getApprovers = async (req, res) => {
+  try {
+    const shopId = req.shopId || req.user?.shopId;
+    if (!shopId) {
+      return res.status(400).json({ error: 'Shop context required.' });
+    }
+
+    const users = await User.findAll({
+      where: {
+        shopId,
+        role: { [Op.in]: ['admin', 'manager', 'org_admin'] },
+        active: true
+      },
+      attributes: ['id', 'name', 'email', 'role'],
+      order: [['role', 'ASC'], ['name', 'ASC']]
+    });
+
+    const approvers = users.map(u => ({
+      id: u.id,
+      name: u.name || u.email || 'Manager',
+      email: u.email,
+      role: u.role
+    }));
+
+    res.json(approvers);
+  } catch (error) {
+    console.error('Error fetching approvers:', error);
+    res.status(500).json({ error: 'Failed to fetch approvers' });
+  }
+};

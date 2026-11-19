@@ -503,8 +503,16 @@ export const salesAPI = {
   getMySales: (params) =>
     api.get('/api/sales/my-sales', { params }),
   // Refund & Returns endpoints
-  processRefund: (saleId, refundData, config) =>
-    api.post(`/api/sales/${saleId}/refund`, refundData, config),
+  getEligibleReturnSales: (params) =>
+    api.get('/api/sales/returns/eligible-sales', { params }),
+  getSaleForReturn: (id) =>
+    api.get(`/api/sales/returns/sale/${id}`),
+  processRefund: (saleId, refundData, config) => {
+    if (!saleId) {
+      return Promise.reject(new Error('saleId is required to process a refund'));
+    }
+    return api.post(`/api/sales/${saleId}/refund`, refundData, config);
+  },
   getRefunds: (saleId) =>
     api.get(`/api/sales/${saleId}/refunds`),
   getAllReturns: (params) =>
@@ -580,6 +588,7 @@ export const shopAPI = {
 // Employees (admin only)
 export const employeesAPI = {
   getAll: (params) => api.get('/api/employees', { params }),
+  getApprovers: () => api.get('/api/employees/approvers'),
   getById: (id) => api.get(`/api/employees/${id}`),
   create: (payload) => api.post('/api/employees', payload),
   update: (id, payload) => api.put(`/api/employees/${id}`, payload),

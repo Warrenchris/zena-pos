@@ -45,13 +45,15 @@ const ROLE_PERMISSIONS = {
     'access_pos',
     'create_sales',
     'view_products',
-    'view_own_sales'
+    'view_own_sales',
+    'process_refunds'
   ],
   employee: [
     'access_pos',
     'create_sales',
     'view_products',
-    'view_own_sales'
+    'view_own_sales',
+    'process_refunds'
   ]
 };
 

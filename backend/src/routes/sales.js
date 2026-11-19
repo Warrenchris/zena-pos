@@ -288,6 +288,24 @@ router.get('/returns/summary',
   saleController.getReturnsSummary
 );
 
+// Get return-eligible sales for shop
+router.get('/returns/eligible-sales',
+  authorize({
+    permissions: { any: ['process_refunds', 'manage_sales'] },
+    shopScope: 'current'
+  }),
+  saleController.getEligibleSalesForReturn
+);
+
+// Get specific sale details for return processing
+router.get('/returns/sale/:id',
+  authorize({
+    permissions: { any: ['process_refunds', 'manage_sales'] },
+    shopScope: 'current'
+  }),
+  saleController.getSaleForReturn
+);
+
 // Get payments for a specific sale
 router.get('/:saleId/payments',
   authorize({
@@ -386,7 +404,7 @@ router.get('/:saleId/refunds',
     ownership: {
       getResource: (req) => Sale.findByPk(req.params.saleId),
       getOwnerId: (s) => s.userId || s.employeeId,
-      managerPermission: 'manage_sales',
+      managerPermission: 'process_refunds',
       antiOracle: true
     }
   }),
@@ -400,7 +418,7 @@ router.get('/:saleId/credit-note',
     ownership: {
       getResource: (req) => Sale.findByPk(req.params.saleId),
       getOwnerId: (s) => s.userId || s.employeeId,
-      managerPermission: 'manage_sales',
+      managerPermission: 'process_refunds',
       antiOracle: true
     }
   }),

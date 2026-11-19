@@ -92,9 +92,9 @@ const formatReasonCode = (code) => {
 export default function SalesReturns() {
   const { format: formatCurrency } = useCurrency();
   const { showToast } = useToast();
-  const { user } = useSelector((state) => state.auth || {});
-  const { shop: currentShop } = useSelector((state) => state.shops || {});
-  const settings = useSelector((state) => state.settings || {});
+  const user = useSelector((state) => state.auth?.user);
+  const currentShop = useSelector((state) => state.shops?.shop);
+  const settings = useSelector((state) => state.settings);
 
   const handlePrintCreditNote = async (record) => {
     if (!record) return;
@@ -176,8 +176,10 @@ export default function SalesReturns() {
       : 'ref_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9)
   );
 
-  // Priority 2: Manager Approval Modal State
+  // Priority 2: Manager Approval Modal State & Pending Refund Data
   const [showManagerModal, setShowManagerModal] = useState(false);
+  const [pendingRefundData, setPendingRefundData] = useState(null);
+  const pendingRefundRef = useRef(null);
   const [managersList, setManagersList] = useState([]);
   const [selectedManagerId, setSelectedManagerId] = useState('');
   const [managerPassword, setManagerPassword] = useState('');
@@ -274,6 +276,43 @@ export default function SalesReturns() {
     fetchReturns();
   }, [fetchReturns]);
 
+  // Reset process return modal and pending approval states
+  const resetProcessState = useCallback(() => {
+    setSelectedSaleId('');
+    setSelectedSaleDetails(null);
+    setReturnItemsState({});
+    setModalError('');
+    setShowOverrideOption(false);
+    setAdminOverrideActive(false);
+    setPendingRefundData(null);
+    pendingRefundRef.current = null;
+    setManagerPassword('');
+    setManagerModalError('');
+    setRefundIdempotencyKey(
+      (typeof window !== 'undefined' && window.crypto?.randomUUID)
+        ? window.crypto.randomUUID()
+        : 'ref_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9)
+    );
+  }, []);
+
+  const handleOpenProcessModal = () => {
+    resetProcessState();
+    setShowProcessModal(true);
+  };
+
+  const handleCloseProcessModal = () => {
+    setShowProcessModal(false);
+    resetProcessState();
+  };
+
+  const handleCancelManagerModal = () => {
+    setShowManagerModal(false);
+    setManagerPassword('');
+    setManagerModalError('');
+    setShowProcessModal(true);
+    setModalError('Manager approval required to proceed with refunds over threshold (5,000 KSh).');
+  };
+
   // Fetch Sales when opening process modal
   useEffect(() => {
     if (showProcessModal) {
@@ -281,7 +320,7 @@ export default function SalesReturns() {
       setModalError('');
       setShowOverrideOption(false);
       setAdminOverrideActive(false);
-      salesAPI.getAll({ limit: 50 })
+      salesAPI.getEligibleReturnSales({ limit: 50 })
         .then((res) => {
           const list = res.data?.sales || res.data?.rows || (Array.isArray(res.data) ? res.data : []);
           setSalesList(list);
@@ -291,13 +330,6 @@ export default function SalesReturns() {
           setModalError('Failed to fetch past sales');
         })
         .finally(() => setLoadingSales(false));
-    } else {
-      setSelectedSaleId('');
-      setSelectedSaleDetails(null);
-      setReturnItemsState({});
-      setModalError('');
-      setShowOverrideOption(false);
-      setAdminOverrideActive(false);
     }
   }, [showProcessModal]);
 
@@ -314,13 +346,10 @@ export default function SalesReturns() {
     setShowOverrideOption(false);
     setAdminOverrideActive(false);
 
-    Promise.all([
-      salesAPI.getById(selectedSaleId),
-      salesAPI.getRefunds(selectedSaleId).catch(() => ({ data: [] }))
-    ])
-      .then(([saleRes, refundsRes]) => {
+    salesAPI.getSaleForReturn(selectedSaleId)
+      .then((saleRes) => {
         const sale = saleRes.data;
-        const pastRefunds = Array.isArray(refundsRes.data) ? refundsRes.data : [];
+        const pastRefunds = Array.isArray(sale.pastRefunds) ? sale.pastRefunds : [];
 
         // Calculate already refunded quantities per productId
         const refundedQtyMap = {};
@@ -381,12 +410,14 @@ export default function SalesReturns() {
   // Fetch eligible managers for Priority 2 threshold approval
   const fetchEligibleManagers = async () => {
     try {
-      const res = await employeesAPI.getAll();
-      const list = Array.isArray(res.data) ? res.data : (res.data?.employees || []);
+      const res = await employeesAPI.getApprovers();
+      const list = Array.isArray(res.data) ? res.data : (res.data?.approvers || []);
       const managers = list.filter(e => isManagerTier(e.role));
-      setManagersList(managers);
+      setManagersList(managers.length > 0 ? managers : list);
       if (managers.length > 0) {
         setSelectedManagerId(String(managers[0].id));
+      } else if (list.length > 0) {
+        setSelectedManagerId(String(list[0].id));
       }
     } catch (err) {
       console.error('Failed to fetch managers:', err);
@@ -395,28 +426,65 @@ export default function SalesReturns() {
 
   // Internal execution of processRefund call
   const executeProcessRefund = async (overrideManagerId = null, overrideManagerPassword = null) => {
-    const activeItems = Object.values(returnItemsState).filter(item => Number(item.returnQty) > 0);
+    const isOverride = Boolean(overrideManagerId);
 
-    const payloadItems = activeItems.map(item => ({
-      productId: item.productId,
-      quantity: Number(item.returnQty),
-      disposition: item.disposition, // PRIORITY 1: Included disposition
-      reasonCode: item.reasonCode || 'OTHER', // PRIORITY 4: Backend ENUM
-      reasonNotes: item.reasonNotes || ''
-    }));
+    const targetSaleId = isOverride
+      ? (pendingRefundRef.current?.saleId || pendingRefundData?.saleId || selectedSaleId)
+      : selectedSaleId;
 
-    const currentKey = refundIdempotencyKey || (
-      (typeof window !== 'undefined' && window.crypto?.randomUUID)
-        ? window.crypto.randomUUID()
-        : 'ref_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9)
-    );
+    if (!targetSaleId) {
+      console.error('Missing targetSaleId in executeProcessRefund');
+      if (showManagerModal || isOverride) {
+        setManagerModalError('Sale context was lost. Please cancel and select the sale again.');
+      } else {
+        setModalError('Please select a completed sale first.');
+      }
+      return;
+    }
+
+    let payloadItems = [];
+    if (isOverride && (pendingRefundRef.current?.items || pendingRefundData?.items)) {
+      payloadItems = pendingRefundRef.current?.items || pendingRefundData?.items;
+    } else {
+      const activeItems = Object.values(returnItemsState).filter(item => Number(item.returnQty) > 0);
+      payloadItems = activeItems.map(item => ({
+        productId: item.productId,
+        quantity: Number(item.returnQty),
+        disposition: item.disposition, // PRIORITY 1: Included disposition
+        reasonCode: item.reasonCode || 'OTHER', // PRIORITY 4: Backend ENUM
+        reasonNotes: item.reasonNotes || ''
+      }));
+    }
+
+    if (!payloadItems || payloadItems.length === 0) {
+      const errMsg = 'Please select at least 1 item quantity to return.';
+      if (showManagerModal || isOverride) {
+        setManagerModalError(errMsg);
+      } else {
+        setModalError(errMsg);
+      }
+      return;
+    }
+
+    const targetMethod = isOverride
+      ? (pendingRefundRef.current?.refundMethod || pendingRefundData?.refundMethod || refundMethod)
+      : refundMethod;
+
+    const currentKey = (isOverride && (pendingRefundRef.current?.idempotencyKey || pendingRefundData?.idempotencyKey))
+      ? (pendingRefundRef.current?.idempotencyKey || pendingRefundData?.idempotencyKey)
+      : (refundIdempotencyKey || (
+          (typeof window !== 'undefined' && window.crypto?.randomUUID)
+            ? window.crypto.randomUUID()
+            : 'ref_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9)
+        ));
+
     if (!refundIdempotencyKey) {
       setRefundIdempotencyKey(currentKey);
     }
 
     const payload = {
       items: payloadItems,
-      refundMethod,
+      refundMethod: targetMethod,
       idempotencyKey: currentKey,
       managerApprovalId: overrideManagerId || undefined,
       managerPassword: overrideManagerPassword || undefined,
@@ -426,7 +494,7 @@ export default function SalesReturns() {
     setSubmittingRefund(true);
 
     try {
-      await salesAPI.processRefund(selectedSaleId, payload, {
+      await salesAPI.processRefund(targetSaleId, payload, {
         headers: {
           'Idempotency-Key': currentKey
         }
@@ -435,12 +503,7 @@ export default function SalesReturns() {
       showToast('success', 'Return processed successfully and inventory updated!');
       setShowProcessModal(false);
       setShowManagerModal(false);
-      setManagerPassword('');
-      setRefundIdempotencyKey(
-        (typeof window !== 'undefined' && window.crypto?.randomUUID)
-          ? window.crypto.randomUUID()
-          : 'ref_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9)
-      );
+      resetProcessState();
       if (currentPage === 1) {
         fetchReturns();
       } else {
@@ -465,13 +528,21 @@ export default function SalesReturns() {
 
       if (isThresholdExceeded) {
         setModalError('');
+        const pending = {
+          saleId: targetSaleId,
+          items: payloadItems,
+          refundMethod: targetMethod,
+          idempotencyKey: currentKey
+        };
+        setPendingRefundData(pending);
+        pendingRefundRef.current = pending;
         setShowManagerModal(true);
         fetchEligibleManagers();
       } else if (isPolicyBlocked) {
         setModalError(`Policy Restriction: ${errorMsg}`);
         setShowOverrideOption(true);
       } else {
-        if (showManagerModal) {
+        if (showManagerModal || isOverride) {
           setManagerModalError(errorMsg || 'Manager authorization failed');
         } else {
           setModalError(errorMsg || 'Failed to process return');
@@ -642,7 +713,7 @@ export default function SalesReturns() {
         primaryAction={{
           label: 'Process New Return',
           icon: PlusIcon,
-          onClick: () => setShowProcessModal(true)
+          onClick: handleOpenProcessModal
         }}
         secondaryActions={
           <Button
@@ -761,8 +832,8 @@ export default function SalesReturns() {
 
       {/* Process Return Modal */}
       <Modal
-        isOpen={showProcessModal}
-        onClose={() => setShowProcessModal(false)}
+        isOpen={showProcessModal && !showManagerModal}
+        onClose={handleCloseProcessModal}
         title="Process Customer Return"
         description="Select a completed sale, specify returned items, disposition, and reason code."
       >
@@ -995,7 +1066,7 @@ export default function SalesReturns() {
               variant="outline"
               type="button"
               className="w-full sm:w-auto min-h-[44px]"
-              onClick={() => setShowProcessModal(false)}
+              onClick={handleCloseProcessModal}
               disabled={submittingRefund}
             >
               Cancel
@@ -1016,10 +1087,7 @@ export default function SalesReturns() {
       {/* Priority 2: Manager Approval Modal */}
       <Modal
         isOpen={showManagerModal}
-        onClose={() => {
-          setShowManagerModal(false);
-          setModalError('Manager approval required to proceed with refunds over threshold (5,000 KSh).');
-        }}
+        onClose={handleCancelManagerModal}
         title="Manager Approval Required"
         description="This refund total exceeds the unapproved threshold (5,000 KSh). Select or authenticate an authorized manager."
       >
@@ -1076,10 +1144,7 @@ export default function SalesReturns() {
               variant="outline"
               type="button"
               className="w-full sm:w-auto min-h-[44px]"
-              onClick={() => {
-                setShowManagerModal(false);
-                setModalError('Manager approval required to proceed with refunds over threshold.');
-              }}
+              onClick={handleCancelManagerModal}
             >
               Cancel Refund
             </Button>
