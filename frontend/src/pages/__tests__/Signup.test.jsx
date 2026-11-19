@@ -37,7 +37,7 @@ describe('Signup Consent Checkboxes', () => {
     jest.clearAllMocks();
   });
 
-  test('both consent checkboxes are unticked by default and link to legal pages', () => {
+  test('both consent checkboxes are unticked by default and provide buttons to view legal documents in modals', () => {
     renderSignup();
 
     const termsCheckbox = screen.getByRole('checkbox', { name: /terms of service/i });
@@ -46,15 +46,49 @@ describe('Signup Consent Checkboxes', () => {
     expect(termsCheckbox).not.toBeChecked();
     expect(privacyCheckbox).not.toBeChecked();
 
-    const termsLink = screen.getByRole('link', { name: /terms of service/i });
-    expect(termsLink).toHaveAttribute('href', '/terms');
-    expect(termsLink).toHaveAttribute('target', '_blank');
-    expect(termsLink).toHaveAttribute('rel', 'noopener noreferrer');
+    const termsBtn = screen.getByRole('button', { name: /terms of service/i });
+    expect(termsBtn).toBeInTheDocument();
 
-    const privacyLink = screen.getByRole('link', { name: /privacy policy/i });
-    expect(privacyLink).toHaveAttribute('href', '/privacy');
-    expect(privacyLink).toHaveAttribute('target', '_blank');
-    expect(privacyLink).toHaveAttribute('rel', 'noopener noreferrer');
+    const privacyBtn = screen.getByRole('button', { name: /privacy policy/i });
+    expect(privacyBtn).toBeInTheDocument();
+  });
+
+  test('clicking Terms of Service button opens modal with terms text and Go Back button', async () => {
+    renderSignup();
+
+    const termsBtn = screen.getByRole('button', { name: /terms of service/i });
+    fireEvent.click(termsBtn);
+
+    expect(await screen.findByRole('heading', { name: /terms of service/i, level: 3 })).toBeInTheDocument();
+    expect(screen.getByText(/1\. agreement to terms/i)).toBeInTheDocument();
+
+    const goBackBtn = screen.getByRole('button', { name: /go back/i });
+    expect(goBackBtn).toBeInTheDocument();
+
+    fireEvent.click(goBackBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/1\. agreement to terms/i)).not.toBeInTheDocument();
+    });
+  });
+
+  test('clicking Privacy Policy button opens modal with privacy text and Go Back button', async () => {
+    renderSignup();
+
+    const privacyBtn = screen.getByRole('button', { name: /privacy policy/i });
+    fireEvent.click(privacyBtn);
+
+    expect(await screen.findByRole('heading', { name: /privacy policy/i, level: 3 })).toBeInTheDocument();
+    expect(screen.getByText(/1\. information we collect/i)).toBeInTheDocument();
+
+    const goBackBtn = screen.getByRole('button', { name: /go back/i });
+    expect(goBackBtn).toBeInTheDocument();
+
+    fireEvent.click(goBackBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/1\. information we collect/i)).not.toBeInTheDocument();
+    });
   });
 
   test('blocked submit shows inline errors when consent checkboxes are unticked', async () => {

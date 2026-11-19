@@ -7,6 +7,7 @@ import Input from '../components/ui/Input'
 import Checkbox from '../components/ui/Checkbox'
 import Button from '../components/ui/Button'
 import Card from '../components/ui/Card'
+import LegalModal from '../components/LegalModal'
 
 export default function Signup() {
   const navigate = useNavigate()
@@ -21,6 +22,7 @@ export default function Signup() {
   })
   const [agreeTerms, setAgreeTerms] = useState(false)
   const [agreePrivacy, setAgreePrivacy] = useState(false)
+  const [activeLegalModal, setActiveLegalModal] = useState(null)
   const [fieldErrors, setFieldErrors] = useState({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -212,14 +214,17 @@ export default function Signup() {
                 label={
                   <span>
                     I have read and agree to the{' '}
-                    <Link
-                      to="/terms"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline font-medium"
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setActiveLegalModal('terms');
+                      }}
+                      className="text-primary hover:underline font-medium inline cursor-pointer text-left focus:outline-none focus:ring-1 focus:ring-primary rounded-xs"
                     >
                       Terms of Service
-                    </Link>
+                    </button>
                   </span>
                 }
               />
@@ -233,14 +238,17 @@ export default function Signup() {
                 label={
                   <span>
                     I acknowledge the{' '}
-                    <Link
-                      to="/privacy"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline font-medium"
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setActiveLegalModal('privacy');
+                      }}
+                      className="text-primary hover:underline font-medium inline cursor-pointer text-left focus:outline-none focus:ring-1 focus:ring-primary rounded-xs"
                     >
                       Privacy Policy
-                    </Link>
+                    </button>
                   </span>
                 }
               />
@@ -272,6 +280,21 @@ export default function Signup() {
             </div>
           </form>
         </Card>
+
+        <LegalModal
+          isOpen={Boolean(activeLegalModal)}
+          onClose={() => setActiveLegalModal(null)}
+          type={activeLegalModal}
+          onAccept={(type) => {
+            if (type === 'terms') {
+              setAgreeTerms(true);
+              if (fieldErrors.agreeTerms) setFieldErrors((prev) => ({ ...prev, agreeTerms: null }));
+            } else if (type === 'privacy') {
+              setAgreePrivacy(true);
+              if (fieldErrors.agreePrivacy) setFieldErrors((prev) => ({ ...prev, agreePrivacy: null }));
+            }
+          }}
+        />
       </div>
     </div>
   )
