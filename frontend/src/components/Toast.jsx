@@ -120,7 +120,7 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={{ showToast }}>
       {children}
       <div
-        className="fixed z-[9999] pointer-events-none flex flex-col gap-3 items-center top-4 left-4 right-4 md:items-end md:top-5 md:right-5 md:left-auto max-w-md w-full sm:w-auto"
+        className="fixed z-[9999] pointer-events-none flex flex-col gap-3 items-center top-4 left-4 right-4 md:items-end md:top-5 md:right-5 md:left-auto max-w-md mx-auto md:mx-0"
         aria-live="polite"
         role="region"
         aria-label="Notifications"
