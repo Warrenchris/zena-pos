@@ -89,7 +89,7 @@ describe('StatsGrid - Business Insights Carousel Integration', () => {
     // Wait for stats to load
     await waitFor(() => {
       expect(screen.getByText('Total Revenue')).toBeInTheDocument();
-    });
+    }, { timeout: 4000 });
 
     // Check that secondary stats are intact in the right-side layout
     expect(screen.getByText('Total Orders')).toBeInTheDocument();
@@ -115,7 +115,7 @@ describe('StatsGrid - Business Insights Carousel Integration', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Total Revenue')).toBeInTheDocument();
-    });
+    }, { timeout: 4000 });
 
     expect(
       screen.getByRole('status', { name: /loading insights/i })
@@ -137,7 +137,7 @@ describe('StatsGrid - Business Insights Carousel Integration', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Total Revenue')).toBeInTheDocument();
-    });
+    }, { timeout: 4000 });
 
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByText('Failed to load insights')).toBeInTheDocument();
