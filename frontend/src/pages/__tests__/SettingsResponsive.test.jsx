@@ -3,9 +3,12 @@ import path from 'path';
 
 const source = fs.readFileSync(path.join(__dirname, '../Settings.jsx'), 'utf8');
 
-test('keeps settings tabs horizontally scrollable and touch-friendly on mobile', () => {
-  expect(source).toContain('flex w-max min-w-full lg:w-full lg:flex-col gap-1');
-  expect(source).toContain('w-auto min-w-max lg:w-full min-h-11 flex shrink-0');
+test('provides mobile section picker with quick jump and touch-friendly desktop sidebar', () => {
+  expect(source).toContain('hidden lg:block w-64');
+  expect(source).toContain('block lg:hidden border-b border-border-default');
+  expect(source).toContain('aria-label="Previous Section"');
+  expect(source).toContain('aria-label="Next Section"');
+  expect(source).toContain('aria-label="Browse All Settings Sections"');
   expect(source).toContain('min-w-0 flex-1 p-4 sm:p-6 lg:p-8');
 });
 

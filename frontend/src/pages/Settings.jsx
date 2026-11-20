@@ -39,7 +39,10 @@ import {
   PhotoIcon,
   KeyIcon,
   ArchiveBoxIcon,
-  ArrowPathIcon
+  ArrowPathIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ChevronUpDownIcon
 } from '@heroicons/react/24/outline';
 
 import RolePermissionMatrix from '../components/RolePermissionMatrix';
@@ -58,6 +61,7 @@ const Settings = () => {
   const [formData, setFormData] = useState({});
   const [hasChanges, setHasChanges] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showMobileNavModal, setShowMobileNavModal] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null); // 'saving', 'success', 'error'
   
   const [logoUploading, setLogoUploading] = useState(false);
@@ -297,6 +301,31 @@ const Settings = () => {
     { id: 'users', name: 'User Management', icon: UsersIcon },
     { id: 'updates', name: 'App Updates', icon: ArrowPathIcon },
   ];
+
+  const TAB_GROUPS = [
+    {
+      label: 'Store & Catalog',
+      ids: ['general', 'pos', 'inventory', 'currency'],
+    },
+    {
+      label: 'Hardware & Payments',
+      ids: ['receipt', 'payments'],
+    },
+    {
+      label: 'Access & Security',
+      ids: ['notifications', 'security', 'permissions', 'users'],
+    },
+    {
+      label: 'System & Device',
+      ids: ['backup', 'updates'],
+    },
+  ];
+
+  const currentTabIndex = Math.max(0, tabs.findIndex((tab) => tab.id === activeTab));
+  const currentTab = tabs[currentTabIndex] || tabs[0];
+  const prevTab = currentTabIndex > 0 ? tabs[currentTabIndex - 1] : null;
+  const nextTab = currentTabIndex < tabs.length - 1 ? tabs[currentTabIndex + 1] : null;
+
 
   const renderGeneralSettings = () => (
     <div className="space-y-6">
@@ -1479,10 +1508,68 @@ const Settings = () => {
       )}
 
       <div className="bg-surface border border-border-default rounded-2xl shadow-floating overflow-hidden">
+        {/* Mobile Section Picker (Replaces horizontal tab scrolling) */}
+        <div className="block lg:hidden border-b border-border-default bg-surface-2/60 p-3">
+          <div className="flex items-center gap-2">
+            {/* Previous Section Button */}
+            <button
+              type="button"
+              onClick={() => prevTab && setActiveTab(prevTab.id)}
+              disabled={!prevTab}
+              aria-label="Previous Section"
+              title={prevTab ? `Go to ${prevTab.name}` : 'First Section'}
+              className="min-h-11 min-w-11 px-2.5 inline-flex items-center justify-center rounded-xl border border-border-default bg-surface text-text-primary hover:bg-surface-2 active:bg-surface-3 transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-2xs shrink-0"
+            >
+              <ChevronLeftIcon className="h-5 w-5" />
+            </button>
+
+            {/* Current Section & Modal Trigger Button */}
+            <button
+              type="button"
+              onClick={() => setShowMobileNavModal(true)}
+              aria-label="Browse All Settings Sections"
+              className="flex-1 min-h-11 px-3.5 inline-flex items-center justify-between gap-2 rounded-xl border border-border-default bg-surface text-text-primary hover:border-primary/50 active:bg-surface-2 transition-all shadow-2xs min-w-0"
+            >
+              <div className="flex items-center gap-2.5 min-w-0 truncate">
+                {currentTab?.icon && React.createElement(currentTab.icon, {
+                  className: 'h-5 w-5 text-primary shrink-0'
+                })}
+                <div className="text-left min-w-0 truncate">
+                  <div className="text-small font-bold text-text-primary truncate">
+                    {currentTab?.name}
+                  </div>
+                  <div className="text-caption text-text-muted truncate">
+                    Section {currentTabIndex + 1} of {tabs.length} · Tap to browse
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 text-text-muted">
+                <span className="text-caption font-semibold px-2 py-0.5 rounded-full bg-surface-2 border border-border-default">
+                  {currentTabIndex + 1}/{tabs.length}
+                </span>
+                <ChevronUpDownIcon className="h-4 w-4" />
+              </div>
+            </button>
+
+            {/* Next Section Button */}
+            <button
+              type="button"
+              onClick={() => nextTab && setActiveTab(nextTab.id)}
+              disabled={!nextTab}
+              aria-label="Next Section"
+              title={nextTab ? `Go to ${nextTab.name}` : 'Last Section'}
+              className="min-h-11 min-w-11 px-2.5 inline-flex items-center justify-center rounded-xl border border-border-default bg-surface text-text-primary hover:bg-surface-2 active:bg-surface-3 transition-all disabled:opacity-30 disabled:cursor-not-allowed shadow-2xs shrink-0"
+            >
+              <ChevronRightIcon className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
         <div className="flex flex-col lg:flex-row min-h-[600px]">
-          {/* Sidebar Tabs */}
-          <div className="w-full lg:w-64 bg-surface-2/40 border-b lg:border-b-0 lg:border-r border-border-default shrink-0 p-3">
-            <nav className="flex w-max min-w-full lg:w-full lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0 scrollbar-none">
+          {/* Desktop Sidebar Navigation */}
+          <div className="hidden lg:block w-64 bg-surface-2/40 border-r border-border-default shrink-0 p-3">
+            <nav className="flex flex-col gap-1">
               {tabs.map((tab) => {
                 const Icon = tab.icon;
                 const isActive = activeTab === tab.id;
@@ -1490,7 +1577,7 @@ const Settings = () => {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`w-auto min-w-max lg:w-full min-h-11 flex shrink-0 items-center gap-3 px-3.5 py-2.5 text-small rounded-xl transition-all duration-150 whitespace-nowrap lg:whitespace-normal ${
+                    className={`w-full min-h-11 flex shrink-0 items-center gap-3 px-3.5 py-2.5 text-small rounded-xl transition-all duration-150 ${
                       isActive
                         ? 'bg-primary text-white font-semibold shadow-2xs'
                         : 'text-text-secondary hover:text-text-primary hover:bg-surface font-medium'
@@ -1589,6 +1676,100 @@ const Settings = () => {
                   Reset Settings
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Settings Navigation Bottom Sheet / Modal */}
+      {showMobileNavModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="All Settings Sections"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs overscroll-contain"
+        >
+          {/* Backdrop click to dismiss */}
+          <div
+            className="fixed inset-0 -z-10"
+            onClick={() => setShowMobileNavModal(false)}
+          />
+
+          <div className="relative w-full max-w-lg bg-surface border border-border-default rounded-t-3xl sm:rounded-2xl shadow-modal max-h-[85dvh] flex flex-col overflow-hidden">
+            {/* Top drag handle indicator for mobile sheet */}
+            <div className="w-10 h-1 bg-border-default rounded-full mx-auto my-2.5 sm:hidden" />
+
+            {/* Modal Header */}
+            <div className="px-5 py-3.5 border-b border-border-default flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-text-primary">Settings Sections</h3>
+                <p className="text-caption text-text-muted">Jump directly to any configuration category</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMobileNavModal(false)}
+                aria-label="Close settings navigation"
+                className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2 transition-all"
+              >
+                <XMarkIcon className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Modal Body: Grouped Categories */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-5">
+              {TAB_GROUPS.map((group) => {
+                const groupTabs = tabs.filter((t) => group.ids.includes(t.id));
+                if (groupTabs.length === 0) return null;
+
+                return (
+                  <div key={group.label} className="space-y-2">
+                    <span className="text-caption font-bold text-text-muted uppercase tracking-wider px-2">
+                      {group.label}
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {groupTabs.map((tab) => {
+                        const Icon = tab.icon;
+                        const isCurrent = activeTab === tab.id;
+
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveTab(tab.id);
+                              setShowMobileNavModal(false);
+                            }}
+                            className={`min-h-12 w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-left transition-all ${
+                              isCurrent
+                                ? 'bg-primary/10 border-primary text-primary font-bold shadow-2xs'
+                                : 'bg-surface border-border-default text-text-primary hover:bg-surface-2 hover:border-border-hover'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <Icon className={`h-5 w-5 shrink-0 ${isCurrent ? 'text-primary' : 'text-text-muted'}`} />
+                              <span className="text-small truncate">{tab.name}</span>
+                            </div>
+                            {isCurrent && (
+                              <CheckIcon className="h-4 w-4 text-primary shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 border-t border-border-default bg-surface-2/40">
+              <button
+                type="button"
+                onClick={() => setShowMobileNavModal(false)}
+                className="w-full min-h-11 px-4 inline-flex items-center justify-center rounded-xl text-small font-semibold text-text-primary bg-surface border border-border-default hover:bg-surface-2 transition-all shadow-2xs"
+              >
+                Done
+              </button>
             </div>
           </div>
         </div>
