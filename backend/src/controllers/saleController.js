@@ -1362,37 +1362,173 @@ exports.getCashierStats = async (req, res) => {
 // Get sales statistics
 exports.getSalesStatistics = async (req, res) => {
   try {
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate, cashierId, paymentStatus, paymentMethod, search } = req.query;
+
     const baseWhere = {
-      shopId: req.user.shopId,
-      createdAt: {
-        [Op.between]: [
-          parseDate(startDate, new Date(new Date().setHours(0, 0, 0, 0))),
-          parseDate(endDate, new Date(new Date().setHours(23, 59, 59, 999)))
-        ]
-      }
+      shopId: req.user.shopId
     };
+
+    // Add date range filter with proper end-of-day boundary
+    if (startDate || endDate) {
+      const start = parseDate(startDate, new Date(new Date().setHours(0, 0, 0, 0)));
+      const end = parseDate(endDate, new Date());
+      if (end && typeof end.setHours === 'function') {
+        end.setHours(23, 59, 59, 999);
+      }
+      if (start && typeof start.setHours === 'function' && (!startDate || startDate === '')) {
+        start.setHours(0, 0, 0, 0);
+      }
+      baseWhere.createdAt = {
+        [Op.between]: [start, end]
+      };
+    }
+
+    // Add cashier filter
+    if (cashierId) {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cashierId);
+      if (isUuid) {
+        baseWhere.employeeId = cashierId;
+      } else {
+        baseWhere.userId = cashierId;
+      }
+    }
+
+    // Add payment status filter
+    if (paymentStatus) {
+      const statusUpper = String(paymentStatus).toUpperCase();
+      baseWhere[Op.and] = baseWhere[Op.and] || [];
+      if (statusUpper === 'PAID' || statusUpper === 'COMPLETED') {
+        baseWhere[Op.and].push({
+          [Op.or]: [
+            { saleStatus: { [Op.in]: ['completed', 'confirmed'] } },
+            { status: 'completed' }
+          ]
+        });
+      } else if (statusUpper === 'PENDING') {
+        baseWhere[Op.and].push({
+          [Op.or]: [
+            { saleStatus: 'pending' },
+            { status: 'pending' }
+          ]
+        });
+      } else if (statusUpper === 'FAILED' || statusUpper === 'CANCELLED') {
+        baseWhere[Op.and].push({
+          [Op.or]: [
+            { saleStatus: 'cancelled' },
+            { status: 'cancelled' },
+            { fulfillmentStatus: 'failed' }
+          ]
+        });
+      } else if (statusUpper === 'REFUNDED') {
+        baseWhere[Op.and].push({
+          saleStatus: { [Op.in]: ['refunded', 'partial_refund', 'partially_refunded'] }
+        });
+      }
+    }
+
+    // Add payment method filter
+    if (paymentMethod) {
+      const methodUpper = String(paymentMethod).toUpperCase();
+      baseWhere[Op.and] = baseWhere[Op.and] || [];
+      if (methodUpper.includes('MOBILE') || methodUpper.includes('MPESA')) {
+        baseWhere[Op.and].push({
+          [Op.or]: [
+            { paymentMethod: { [Op.like]: '%mobile%' } },
+            { paymentMethod: { [Op.like]: '%mpesa%' } },
+            { paymentMethod: { [Op.like]: '%m-pesa%' } }
+          ]
+        });
+      } else {
+        baseWhere[Op.and].push({
+          paymentMethod: { [Op.like]: `%${paymentMethod}%` }
+        });
+      }
+    }
+
+    // Add search filter (matching invoiceNumber, customerName, cashierName)
+    if (search && typeof search === 'string' && search.trim()) {
+      const q = `%${search.trim()}%`;
+      baseWhere[Op.and] = baseWhere[Op.and] || [];
+      baseWhere[Op.and].push({
+        [Op.or]: [
+          { invoiceNumber: { [Op.like]: q } },
+          { customerName: { [Op.like]: q } },
+          { cashierName: { [Op.like]: q } }
+        ]
+      });
+    }
+
     const whereClause = withSaleFilter(baseWhere, REALIZED_SALE_FILTER);
     const netTotalExpr = `GREATEST(0, total - COALESCE((SELECT SUM(amount) FROM SaleRefunds WHERE SaleRefunds.saleId = Sale.id AND SaleRefunds.status = 'processed'), 0))`;
 
-    const statsResult = await Sale.findOne({
-      where: whereClause,
-      attributes: [
-        [sequelize.fn('COUNT', sequelize.col('id')), 'totalSales'],
-        [sequelize.literal(`COALESCE(SUM(${netTotalExpr}), 0)`), 'totalRevenue'],
-        [sequelize.literal(`COALESCE(AVG(${netTotalExpr}), 0)`), 'averageTicket']
-      ],
-      raw: true
-    });
+    const [statsResult, totalOrders, paymentRows] = await Promise.all([
+      Sale.findOne({
+        where: whereClause,
+        attributes: [
+          [sequelize.fn('COUNT', sequelize.col('id')), 'totalSales'],
+          [sequelize.literal(`COALESCE(SUM(${netTotalExpr}), 0)`), 'totalRevenue'],
+          [sequelize.literal(`COALESCE(AVG(${netTotalExpr}), 0)`), 'averageTicket']
+        ],
+        raw: true
+      }),
+      Sale.count({ where: baseWhere }),
+      Sale.findAll({
+        where: baseWhere,
+        attributes: [
+          'paymentMethod',
+          'saleStatus',
+          'status',
+          [sequelize.fn('COUNT', sequelize.col('id')), 'count']
+        ],
+        group: ['paymentMethod', 'saleStatus', 'status'],
+        raw: true
+      })
+    ]);
 
     const totalSales = parseInt(statsResult?.totalSales || 0, 10);
     const totalRevenue = parseFloat(statsResult?.totalRevenue || 0);
     const averageTicket = parseFloat(statsResult?.averageTicket || 0);
 
+    const paymentBreakdown = {
+      cash: 0,
+      mobile: 0,
+      card: 0,
+      completed: 0,
+      pending: 0,
+      refunded: 0
+    };
+
+    if (Array.isArray(paymentRows)) {
+      paymentRows.forEach((row) => {
+        const count = parseInt(row.count || 0, 10);
+        const method = (row.paymentMethod || '').toUpperCase();
+        const saleStatus = (row.saleStatus || '').toLowerCase();
+        const status = (row.status || '').toLowerCase();
+
+        if (method.includes('CASH')) {
+          paymentBreakdown.cash += count;
+        } else if (method.includes('CARD')) {
+          paymentBreakdown.card += count;
+        } else {
+          paymentBreakdown.mobile += count;
+        }
+
+        if (saleStatus === 'completed' || status === 'completed') {
+          paymentBreakdown.completed += count;
+        } else if (saleStatus === 'pending' || status === 'pending') {
+          paymentBreakdown.pending += count;
+        } else if (saleStatus.includes('refund') || status.includes('refund')) {
+          paymentBreakdown.refunded += count;
+        }
+      });
+    }
+
     res.json({
       totalSales,
       totalRevenue,
-      averageTicket
+      averageTicket,
+      totalOrders,
+      paymentBreakdown
     });
   } catch (error) {
     console.error('Sales statistics error:', error);
@@ -1406,20 +1542,25 @@ exports.getAllSalesForAdmin = async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const offset = (page - 1) * limit;
-    const { startDate, endDate, cashierId, sortBy = 'createdAt', sortOrder = 'DESC' } = req.query;
+    const { startDate, endDate, cashierId, paymentStatus, paymentMethod, search, sortBy = 'createdAt', sortOrder = 'DESC' } = req.query;
 
     // Build where clause
     const whereClause = {
       shopId: req.user.shopId
     };
 
-    // Add date range filter
+    // Add date range filter with proper end-of-day boundary
     if (startDate || endDate) {
+      const start = parseDate(startDate, new Date(new Date().setHours(0, 0, 0, 0)));
+      const end = parseDate(endDate, new Date());
+      if (end && typeof end.setHours === 'function') {
+        end.setHours(23, 59, 59, 999);
+      }
+      if (start && typeof start.setHours === 'function' && (!startDate || startDate === '')) {
+        start.setHours(0, 0, 0, 0);
+      }
       whereClause.createdAt = {
-        [Op.between]: [
-          parseDate(startDate, new Date(new Date().setHours(0, 0, 0, 0))),
-          parseDate(endDate, new Date(new Date().setHours(23, 59, 59, 999)))
-        ]
+        [Op.between]: [start, end]
       };
     }
 
@@ -1432,6 +1573,76 @@ exports.getAllSalesForAdmin = async (req, res) => {
         whereClause.userId = cashierId;
       }
     }
+
+    // Add payment status filter
+    if (paymentStatus) {
+      const statusUpper = String(paymentStatus).toUpperCase();
+      whereClause[Op.and] = whereClause[Op.and] || [];
+      if (statusUpper === 'PAID' || statusUpper === 'COMPLETED') {
+        whereClause[Op.and].push({
+          [Op.or]: [
+            { saleStatus: { [Op.in]: ['completed', 'confirmed'] } },
+            { status: 'completed' }
+          ]
+        });
+      } else if (statusUpper === 'PENDING') {
+        whereClause[Op.and].push({
+          [Op.or]: [
+            { saleStatus: 'pending' },
+            { status: 'pending' }
+          ]
+        });
+      } else if (statusUpper === 'FAILED' || statusUpper === 'CANCELLED') {
+        whereClause[Op.and].push({
+          [Op.or]: [
+            { saleStatus: 'cancelled' },
+            { status: 'cancelled' },
+            { fulfillmentStatus: 'failed' }
+          ]
+        });
+      } else if (statusUpper === 'REFUNDED') {
+        whereClause[Op.and].push({
+          saleStatus: { [Op.in]: ['refunded', 'partial_refund', 'partially_refunded'] }
+        });
+      }
+    }
+
+    // Add payment method filter
+    if (paymentMethod) {
+      const methodUpper = String(paymentMethod).toUpperCase();
+      whereClause[Op.and] = whereClause[Op.and] || [];
+      if (methodUpper.includes('MOBILE') || methodUpper.includes('MPESA')) {
+        whereClause[Op.and].push({
+          [Op.or]: [
+            { paymentMethod: { [Op.like]: '%mobile%' } },
+            { paymentMethod: { [Op.like]: '%mpesa%' } },
+            { paymentMethod: { [Op.like]: '%m-pesa%' } }
+          ]
+        });
+      } else {
+        whereClause[Op.and].push({
+          paymentMethod: { [Op.like]: `%${paymentMethod}%` }
+        });
+      }
+    }
+
+    // Add search filter (matching invoiceNumber, customerName, cashierName)
+    if (search && typeof search === 'string' && search.trim()) {
+      const q = `%${search.trim()}%`;
+      whereClause[Op.and] = whereClause[Op.and] || [];
+      whereClause[Op.and].push({
+        [Op.or]: [
+          { invoiceNumber: { [Op.like]: q } },
+          { customerName: { [Op.like]: q } },
+          { cashierName: { [Op.like]: q } }
+        ]
+      });
+    }
+
+    // Whitelist sortBy column to prevent SQL errors
+    const allowedSortColumns = ['id', 'createdAt', 'total', 'subtotal', 'invoiceNumber', 'saleStatus', 'paymentMethod'];
+    const safeSortBy = allowedSortColumns.includes(sortBy) ? sortBy : 'createdAt';
+    const safeSortOrder = String(sortOrder).toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
 
     const [total, rows] = await Promise.all([
       Sale.count({ where: whereClause }),
@@ -1470,7 +1681,7 @@ exports.getAllSalesForAdmin = async (req, res) => {
             required: false
           }
         ],
-        order: [[sortBy, sortOrder.toUpperCase()], ['id', 'DESC']],
+        order: [[safeSortBy, safeSortOrder], ['id', 'DESC']],
         limit,
         offset
       })
@@ -1537,7 +1748,9 @@ exports.getAllSalesForAdmin = async (req, res) => {
         paymentAmount: sale.paymentAmount ? parseFloat(sale.paymentAmount) : null,
         change: sale.change ? parseFloat(sale.change) : null,
         paymentMethod: (sale.paymentMethod || 'cash').toUpperCase(),
+        paymentStatus: (sale.saleStatus || 'completed').toUpperCase(),
         status: (sale.saleStatus || 'completed').toUpperCase(),
+        totalUnits: saleItems.reduce((acc, si) => acc + (Number(si.quantity) || 0), 0),
         saleStatus: sale.saleStatus || 'completed',
         metadata: sale.metadata || {}
       };
@@ -1654,7 +1867,9 @@ exports.getMySales = async (req, res) => {
         paymentAmount: sale.paymentAmount ? parseFloat(sale.paymentAmount) : null,
         change: sale.change ? parseFloat(sale.change) : null,
         paymentMethod: (sale.paymentMethod || 'cash').toUpperCase(),
+        paymentStatus: (sale.saleStatus || 'completed').toUpperCase(),
         status: (sale.saleStatus || 'completed').toUpperCase(),
+        totalUnits: saleItems.reduce((acc, si) => acc + (Number(si.quantity) || 0), 0),
         saleStatus: sale.saleStatus || 'completed',
         metadata: sale.metadata || {}
       };

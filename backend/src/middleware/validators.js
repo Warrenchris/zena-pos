@@ -15,20 +15,30 @@ const validateDateRange = [
 
       if (startDate) {
         parsedStart = parseDate(startDate);
+        if (parsedStart && typeof parsedStart.setHours === 'function') {
+          parsedStart.setHours(0, 0, 0, 0);
+        }
       }
       if (endDate) {
         parsedEnd = parseDate(endDate);
+        if (parsedEnd && typeof parsedEnd.setHours === 'function') {
+          parsedEnd.setHours(23, 59, 59, 999);
+        }
       }
 
       if (parsedEnd && !parsedStart) {
         parsedStart = new Date(parsedEnd);
         parsedStart.setDate(parsedStart.getDate() - 30);
+        parsedStart.setHours(0, 0, 0, 0);
       } else if (parsedStart && !parsedEnd) {
         parsedEnd = new Date();
+        parsedEnd.setHours(23, 59, 59, 999);
       } else if (!parsedStart && !parsedEnd) {
         parsedEnd = new Date();
+        parsedEnd.setHours(23, 59, 59, 999);
         parsedStart = new Date();
         parsedStart.setDate(parsedStart.getDate() - 30);
+        parsedStart.setHours(0, 0, 0, 0);
       }
 
       req.startDate = parsedStart;

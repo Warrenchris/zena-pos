@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const { Invoice, InvoiceItem, Sale, SaleItem, User, Employee, Shop, Product, Customer, SystemSettings } = require('../models');
+const { logActivity } = require('../middleware/logger');
 
 // Helper: always restrict to user's shop
 const shopWhere = (req) => ({ shopId: req.user.shopId });
@@ -15,6 +16,18 @@ exports.getInvoices = async (req, res) => {
       where.createdAt = {
         [Op.between]: [new Date(req.query.startDate), new Date(req.query.endDate)]
       };
+    }
+    if (req.query.userId) where.userId = req.query.userId;
+    if (req.query.employeeId) where.employeeId = req.query.employeeId;
+
+    const hasManageSales = Boolean(req.authz?.permissions?.has && req.authz.permissions.has('manage_sales'));
+    if (!hasManageSales) {
+      delete where.userId;
+      delete where.employeeId;
+      where[Op.or] = [
+        { userId: req.user.id },
+        { employeeId: String(req.user.id) }
+      ];
     }
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 20;
@@ -134,14 +147,68 @@ exports.updateInvoice = async (req, res) => {
   try {
     const invoice = await Invoice.findOne({ where: { id: req.params.id, ...shopWhere(req) } });
     if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
+    
+    if (req.body.status === 'paid') {
+      return res.status(400).json({ error: 'Cannot set status to paid via PUT. Use the mark-paid endpoint.' });
+    }
+
     // Only allow updating status, payment info
     if (req.body.status) invoice.status = req.body.status;
     if (req.body.paymentMethod) invoice.paymentMethod = req.body.paymentMethod;
-    if (req.body.paymentDate) invoice.paymentDate = req.body.paymentDate;
+    // paymentDate from client is deliberately ignored
     await invoice.save();
     res.json(invoice);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update invoice' });
+  }
+};
+
+// Mark invoice as paid
+exports.markInvoiceAsPaid = async (req, res) => {
+  const t = await Invoice.sequelize.transaction();
+  try {
+    const invoice = await Invoice.findOne({
+      where: { id: req.params.id, ...shopWhere(req) },
+      lock: t.LOCK ? t.LOCK.UPDATE : true,
+      transaction: t
+    });
+
+    if (!invoice) {
+      await t.rollback();
+      return res.status(404).json({ error: 'Invoice not found' });
+    }
+
+    if (invoice.status === 'paid') {
+      await t.rollback();
+      return res.status(200).json(invoice);
+    }
+
+    if (invoice.status === 'canceled') {
+      await t.rollback();
+      return res.status(409).json({ error: 'Cannot mark a canceled invoice as paid' });
+    }
+
+    invoice.status = 'paid';
+    invoice.paymentMethod = req.body.paymentMethod;
+    invoice.paymentDate = new Date();
+    await invoice.save({ transaction: t });
+
+    await logActivity({
+      shopId: invoice.shopId,
+      performedBy: req.user.id,
+      performedByType: req.user.isEmployee ? 'employee' : 'user',
+      action: 'MARK_INVOICE_PAID',
+      entity: 'Invoice',
+      entityId: invoice.id,
+      details: `${invoice.invoiceNumber} paid via ${req.body.paymentMethod}`
+    }, t);
+
+    await t.commit();
+    return res.status(200).json(invoice);
+  } catch (error) {
+    await t.rollback();
+    console.error('Error marking invoice as paid:', error);
+    return res.status(500).json({ error: 'Failed to mark invoice as paid', details: error.message });
   }
 };
 
@@ -220,10 +287,7 @@ exports.getStatistics = async (req, res) => {
         'paidCount'],
         [Invoice.sequelize.fn('COUNT', 
           Invoice.sequelize.literal("CASE WHEN status = 'pending' THEN 1 END")), 
-        'pendingCount'],
-        [Invoice.sequelize.fn('COUNT', 
-          Invoice.sequelize.literal("CASE WHEN status = 'overdue' THEN 1 END")), 
-        'overdueCount']
+        'pendingCount']
       ]
     });
 

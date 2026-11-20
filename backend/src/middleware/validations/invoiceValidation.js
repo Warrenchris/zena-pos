@@ -12,7 +12,7 @@ const invoiceValidation = {
     
     body('status')
       .optional()
-      .isIn(['draft', 'pending', 'paid', 'overdue', 'cancelled'])
+      .isIn(['pending', 'paid', 'canceled'])
       .withMessage('Invalid invoice status'),
     
     body('subtotal')
@@ -70,7 +70,7 @@ const invoiceValidation = {
   update: [
     body('status')
       .optional()
-      .isIn(['draft', 'pending', 'paid', 'overdue', 'cancelled'])
+      .isIn(['pending', 'paid', 'canceled'])
       .withMessage('Invalid invoice status'),
     
     body('subtotal')
@@ -122,6 +122,19 @@ const invoiceValidation = {
       .isLength({ max: 50 })
       .withMessage('Payment method cannot exceed 50 characters'),
     
+    validate
+  ],
+
+  markPaid: [
+    body('paymentMethod')
+      .notEmpty()
+      .withMessage('Payment method is required')
+      .isString()
+      .withMessage('Payment method must be a string')
+      .trim()
+      .isIn(['cash', 'card', 'mobile', 'mobile_money', 'check'])
+      .withMessage('Invalid payment method'),
+
     validate
   ]
 };

@@ -23,6 +23,8 @@ const Customers = safeLazy(() => import('./pages/Customers'));
 const Employees = safeLazy(() => import('./pages/Employees'));
 const CompanySettings = safeLazy(() => import('./pages/CompanySettings'));
 const MySales = safeLazy(() => import('./pages/MySales'));
+const AdminSales = safeLazy(() => import('./pages/AdminSales'));
+const SalesRouter = safeLazy(() => import('./components/SalesRouter'));
 const PublicReceiptView = safeLazy(() => import('./pages/PublicReceiptView'));
 const TestDatePicker = safeLazy(() => import('./pages/TestDatePicker'));
 const PlaceholderPage = safeLazy(() => import('./components/PlaceholderPage'));
@@ -213,7 +215,11 @@ export const routes = [
           },
           {
             path: 'sales',
-            element: <PrivateRoute><MySales /></PrivateRoute>
+            element: <PrivateRoute><SalesRouter /></PrivateRoute>
+          },
+          {
+            path: 'admin/sales',
+            element: <PrivateRoute><AdminSales /></PrivateRoute>
           },
           {
             path: 'reports',

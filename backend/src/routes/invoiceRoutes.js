@@ -13,7 +13,10 @@ router.use(authzContext);
 
 // Get all invoices (with filters and pagination)
 router.get('/',
-  authorize({ permission: 'manage_sales', shopScope: 'current' }),
+  authorize({
+    permissions: { any: ['manage_sales', 'view_own_sales'] },
+    shopScope: 'current'
+  }),
   validateDateRange,
   invoiceController.getInvoices
 );
@@ -59,6 +62,21 @@ router.put('/:id',
   }),
   invoiceValidation.update,
   invoiceController.updateInvoice
+);
+
+// Mark invoice as paid
+router.post('/:id/mark-paid',
+  authorize({
+    permission: 'manage_sales',
+    shopScope: 'current',
+    ownership: {
+      getResource: (req) => Invoice.findByPk(req.params.id),
+      managerPermission: 'manage_sales',
+      antiOracle: true
+    }
+  }),
+  invoiceValidation.markPaid,
+  invoiceController.markInvoiceAsPaid
 );
 
 // Delete invoice (admin or org_admin)
