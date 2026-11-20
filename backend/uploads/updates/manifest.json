@@ -1,8 +1,8 @@
 {
   "version": "1.0.3",
   "bundleUrl": "/uploads/updates/bundle-1.0.3.zip",
-  "checksum": "b31db2ede085583cf2c8cb26bae3194a2fd838009f180971b3d68673cf287bc6",
-  "releaseNotes": "Add cashier-side check for updates feature and background OTA update prompt",
+  "checksum": "71030a69145281ef26e5804ee198ac9e826944c50fc3cade5d06cdf5707f6416",
+  "releaseNotes": "Cashier app updates via TopNavBar and Sidebar",
   "mandatory": false,
-  "updatedAt": "2026-11-20T17:34:59.355Z"
+  "updatedAt": "2026-11-20T17:54:57.087Z"
 }
