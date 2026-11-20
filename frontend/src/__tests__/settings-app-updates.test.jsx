@@ -77,7 +77,7 @@ describe('Settings > App Updates Tab & Feature', () => {
     fireEvent.click(quickJumpBtn);
 
     expect(await screen.findByText('App Updates & Version')).toBeInTheDocument();
-    expect(screen.getByText('Delivery Mode')).toBeInTheDocument();
+    expect(screen.getByText('Installed Version')).toBeInTheDocument();
   });
 
   it('checks for updates and reports up-to-date when server has no new version', async () => {

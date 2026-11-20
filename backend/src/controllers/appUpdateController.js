@@ -67,8 +67,9 @@ async function getLatestUpdate(req, res) {
       available: true,
       version: manifest.version,
       bundleUrl,
+      checksum: manifest.checksum || null,
       releaseNotes: manifest.releaseNotes || '',
-      mandatory: Boolean(manifest.mandatory),
+      mandatory: Boolean(mandatory),
       updatedAt: manifest.updatedAt || null,
     });
   } catch (error) {
@@ -105,7 +106,7 @@ async function getAdminManifest(req, res) {
  */
 async function publishAdminManifest(req, res) {
   try {
-    const { version, bundleUrl, releaseNotes, mandatory } = req.body || {};
+    const { version, bundleUrl, checksum, releaseNotes, mandatory } = req.body || {};
 
     if (!version || typeof version !== 'string' || !version.trim()) {
       return res.status(400).json({ error: 'version is required and must be a non-empty string' });
@@ -119,6 +120,7 @@ async function publishAdminManifest(req, res) {
     const manifest = {
       version: version.trim(),
       bundleUrl: bundleUrl.trim(),
+      checksum: typeof checksum === 'string' && checksum.trim() ? checksum.trim() : null,
       releaseNotes: typeof releaseNotes === 'string' ? releaseNotes.trim() : '',
       mandatory: Boolean(mandatory),
       updatedAt: new Date().toISOString(),

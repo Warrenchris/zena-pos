@@ -111,6 +111,7 @@ export async function checkForAppUpdate({ api } = {}) {
       available: hasNewerVersion,
       currentVersion,
       latestVersion: data.version,
+      checksum: data.checksum || null,
       releaseNotes: data.releaseNotes || '',
       mandatory: Boolean(data.mandatory),
       bundleUrl: data.bundleUrl,
@@ -125,7 +126,7 @@ export async function checkForAppUpdate({ api } = {}) {
 /**
  * Downloads and stages a specific bundle for activation.
  */
-export async function downloadAndStageUpdate({ bundleUrl, version }) {
+export async function downloadAndStageUpdate({ bundleUrl, version, checksum }) {
   if (!isNativeApp()) {
     return { success: true, isNative: false };
   }
@@ -134,7 +135,12 @@ export async function downloadAndStageUpdate({ bundleUrl, version }) {
     throw new Error('Capacitor updater plugin is not available on this device');
   }
 
-  const bundle = await plugin.download({ url: bundleUrl, version });
+  const downloadOpts = { url: bundleUrl, version };
+  if (checksum) {
+    downloadOpts.checksum = checksum;
+  }
+
+  const bundle = await plugin.download(downloadOpts);
   if (!bundle || !bundle.id) {
     throw new Error('Failed to download update bundle');
   }
@@ -195,10 +201,14 @@ export async function checkAndDownloadNativeUpdate({ api, onUpdateAvailable } = 
     }
 
     // 3. Download the bundle in background
-    const bundle = await plugin.download({
+    const downloadOpts = {
       url: update.bundleUrl,
       version: update.version,
-    });
+    };
+    if (update.checksum) {
+      downloadOpts.checksum = update.checksum;
+    }
+    const bundle = await plugin.download(downloadOpts);
 
     if (!bundle || !bundle.id) {
       return null;

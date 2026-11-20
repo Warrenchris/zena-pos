@@ -38,8 +38,8 @@ export default function AppUpdateSettingsPanel({ currentUser }) {
     return typeof window !== 'undefined' ? window.localStorage?.getItem(LAST_CHECK_KEY) || null : null;
   });
 
-  // Super admin manifest inspector
-  const isSuperAdmin = currentUser?.role === 'super_admin' || currentUser?.role === 'admin';
+  // Super admin manifest inspector - only for true super_admin
+  const isSuperAdmin = Boolean(currentUser?.isSuperAdmin || currentUser?.role === 'super_admin');
   const [adminManifest, setAdminManifest] = useState(null);
   const [loadingAdminManifest, setLoadingAdminManifest] = useState(false);
 
@@ -93,6 +93,7 @@ export default function AppUpdateSettingsPanel({ currentUser }) {
       const res = await downloadAndStageUpdate({
         bundleUrl: updateInfo.bundleUrl,
         version: updateInfo.latestVersion,
+        checksum: updateInfo.checksum,
       });
       setStagedBundleId(res?.bundleId || null);
       setUpdateStatus('downloaded');
@@ -146,7 +147,7 @@ export default function AppUpdateSettingsPanel({ currentUser }) {
       </div>
 
       {/* Environment Diagnostics Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${isSuperAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-2'} gap-4`}>
         {/* Platform Card */}
         <div className="p-4 rounded-2xl border border-border-default bg-surface space-y-2">
           <div className="flex items-center gap-2 text-text-muted">
@@ -178,30 +179,35 @@ export default function AppUpdateSettingsPanel({ currentUser }) {
           <div className="text-caption text-text-muted">Zana POS Mobile Build</div>
         </div>
 
-        {/* Update Channel */}
-        <div className="p-4 rounded-2xl border border-border-default bg-surface space-y-2">
-          <div className="flex items-center gap-2 text-text-muted">
-            <CloudArrowUpIcon className="h-5 w-5 text-sky-500" />
-            <span className="text-caption font-semibold uppercase tracking-wider">Delivery Mode</span>
-          </div>
-          <div className="text-small font-bold text-text-primary">
-            {isNativeApp() ? 'Live Over-The-Air (OTA)' : 'Cloud Continuous Delivery'}
-          </div>
-          <div className="text-caption text-text-muted">Direct bundle deployment</div>
-        </div>
+        {/* Super-admin only diagnostics: Delivery Mode & Server Status */}
+        {isSuperAdmin && (
+          <>
+            {/* Update Channel */}
+            <div className="p-4 rounded-2xl border border-border-default bg-surface space-y-2">
+              <div className="flex items-center gap-2 text-text-muted">
+                <CloudArrowUpIcon className="h-5 w-5 text-sky-500" />
+                <span className="text-caption font-semibold uppercase tracking-wider">Delivery Mode</span>
+              </div>
+              <div className="text-small font-bold text-text-primary">
+                {isNativeApp() ? 'Live Over-The-Air (OTA)' : 'Cloud Continuous Delivery'}
+              </div>
+              <div className="text-caption text-text-muted">Direct bundle deployment</div>
+            </div>
 
-        {/* Cloud Backend Server */}
-        <div className="p-4 rounded-2xl border border-border-default bg-surface space-y-2">
-          <div className="flex items-center gap-2 text-text-muted">
-            <ServerStackIcon className="h-5 w-5 text-indigo-500" />
-            <span className="text-caption font-semibold uppercase tracking-wider">Server Status</span>
-          </div>
-          <div className="text-small font-bold text-text-primary flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Online</span>
-          </div>
-          <div className="text-caption text-text-muted truncate">zena-pos.onrender.com</div>
-        </div>
+            {/* Cloud Backend Server */}
+            <div className="p-4 rounded-2xl border border-border-default bg-surface space-y-2">
+              <div className="flex items-center gap-2 text-text-muted">
+                <ServerStackIcon className="h-5 w-5 text-indigo-500" />
+                <span className="text-caption font-semibold uppercase tracking-wider">Server Status</span>
+              </div>
+              <div className="text-small font-bold text-text-primary flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span>Online</span>
+              </div>
+              <div className="text-caption text-text-muted truncate">zena-pos.onrender.com</div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Main Check for Updates Action Card */}
@@ -345,7 +351,10 @@ export default function AppUpdateSettingsPanel({ currentUser }) {
             </p>
           </div>
 
-          <label className="touch-target relative inline-flex items-center cursor-pointer shrink-0">
+          <label
+            htmlFor="toggle-auto-update"
+            className="touch-target inline-flex items-center cursor-pointer shrink-0 select-none"
+          >
             <input
               id="toggle-auto-update"
               type="checkbox"
@@ -353,7 +362,13 @@ export default function AppUpdateSettingsPanel({ currentUser }) {
               onChange={handleToggleAutoUpdate}
               className="sr-only peer"
             />
-            <div className="w-11 h-6 bg-surface-3 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-primary/30 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border-default after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary" />
+            <div className="relative w-11 h-6 bg-surface-3 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-primary/30 rounded-full peer peer-checked:bg-primary transition-colors">
+              <span
+                className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow-sm border border-border-default transition-transform duration-200 ease-in-out ${
+                  autoUpdate ? 'translate-x-5 border-white' : 'translate-x-0'
+                }`}
+              />
+            </div>
           </label>
         </div>
 

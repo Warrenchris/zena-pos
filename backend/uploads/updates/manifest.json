@@ -1,7 +1,8 @@
 {
-  "version": "1.0.1",
-  "bundleUrl": "/uploads/updates/bundle-1.0.1.zip",
-  "releaseNotes": "Mobile Settings Redesign and Update Checker",
+  "version": "1.0.2",
+  "bundleUrl": "/uploads/updates/bundle-1.0.2.zip",
+  "checksum": "7035961eec4ae36b3dc5a3b352dacf515eedd0a5748c7f1a38243d0e63d27f01",
+  "releaseNotes": "Fix toggle switch styling, hide technical diagnostics for non-superadmin, and add SHA-256 bundle verification",
   "mandatory": false,
-  "updatedAt": "2026-11-20T14:02:44.868Z"
+  "updatedAt": "2026-11-20T14:42:46.863Z"
 }

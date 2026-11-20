@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 // Resolve archiver from backend/node_modules
 let archiver;
@@ -54,17 +55,22 @@ const archive = archiver('zip', { zlib: { level: 9 } });
 
 output.on('close', () => {
   const sizeBytes = archive.pointer();
+  const fileBuffer = fs.readFileSync(zipFilePath);
+  const checksum = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+
   console.log(`\n========================================`);
   console.log(`OTA Bundle Built Successfully!`);
   console.log(`========================================`);
   console.log(`Version:       ${version}`);
   console.log(`File:          ${zipFilePath}`);
   console.log(`Size:          ${(sizeBytes / (1024 * 1024)).toFixed(2)} MB (${sizeBytes} bytes)`);
+  console.log(`SHA-256:       ${checksum}`);
 
   // Write manifest.json
   const manifest = {
     version,
     bundleUrl: `/uploads/updates/${zipFileName}`,
+    checksum,
     releaseNotes,
     mandatory: false,
     updatedAt: new Date().toISOString(),
