@@ -33,11 +33,13 @@ import {
   TicketIcon,
   InboxIcon,
   SignalIcon,
-  PencilSquareIcon
+  PencilSquareIcon,
+  ArrowPathIcon
 } from '@heroicons/react/24/outline';
 import api, { couponsAPI } from '../services/api';
 import cashierAPI from '../services/cashierAPI';
 import CustomerModal from '../components/CustomerModal';
+import { openAppUpdateModal } from '../components/modals/AppUpdateModal';
 import { WALK_IN_CUSTOMER_NAME } from '../constants/customer';
 import PaymentModal from '../components/PaymentModal';
 import SaleCompleteModal from '../components/SaleCompleteModal';
@@ -1372,7 +1374,7 @@ export default function CashierDashboard() {
                     Fast, secure, and reliable POS processing. Start a new transaction to begin selling immediately.
                   </p>
 
-                  <div className="pt-2">
+                  <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                     <Button
                       variant="primary"
                       size="lg"
@@ -1381,6 +1383,15 @@ export default function CashierDashboard() {
                       className="px-8 py-3.5 text-body font-bold rounded-2xl shadow-lg hover:scale-105 transition-transform"
                     >
                       Start New Sale
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      leftIcon={ArrowPathIcon}
+                      onClick={openAppUpdateModal}
+                      className="px-6 py-3.5 text-body font-medium rounded-2xl bg-surface/80 hover:bg-surface border-border-default shadow-sm"
+                    >
+                      Check for Updates
                     </Button>
                   </div>
                 </div>

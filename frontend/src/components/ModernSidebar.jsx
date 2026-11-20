@@ -41,8 +41,10 @@ import {
   ChartBarIcon,
   ChevronLeftIcon,
   ChevronRightIcon as CollapseRightIcon,
-  ArrowRightOnRectangleIcon
+  ArrowRightOnRectangleIcon,
+  ArrowPathIcon
 } from '@heroicons/react/24/outline';
+import { openAppUpdateModal } from './modals/AppUpdateModal';
 
 const ModernSidebar = ({
   isOpen,
@@ -154,7 +156,8 @@ const ModernSidebar = ({
       items: [
         { name: 'POS Terminal', path: '/dashboard', icon: ShoppingCartIcon },
         { name: 'My Sales', path: '/my-sales', icon: BanknotesIcon },
-        { name: 'Products Catalog', path: '/products', icon: CubeIcon }
+        { name: 'Products Catalog', path: '/products', icon: CubeIcon },
+        { name: 'App Updates', onClick: openAppUpdateModal, icon: ArrowPathIcon },
       ]
     },
     {
@@ -273,6 +276,47 @@ const ModernSidebar = ({
   };
 
   const renderNavItem = (item, sectionTitle) => {
+    if (item.onClick) {
+      if (isCollapsed && isDesktop) {
+        const isItemHovered = hoveredTooltip?.name === item.name;
+        return (
+          <div key={item.name} className="flex justify-center my-1">
+            <button
+              type="button"
+              onClick={item.onClick}
+              aria-label={item.name}
+              title={item.name}
+              aria-describedby={isItemHovered ? 'sidebar-collapsed-tooltip' : undefined}
+              onMouseEnter={(e) => handleItemHover(e, item, sectionTitle)}
+              onMouseLeave={handleItemLeave}
+              onFocus={(e) => handleItemHover(e, item, sectionTitle)}
+              onBlur={handleItemLeave}
+              className="flex items-center justify-center w-10 h-10 rounded-xl transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 text-text-secondary hover:bg-surface-2 hover:text-text-primary"
+            >
+              <item.icon className="h-5 w-5 shrink-0" />
+            </button>
+          </div>
+        );
+      }
+
+      return (
+        <button
+          key={item.name}
+          type="button"
+          onClick={() => {
+            handleNavClick();
+            item.onClick();
+          }}
+          className="w-full group relative flex items-center px-3 py-2 text-small rounded-xl transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 text-text-secondary hover:bg-surface-2 hover:text-text-primary font-normal text-left"
+        >
+          <item.icon
+            className="mr-3 shrink-0 h-5 w-5 transition-colors duration-150 text-text-muted group-hover:text-text-secondary"
+          />
+          <span className="truncate">{item.name}</span>
+        </button>
+      );
+    }
+
     const active = isActive(item.path);
 
     if (isCollapsed && isDesktop) {
@@ -491,6 +535,19 @@ const ModernSidebar = ({
           {/* Mobile-only Account & Logout Actions */}
           {!isDesktop && (
             <div className="mt-3 pt-2.5 border-t border-border-default/60 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose?.();
+                  openAppUpdateModal();
+                }}
+                className="flex-1 touch-target flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-caption font-semibold text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors border border-border-default/60"
+                title="Check for App Updates"
+                aria-label="Check for App Updates"
+              >
+                <ArrowPathIcon className="h-4 w-4" />
+                <span>Updates</span>
+              </button>
               {canManageSettings && (
                 <Link
                   to="/settings"
@@ -504,7 +561,7 @@ const ModernSidebar = ({
               <button
                 type="button"
                 onClick={handleLogout}
-                className={`${canManageSettings ? '' : 'flex-1'} touch-target flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-caption font-semibold text-danger hover:bg-danger/10 transition-colors border border-danger/20`}
+                className="flex-1 touch-target flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-caption font-semibold text-danger hover:bg-danger/10 transition-colors border border-danger/20"
                 title="Sign Out"
                 aria-label="Sign Out"
               >

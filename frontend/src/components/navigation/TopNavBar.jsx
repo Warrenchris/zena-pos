@@ -8,6 +8,7 @@ import {
   MagnifyingGlassIcon,
   Squares2X2Icon,
   ArrowRightOnRectangleIcon,
+  ArrowPathIcon,
   UserIcon,
   SunIcon,
   MoonIcon,
@@ -18,6 +19,7 @@ import NotificationDropdown from '../NotificationDropdown';
 import BranchSwitcher from './BranchSwitcher';
 import { useTheme } from '../../providers/ThemeProvider';
 import { isManagerTier } from '../../utils/roles';
+import { openAppUpdateModal } from '../modals/AppUpdateModal';
 
 const TopNavBar = ({ onMenuClick, className = '', isSidebarOpen }) => {
   const dispatch = useDispatch();
@@ -146,6 +148,18 @@ const TopNavBar = ({ onMenuClick, className = '', isSidebarOpen }) => {
                     )}
                   </Menu.Item>
                 )}
+                <Menu.Item>
+                  {({ active }) => (
+                    <button
+                      type="button"
+                      onClick={openAppUpdateModal}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 text-small rounded-xl transition-colors ${active ? 'bg-surface-2 text-text-primary' : 'text-text-secondary'}`}
+                    >
+                      <ArrowPathIcon className="h-4 w-4 text-text-muted" />
+                      Check for Updates
+                    </button>
+                  )}
+                </Menu.Item>
                 <Menu.Item>
                   {({ active }) => (
                     <button onClick={handleLogout} className={`w-full flex items-center gap-2.5 px-3 py-2 text-small rounded-xl text-danger font-medium ${active ? 'bg-danger/10' : ''}`}>

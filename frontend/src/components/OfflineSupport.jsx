@@ -5,6 +5,7 @@ import useOnlineStatus from '../hooks/useOnlineStatus';
 import ConnectionBanner from './pwa/ConnectionBanner';
 import FailedSalesBanner from './pwa/FailedSalesBanner';
 import PwaUpdatePrompt from './pwa/PwaUpdatePrompt';
+import NativeUpdatePrompt from './pwa/NativeUpdatePrompt';
 import { clearCatalogs, shopKeyFor, syncCatalog } from '../offline/catalog';
 import { installCatalogFallback } from '../offline/catalogFallback';
 import { listQueue } from '../offline/salesQueue';
@@ -98,6 +99,7 @@ export default function OfflineSupport() {
     <>
       <ConnectionBanner />
       <PwaUpdatePrompt />
+      <NativeUpdatePrompt />
       <FailedSalesBanner />
     </>
   );

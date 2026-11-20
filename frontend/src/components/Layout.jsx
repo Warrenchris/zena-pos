@@ -10,6 +10,7 @@ import SubscriptionBanner from './SubscriptionBanner';
 import PlatformHoldBanner from './PlatformHoldBanner';
 import EmailVerificationBanner from './EmailVerificationBanner';
 import InactiveShopModal from './InactiveShopModal';
+import AppUpdateModal from './modals/AppUpdateModal';
 
 const Shell = ({ children }) => (
   <div className="min-h-screen bg-app text-text-primary font-sans antialiased selection:bg-primary/10 selection:text-primary transition-colors duration-200">
@@ -115,6 +116,7 @@ export default function Layout() {
         <SubscriptionBanner />
         <EmailVerificationBanner />
         <InactiveShopModal />
+        <AppUpdateModal />
         <TopNavBar
           onMenuClick={() => setSidebarOpen(true)}
           isSidebarOpen={sidebarOpen}
