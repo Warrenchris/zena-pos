@@ -100,7 +100,7 @@ export default function AdminSales() {
       limit: 10,
       ...queryParams
     }));
-    dispatch(fetchSalesStatistics(queryParams));
+    dispatch(fetchSalesStatistics({ ...queryParams, includePaymentBreakdown: true }));
   }, [dispatch, currentPage, filters, debouncedSearchQuery]);
 
   useEffect(() => {
@@ -124,7 +124,7 @@ export default function AdminSales() {
           limit: 10,
           ...queryParams
         })).unwrap(),
-        dispatch(fetchSalesStatistics(queryParams)).unwrap()
+        dispatch(fetchSalesStatistics({ ...queryParams, includePaymentBreakdown: true })).unwrap()
       ]);
       showToast?.('Sales orders refreshed', 'success');
     } catch {

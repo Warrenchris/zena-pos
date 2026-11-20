@@ -407,10 +407,11 @@ describe('Phase 7A: Billing Notifications & Lifecycle Emails Suite', () => {
     it('should NOT dispatch a second email for the same (organizationId, eventType, periodKey)', async () => {
       const sendRenewalSpy = jest.spyOn(emailService, 'sendRenewalDueEmail').mockResolvedValue({ messageId: 'msg-idempotency-1' });
 
-      const periodKey = '2026-11-20';
+      const futureEnd = new Date(Date.now() + 7 * 86400000);
+      const periodKey = futureEnd.toISOString().split('T')[0];
       await subscription.update({
         status: 'active',
-        currentPeriodEnd: new Date('2026-11-20T00:00:00Z')
+        currentPeriodEnd: futureEnd
       });
 
       // First call

@@ -1362,7 +1362,7 @@ exports.getCashierStats = async (req, res) => {
 // Get sales statistics
 exports.getSalesStatistics = async (req, res) => {
   try {
-    const { startDate, endDate, cashierId, paymentStatus, paymentMethod, search } = req.query;
+    const { startDate, endDate, cashierId, paymentStatus, paymentMethod, search, includePaymentBreakdown } = req.query;
 
     const baseWhere = {
       shopId: req.user.shopId
@@ -1461,75 +1461,91 @@ exports.getSalesStatistics = async (req, res) => {
     const whereClause = withSaleFilter(baseWhere, REALIZED_SALE_FILTER);
     const netTotalExpr = `GREATEST(0, total - COALESCE((SELECT SUM(amount) FROM SaleRefunds WHERE SaleRefunds.saleId = Sale.id AND SaleRefunds.status = 'processed'), 0))`;
 
-    const [statsResult, totalOrders, paymentRows] = await Promise.all([
-      Sale.findOne({
-        where: whereClause,
-        attributes: [
-          [sequelize.fn('COUNT', sequelize.col('id')), 'totalSales'],
-          [sequelize.literal(`COALESCE(SUM(${netTotalExpr}), 0)`), 'totalRevenue'],
-          [sequelize.literal(`COALESCE(AVG(${netTotalExpr}), 0)`), 'averageTicket']
-        ],
-        raw: true
-      }),
-      Sale.count({ where: baseWhere }),
-      Sale.findAll({
-        where: baseWhere,
-        attributes: [
-          'paymentMethod',
-          'saleStatus',
-          'status',
-          [sequelize.fn('COUNT', sequelize.col('id')), 'count']
-        ],
-        group: ['paymentMethod', 'saleStatus', 'status'],
-        raw: true
-      })
-    ]);
+    const statsPromise = Sale.findOne({
+      where: whereClause,
+      attributes: [
+        [sequelize.fn('COUNT', sequelize.col('id')), 'totalSales'],
+        [sequelize.literal(`COALESCE(SUM(${netTotalExpr}), 0)`), 'totalRevenue'],
+        [sequelize.literal(`COALESCE(AVG(${netTotalExpr}), 0)`), 'averageTicket']
+      ],
+      raw: true
+    });
+
+    const shouldIncludeBreakdown = includePaymentBreakdown === 'true' || includePaymentBreakdown === true;
+
+    let statsResult;
+    let totalOrders;
+    let paymentRows;
+
+    if (shouldIncludeBreakdown) {
+      [statsResult, totalOrders, paymentRows] = await Promise.all([
+        statsPromise,
+        Sale.count({ where: baseWhere }),
+        Sale.findAll({
+          where: baseWhere,
+          attributes: [
+            'paymentMethod',
+            'saleStatus',
+            'status',
+            [sequelize.fn('COUNT', sequelize.col('id')), 'count']
+          ],
+          group: ['paymentMethod', 'saleStatus', 'status'],
+          raw: true
+        })
+      ]);
+    } else {
+      statsResult = await statsPromise;
+    }
 
     const totalSales = parseInt(statsResult?.totalSales || 0, 10);
     const totalRevenue = parseFloat(statsResult?.totalRevenue || 0);
     const averageTicket = parseFloat(statsResult?.averageTicket || 0);
 
-    const paymentBreakdown = {
-      cash: 0,
-      mobile: 0,
-      card: 0,
-      completed: 0,
-      pending: 0,
-      refunded: 0
-    };
-
-    if (Array.isArray(paymentRows)) {
-      paymentRows.forEach((row) => {
-        const count = parseInt(row.count || 0, 10);
-        const method = (row.paymentMethod || '').toUpperCase();
-        const saleStatus = (row.saleStatus || '').toLowerCase();
-        const status = (row.status || '').toLowerCase();
-
-        if (method.includes('CASH')) {
-          paymentBreakdown.cash += count;
-        } else if (method.includes('CARD')) {
-          paymentBreakdown.card += count;
-        } else {
-          paymentBreakdown.mobile += count;
-        }
-
-        if (saleStatus === 'completed' || status === 'completed') {
-          paymentBreakdown.completed += count;
-        } else if (saleStatus === 'pending' || status === 'pending') {
-          paymentBreakdown.pending += count;
-        } else if (saleStatus.includes('refund') || status.includes('refund')) {
-          paymentBreakdown.refunded += count;
-        }
-      });
-    }
-
-    res.json({
+    const response = {
       totalSales,
       totalRevenue,
-      averageTicket,
-      totalOrders,
-      paymentBreakdown
-    });
+      averageTicket
+    };
+
+    if (shouldIncludeBreakdown) {
+      response.totalOrders = totalOrders;
+      const paymentBreakdown = {
+        cash: 0,
+        mobile: 0,
+        card: 0,
+        completed: 0,
+        pending: 0,
+        refunded: 0
+      };
+
+      if (Array.isArray(paymentRows)) {
+        paymentRows.forEach((row) => {
+          const count = parseInt(row.count || 0, 10);
+          const method = (row.paymentMethod || '').toUpperCase();
+          const saleStatus = (row.saleStatus || '').toLowerCase();
+          const status = (row.status || '').toLowerCase();
+
+          if (method.includes('CASH')) {
+            paymentBreakdown.cash += count;
+          } else if (method.includes('CARD')) {
+            paymentBreakdown.card += count;
+          } else {
+            paymentBreakdown.mobile += count;
+          }
+
+          if (saleStatus === 'completed' || status === 'completed') {
+            paymentBreakdown.completed += count;
+          } else if (saleStatus === 'pending' || status === 'pending') {
+            paymentBreakdown.pending += count;
+          } else if (saleStatus.includes('refund') || status.includes('refund')) {
+            paymentBreakdown.refunded += count;
+          }
+        });
+      }
+      response.paymentBreakdown = paymentBreakdown;
+    }
+
+    res.json(response);
   } catch (error) {
     console.error('Sales statistics error:', error);
     res.status(500).json({ error: 'Failed to fetch sales statistics' });
