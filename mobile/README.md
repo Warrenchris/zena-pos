@@ -65,6 +65,23 @@ cannot reach the API on a real phone.
 
 Run `npm run prepare:android` again whenever the web app changes.
 
+## Over-The-Air (OTA) Live Updates
+
+The mobile app includes self-hosted Over-The-Air (OTA) live updating via `@capgo/capacitor-updater`. Once the APK is installed on devices, future web updates (React components, UI, cashier fixes) can be deployed directly over the air without having to reinstall the APK or wait for Google Play reviews.
+
+### Releasing an OTA Update
+1. From the repo root, run:
+   ```bash
+   npm run build:mobile-ota -- 1.0.2 "Release notes description"
+   # or from mobile/: npm run build:ota -- 1.0.2 "Release notes description"
+   ```
+2. This packages `frontend/dist` into `backend/uploads/updates/bundle-1.0.2.zip` and writes `backend/uploads/updates/manifest.json`.
+3. Deploy to Render (or publish via super-admin endpoint `POST /api/platform/app-updates/manifest`).
+4. Connected mobile apps download the update in the background when online and stage it safely:
+   - Cashiers can tap **"Update now"** between sales when prompted, or
+   - The update automatically activates on the next app restart.
+   - If a bundle fails JavaScript startup, it automatically rolls back to the safe factory version.
+
 ## Setting up a printer (what to tell cashiers)
 
 1. Switch the printer on and pair it in **Android Settings → Bluetooth** (PIN is usually `0000` or `1234`).

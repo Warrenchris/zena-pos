@@ -4,5 +4,12 @@
   "webDir": "../frontend/dist",
   "android": {
     "allowMixedContent": false
+  },
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": "off",
+      "appReadyTimeout": 15000
+    }
   }
 }
+

@@ -931,5 +931,9 @@ router.get('/organizations/:id/audit', async (req, res) => {
   }
 });
 
+const appUpdateController = require('../controllers/appUpdateController');
+router.get('/app-updates/manifest', appUpdateController.getAdminManifest);
+router.post('/app-updates/manifest', appUpdateController.publishAdminManifest);
+
 module.exports = router;
 

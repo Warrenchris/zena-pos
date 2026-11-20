@@ -8,11 +8,13 @@
     "sync": "cap sync android",
     "prepare:android": "npm run build:web && npm run sync",
     "open": "cap open android",
-    "run:android": "npm run prepare:android && cap run android"
+    "run:android": "npm run prepare:android && cap run android",
+    "build:ota": "npm run build:web && node ../scripts/build-mobile-ota.js"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",
     "@capacitor/core": "^8.5.2",
+    "@capgo/capacitor-updater": "^8.54.2",
     "zana-bluetooth-printer": "file:./plugins/zana-bluetooth-printer"
   },
   "devDependencies": {
