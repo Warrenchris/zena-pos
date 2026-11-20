@@ -102,15 +102,19 @@ const Sidebar = () => {
           </>
         )}
 
-        <div className="my-6 border-t border-gray-200 dark:border-gray-700" />
+        {!isCashier && (
+          <>
+            <div className="my-6 border-t border-gray-200 dark:border-gray-700" />
 
-        <NavItem
-          icon={FiSettings}
-          to="/settings"
-          isActive={location.pathname === '/settings'}
-        >
-          Settings
-        </NavItem>
+            <NavItem
+              icon={FiSettings}
+              to="/settings"
+              isActive={location.pathname === '/settings'}
+            >
+              Settings
+            </NavItem>
+          </>
+        )}
       </div>
     </nav>
   );

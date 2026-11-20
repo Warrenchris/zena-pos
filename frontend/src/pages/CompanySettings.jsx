@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useSelector } from 'react-redux'
+import { Navigate } from 'react-router-dom'
 import { shopAPI } from '../services/api'
+import { isManagerTier } from '../utils/roles'
 import PageHeader from '../components/ui/PageHeader'
 import Button from '../components/ui/Button'
 import {
@@ -16,6 +19,7 @@ import {
 } from '@heroicons/react/24/outline'
 
 export default function CompanySettings() {
+  const user = useSelector((state) => state.auth?.user);
   const [companyForm, setCompanyForm] = useState({
     name: '',
     address: '',
@@ -59,8 +63,10 @@ export default function CompanySettings() {
   }
 
   useEffect(() => {
-    fetchCompanyDetails()
-  }, [])
+    if (!user || isManagerTier(user.role)) {
+      fetchCompanyDetails()
+    }
+  }, [user])
 
   const onCompanyChange = (e) => {
     setCompanyForm({ ...companyForm, [e.target.name]: e.target.value })
@@ -102,6 +108,10 @@ export default function CompanySettings() {
     companyForm.kraPin !== initialForm.kraPin ||
     companyForm.registrationNumber !== initialForm.registrationNumber
   )
+
+  if (user && !isManagerTier(user.role)) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   if (loading) {
     return (

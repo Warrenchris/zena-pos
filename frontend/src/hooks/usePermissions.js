@@ -110,8 +110,6 @@ export const usePermissions = () => {
           { path: '/customers', label: 'Customers' },
           { path: '/invoices', label: 'Invoices' },
           { path: '/sales/returns', label: 'Sales Return' },
-          { path: '/settings', label: 'Settings' },
-          { path: '/billing', label: 'Billing & Plans' },
         ];
       default:
         return [];

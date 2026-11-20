@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { Navigate } from 'react-router-dom';
+import { isManagerTier } from '../utils/roles';
 import { 
   fetchSettings, 
   updateSettings, 
@@ -85,8 +87,10 @@ const Settings = () => {
 
   // Load settings on component mount
   useEffect(() => {
-    dispatch(fetchSettings());
-  }, [dispatch]);
+    if (!currentUser || isManagerTier(currentUser.role)) {
+      dispatch(fetchSettings());
+    }
+  }, [dispatch, currentUser]);
 
   // Initialize form data when settings are loaded
   useEffect(() => {
@@ -1401,6 +1405,10 @@ const Settings = () => {
         return renderGeneralSettings();
     }
   };
+
+  if (currentUser && !isManagerTier(currentUser.role)) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   if (loading && !settings) {
     return (

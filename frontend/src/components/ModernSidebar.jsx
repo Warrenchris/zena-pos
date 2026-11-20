@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { logout } from '../store/slices/authSlice';
+import { isManagerTier } from '../utils/roles';
 import BranchSwitcher from './navigation/BranchSwitcher';
 import { 
   HomeIcon,
@@ -61,6 +62,7 @@ const ModernSidebar = ({
   const [hoveredTooltip, setHoveredTooltip] = useState(null);
   const sidebarLabelId = useId();
   const closeButtonRef = useRef(null);
+  const canManageSettings = variant !== 'cashier' && (user?.role ? isManagerTier(user.role) : variant === 'admin');
 
   const handleLogout = () => {
     onClose?.();
@@ -163,14 +165,14 @@ const ModernSidebar = ({
         { name: 'Sales Returns', path: '/sales/returns', icon: ArrowUturnLeftIcon }
       ]
     },
-    {
-      title: 'Account',
-      items: [
-        { name: 'Settings', path: '/settings', icon: CogIcon },
-        // Billing: owner-only (non-owners land on a dead-end page)
-        ...(user?.orgRole === 'owner' ? [{ name: 'Billing & Plans', path: '/billing', icon: CreditCardIcon }] : []),
-      ]
-    }
+    ...(user?.orgRole === 'owner' ? [
+      {
+        title: 'Account',
+        items: [
+          { name: 'Billing & Plans', path: '/billing', icon: CreditCardIcon },
+        ]
+      }
+    ] : [])
   ];
 
   const sidebarSections = variant === 'admin' ? menuSections : cashierSections;
@@ -489,18 +491,20 @@ const ModernSidebar = ({
           {/* Mobile-only Account & Logout Actions */}
           {!isDesktop && (
             <div className="mt-3 pt-2.5 border-t border-border-default/60 flex items-center gap-2">
-              <Link
-                to="/settings"
-                onClick={handleNavClick}
-                className="flex-1 touch-target flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-caption font-semibold text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors border border-border-default/60"
-              >
-                <CogIcon className="h-4 w-4" />
-                <span>Settings</span>
-              </Link>
+              {canManageSettings && (
+                <Link
+                  to="/settings"
+                  onClick={handleNavClick}
+                  className="flex-1 touch-target flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-caption font-semibold text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors border border-border-default/60"
+                >
+                  <CogIcon className="h-4 w-4" />
+                  <span>Settings</span>
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={handleLogout}
-                className="touch-target flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-caption font-semibold text-danger hover:bg-danger/10 transition-colors border border-danger/20"
+                className={`${canManageSettings ? '' : 'flex-1'} touch-target flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-caption font-semibold text-danger hover:bg-danger/10 transition-colors border border-danger/20`}
                 title="Sign Out"
                 aria-label="Sign Out"
               >

@@ -17,6 +17,7 @@ import { logout } from '../../store/slices/authSlice';
 import NotificationDropdown from '../NotificationDropdown';
 import BranchSwitcher from './BranchSwitcher';
 import { useTheme } from '../../providers/ThemeProvider';
+import { isManagerTier } from '../../utils/roles';
 
 const TopNavBar = ({ onMenuClick, className = '', isSidebarOpen }) => {
   const dispatch = useDispatch();
@@ -135,14 +136,16 @@ const TopNavBar = ({ onMenuClick, className = '', isSidebarOpen }) => {
                   <p className="text-small font-semibold text-text-primary">{user?.name || 'User'}</p>
                   <p className="text-caption text-text-muted truncate">{user?.email}</p>
                 </div>
-                <Menu.Item>
-                  {({ active }) => (
-                    <Link to="/settings" className={`flex items-center gap-2.5 px-3 py-2 text-small rounded-xl ${active ? 'bg-surface-2 text-text-primary' : 'text-text-secondary'}`}>
-                      <UserIcon className="h-4 w-4 text-text-muted" />
-                      Profile & Settings
-                    </Link>
-                  )}
-                </Menu.Item>
+                {isManagerTier(user?.role) && (
+                  <Menu.Item>
+                    {({ active }) => (
+                      <Link to="/settings" className={`flex items-center gap-2.5 px-3 py-2 text-small rounded-xl ${active ? 'bg-surface-2 text-text-primary' : 'text-text-secondary'}`}>
+                        <UserIcon className="h-4 w-4 text-text-muted" />
+                        Profile & Settings
+                      </Link>
+                    )}
+                  </Menu.Item>
+                )}
                 <Menu.Item>
                   {({ active }) => (
                     <button onClick={handleLogout} className={`w-full flex items-center gap-2.5 px-3 py-2 text-small rounded-xl text-danger font-medium ${active ? 'bg-danger/10' : ''}`}>
