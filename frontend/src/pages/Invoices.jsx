@@ -38,6 +38,7 @@ import Table from '../components/ui/Table';
 import Badge from '../components/ui/Badge';
 import { WALK_IN_CUSTOMER_NAME } from '../constants/customer';
 import Modal from '../components/ui/Modal';
+import { usePermissions } from '../hooks/usePermissions';
 
 const getStatusVariant = (status) => {
   switch (status?.toLowerCase()) {
@@ -49,12 +50,14 @@ const getStatusVariant = (status) => {
     case 'overdue':
     case 'failed':
       return 'danger';
+    case 'canceled':
+      return 'neutral';
     default:
       return 'neutral';
   }
 };
 
-const InvoiceDetailDrawer = ({ invoice, isOpen, onClose, onDownload, onPrint }) => {
+const InvoiceDetailDrawer = ({ invoice, isOpen, onClose, onDownload, onPrint, onMarkPaid, canManageSales }) => {
   const { format: formatCurrency } = useCurrency();
 
   const handleDownload = () => {
@@ -86,6 +89,16 @@ const InvoiceDetailDrawer = ({ invoice, isOpen, onClose, onDownload, onPrint }) 
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+                  {canManageSales && invoice.status?.toLowerCase() === 'pending' && onMarkPaid && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => onMarkPaid(invoice)}
+                      className="text-caption"
+                    >
+                      Mark as Paid
+                    </Button>
+                  )}
                   <button
                     onClick={handlePrint}
                     className="touch-target inline-flex items-center justify-center p-2.5 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-2 transition-colors"
@@ -166,10 +179,12 @@ const InvoiceDetailDrawer = ({ invoice, isOpen, onClose, onDownload, onPrint }) 
                 </div>
 
                 <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-4 text-small">
-                  <div>
-                    <h4 className="text-caption font-semibold text-text-muted uppercase tracking-wider">Payment Method</h4>
-                    <p className="mt-1 font-medium text-text-primary capitalize">{invoice.paymentMethod || 'cash'}</p>
-                  </div>
+                  {invoice.status?.toLowerCase() === 'paid' && (
+                    <div>
+                      <h4 className="text-caption font-semibold text-text-muted uppercase tracking-wider">Payment Method</h4>
+                      <p className="mt-1 font-medium text-text-primary capitalize">{invoice.paymentMethod || 'cash'}</p>
+                    </div>
+                  )}
                   <div>
                     <h4 className="text-caption font-semibold text-text-muted uppercase tracking-wider">Issued By</h4>
                     <p className="mt-1 font-medium text-text-primary">{invoice.issuerName || 'System Admin'}</p>
@@ -185,6 +200,8 @@ const InvoiceDetailDrawer = ({ invoice, isOpen, onClose, onDownload, onPrint }) 
 };
 
 function InvoiceCreateModal({ open, onClose, onCreated }) {
+  const { hasPermission } = usePermissions();
+  const canManageSales = hasPermission('manage_sales');
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -193,7 +210,11 @@ function InvoiceCreateModal({ open, onClose, onCreated }) {
   useEffect(() => {
     if (open) {
       setLoading(true);
-      salesAPI.getAll({ limit: 50 })
+      const fetchSales = canManageSales
+        ? salesAPI.getAll({ limit: 50 })
+        : salesAPI.getMySales({ limit: 50 });
+
+      fetchSales
         .then((res) => {
           const list = res.data?.sales || res.data?.rows || (Array.isArray(res.data) ? res.data : []);
           setSales(list);
@@ -204,7 +225,7 @@ function InvoiceCreateModal({ open, onClose, onCreated }) {
         })
         .finally(() => setLoading(false));
     }
-  }, [open]);
+  }, [open, canManageSales]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -287,7 +308,7 @@ const normalizeInvoice = (inv) => {
     invoiceNumber: inv.invoiceNumber || inv.invoice_no || inv.ref || '',
     customerName: inv.customerName || inv.customer_name || customer.name || (inv.sale?.customerName) || WALK_IN_CUSTOMER_NAME,
     dateIssued: inv.dateIssued || inv.createdAt || new Date().toISOString(),
-    status: inv.status || 'Paid',
+    status: inv.status || 'pending',
     items: normalizedItems,
     subtotal: Number(subtotal) || 0,
     tax: Number(tax) || 0,
@@ -301,6 +322,8 @@ const normalizeInvoice = (inv) => {
 export default function Invoices() {
   const dispatch = useDispatch();
   const { format: formatCurrency } = useCurrency();
+  const { hasPermission } = usePermissions();
+  const canManageSales = hasPermission('manage_sales');
   const toast = useToast();
   const showToast = (type, message, title) => {
     if (toast?.showToast) {
@@ -320,6 +343,41 @@ export default function Invoices() {
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [searchInput, setSearchInput] = useState(filters.search || '');
+  const [markPaidInvoice, setMarkPaidInvoice] = useState(null);
+  const [markPaidPaymentMethod, setMarkPaidPaymentMethod] = useState('cash');
+  const [markPaidLoading, setMarkPaidLoading] = useState(false);
+
+  const handleOpenMarkPaidModal = (inv, e) => {
+    if (e && e.stopPropagation) e.stopPropagation();
+    setMarkPaidInvoice(inv);
+    setMarkPaidPaymentMethod('cash');
+  };
+
+  const handleConfirmMarkPaid = async (e) => {
+    e.preventDefault();
+    if (!markPaidInvoice) return;
+    setMarkPaidLoading(true);
+    try {
+      const res = await invoicesAPI.markPaid(markPaidInvoice.id, {
+        paymentMethod: markPaidPaymentMethod
+      });
+      showToast('success', `Invoice #${markPaidInvoice.invoiceNumber} marked as paid`);
+      setMarkPaidInvoice(null);
+      loadInvoices();
+      if (selectedInvoice && (selectedInvoice.id === markPaidInvoice.id)) {
+        if (res?.data) {
+          setSelectedInvoice(normalizeInvoice(res.data));
+        } else {
+          handleSelectInvoice(markPaidInvoice.id);
+        }
+      }
+    } catch (err) {
+      const msg = err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to mark invoice as paid';
+      showToast('error', msg);
+    } finally {
+      setMarkPaidLoading(false);
+    }
+  };
 
   // Debounced search to prevent spamming backend /api/invoices
   useEffect(() => {
@@ -440,6 +498,17 @@ export default function Invoices() {
       )
     },
     {
+      key: 'paymentMethod',
+      label: 'Payment Method',
+      render: (val, row) => (
+        row?.status?.toLowerCase() === 'paid' ? (
+          <span className="capitalize text-small text-text-secondary">{val || 'cash'}</span>
+        ) : (
+          <span className="text-text-muted text-small">—</span>
+        )
+      )
+    },
+    {
       key: 'total',
       label: 'Total',
       render: (val) => <span className="font-bold text-primary">{formatCurrency(val || 0)}</span>
@@ -449,6 +518,15 @@ export default function Invoices() {
       label: 'Actions',
       render: (_, row) => (
         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {canManageSales && row?.status?.toLowerCase() === 'pending' && (
+            <button
+              onClick={(e) => handleOpenMarkPaidModal(row, e)}
+              className="touch-target inline-flex items-center justify-center px-2 py-1 rounded-lg text-caption font-semibold bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+              title="Mark as Paid"
+            >
+              Mark as Paid
+            </button>
+          )}
           <button
             onClick={() => handleSelectInvoice(row.id)}
             className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
@@ -499,7 +577,7 @@ export default function Invoices() {
 
       {error && (
         <div role="alert" className="p-4 rounded-xl bg-danger/10 border border-danger/30 text-danger text-small">
-          {error}
+          {typeof error === 'string' ? error : (error?.error || error?.message || 'Failed to load invoices')}
         </div>
       )}
 
@@ -530,7 +608,7 @@ export default function Invoices() {
               <option value="all">All Statuses</option>
               <option value="paid">Paid</option>
               <option value="pending">Pending</option>
-              <option value="overdue">Overdue</option>
+              <option value="canceled">Canceled</option>
             </select>
           </div>
         </div>
@@ -561,6 +639,8 @@ export default function Invoices() {
         onClose={() => setSelectedInvoice(null)}
         onDownload={handleRowDownload}
         onPrint={handleRowPrint}
+        onMarkPaid={(inv) => handleOpenMarkPaidModal(inv)}
+        canManageSales={canManageSales}
       />
 
       {/* Create Modal */}
@@ -569,6 +649,55 @@ export default function Invoices() {
         onClose={() => setShowCreateModal(false)}
         onCreated={loadInvoices}
       />
+
+      {/* Mark as Paid Confirm Modal */}
+      {markPaidInvoice && (
+        <Modal
+          isOpen={Boolean(markPaidInvoice)}
+          onClose={() => {
+            if (!markPaidLoading) setMarkPaidInvoice(null);
+          }}
+          title="Mark Invoice as Paid"
+          description={`Record payment for invoice #${markPaidInvoice.invoiceNumber} (${formatCurrency(markPaidInvoice.total)}).`}
+        >
+          <form onSubmit={handleConfirmMarkPaid} className="space-y-4">
+            <div>
+              <label className="block text-caption font-semibold text-text-muted uppercase tracking-wider mb-1">
+                Payment Method
+              </label>
+              <select
+                value={markPaidPaymentMethod}
+                onChange={(e) => setMarkPaidPaymentMethod(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-border-default text-text-primary text-body focus:ring-2 focus:ring-primary/30"
+              >
+                <option value="cash">Cash</option>
+                <option value="mobile">Mobile Money</option>
+                <option value="card">Card</option>
+                <option value="check">Check</option>
+              </select>
+            </div>
+            <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setMarkPaidInvoice(null)}
+                disabled={markPaidLoading}
+                className="w-full sm:w-auto min-h-[44px]"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={markPaidLoading}
+                className="w-full sm:w-auto min-h-[44px]"
+              >
+                Confirm Payment
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -9,7 +9,11 @@ export const fetchInvoices = createAsyncThunk(
       const response = await api.get('/api/invoices', { params });
       return response.data;
     } catch (error) {
-      return rejectWithValue(error.response?.data || 'Failed to fetch invoices');
+      const data = error.response?.data;
+      const message = typeof data === 'string'
+        ? data
+        : (data?.error || data?.message || error.message || 'Failed to fetch invoices');
+      return rejectWithValue(message);
     }
   }
 );
@@ -22,7 +26,11 @@ export const fetchInvoiceById = createAsyncThunk(
       const response = await api.get(`/api/invoices/${id}`);
       return response.data;
     } catch (error) {
-      return rejectWithValue(error.response?.data || 'Failed to fetch invoice');
+      const data = error.response?.data;
+      const message = typeof data === 'string'
+        ? data
+        : (data?.error || data?.message || error.message || 'Failed to fetch invoice');
+      return rejectWithValue(message);
     }
   }
 );
@@ -75,7 +83,9 @@ const invoicesSlice = createSlice({
       })
       .addCase(fetchInvoices.rejected, (state, action) => {
         state.loading = false;
-        state.error = action.payload || 'Failed to fetch invoices';
+        state.error = typeof action.payload === 'string'
+          ? action.payload
+          : (action.payload?.error || action.payload?.message || action.error?.message || 'Failed to fetch invoices');
       })
       // Handle fetchInvoiceById
       .addCase(fetchInvoiceById.pending, (state) => {
@@ -88,7 +98,9 @@ const invoicesSlice = createSlice({
       })
       .addCase(fetchInvoiceById.rejected, (state, action) => {
         state.loading = false;
-        state.error = action.payload || 'Failed to fetch invoice';
+        state.error = typeof action.payload === 'string'
+          ? action.payload
+          : (action.payload?.error || action.payload?.message || action.error?.message || 'Failed to fetch invoice');
       });
   },
 });

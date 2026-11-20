@@ -13,6 +13,9 @@ export const invoicesAPI = {
   // Update an invoice
   update: (id, data) => api.put(`/api/invoices/${id}`, data),
   
+  // Mark invoice as paid
+  markPaid: (id, data) => api.post(`/api/invoices/${id}/mark-paid`, data),
+  
   // Delete an invoice
   delete: (id) => api.delete(`/api/invoices/${id}`),
   
