@@ -15,9 +15,17 @@ process.env.REDIS_DB = process.env.TEST_REDIS_DB || '1';
 
 const crypto = require('crypto');
 
-// Only generate if a real key isn't already present in the environment.
-const existingKey = (process.env.JWT_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
-const hasRealKey = existingKey.includes('-----BEGIN');
+// Only use an existing key if it can be parsed as a valid asymmetric key.
+let hasRealKey = false;
+try {
+  const existingKey = (process.env.JWT_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
+  if (existingKey.includes('-----BEGIN')) {
+    crypto.createPrivateKey(existingKey);
+    hasRealKey = true;
+  }
+} catch {
+  hasRealKey = false;
+}
 
 if (!hasRealKey) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {

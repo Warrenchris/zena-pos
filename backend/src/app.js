@@ -220,6 +220,7 @@ app.use('/api/billing', billingRoutes);
 app.use('/api/transfers', transferRoutes);
 app.use('/api/platform', platformRoutes);
 app.use('/api/public', publicRoutes);
+app.use('/public', publicRoutes);
 
 const errorHandler = require('./middleware/errorHandler');
 app.use(errorHandler);

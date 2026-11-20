@@ -38,11 +38,13 @@ import {
   ReceiptPercentIcon,
   PhotoIcon,
   KeyIcon,
-  ArchiveBoxIcon
+  ArchiveBoxIcon,
+  ArrowPathIcon
 } from '@heroicons/react/24/outline';
 
 import RolePermissionMatrix from '../components/RolePermissionMatrix';
 import PrinterSettingsPanel from '../components/printing/PrinterSettingsPanel';
+import AppUpdateSettingsPanel from '../components/settings/AppUpdateSettingsPanel';
 
 const Settings = () => {
   const dispatch = useDispatch();
@@ -293,6 +295,7 @@ const Settings = () => {
       : []),
     { id: 'backup', name: 'Data & Backup', icon: CloudArrowUpIcon },
     { id: 'users', name: 'User Management', icon: UsersIcon },
+    { id: 'updates', name: 'App Updates', icon: ArrowPathIcon },
   ];
 
   const renderGeneralSettings = () => (
@@ -490,6 +493,26 @@ const Settings = () => {
           <option value="dark" className="bg-surface text-text-primary">Dark</option>
           <option value="system" className="bg-surface text-text-primary">System</option>
         </select>
+      </div>
+
+      {/* App Version & Updates Quick Jump */}
+      <div className="pt-4 border-t border-border-default flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-surface-2 border border-border-default">
+        <div className="flex items-center gap-3">
+          <div className="p-2 rounded-lg bg-primary/10 text-primary">
+            <ArrowPathIcon className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="text-small font-semibold text-text-primary">App Version & Updates</div>
+            <div className="text-caption text-text-muted">Check for live Over-The-Air (OTA) updates and view system release details</div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setActiveTab('updates')}
+          className="px-4 py-2 text-small font-semibold text-primary hover:text-primary-hover bg-primary/10 hover:bg-primary/20 rounded-xl transition-all self-start sm:self-auto"
+        >
+          Check for Updates
+        </button>
       </div>
     </div>
   );
@@ -1401,6 +1424,8 @@ const Settings = () => {
         return renderBackupSettings();
       case 'users':
         return renderUserManagementSettings();
+      case 'updates':
+        return <AppUpdateSettingsPanel currentUser={currentUser} />;
       default:
         return renderGeneralSettings();
     }
@@ -1494,38 +1519,40 @@ const Settings = () => {
               {renderTabContent()}
             </div>
 
-            {/* Action Footer Buttons */}
-            <div className="mt-8 pt-6 border-t border-border-default flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <button
-                type="button"
-                onClick={() => setShowResetConfirm(true)}
-                className="w-full sm:w-auto min-h-11 px-4 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-danger bg-danger-muted border border-danger-border hover:bg-danger/10 transition-all shadow-2xs"
-              >
-                Reset to Defaults
-              </button>
+            {/* Action Footer Buttons - Hidden for tabs with their own dedicated action flows */}
+            {activeTab !== 'updates' && activeTab !== 'permissions' && (
+              <div className="mt-8 pt-6 border-t border-border-default flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <button
+                  type="button"
+                  onClick={() => setShowResetConfirm(true)}
+                  className="w-full sm:w-auto min-h-11 px-4 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-danger bg-danger-muted border border-danger-border hover:bg-danger/10 transition-all shadow-2xs"
+                >
+                  Reset to Defaults
+                </button>
 
-              <div className="w-full sm:w-auto flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-3 self-stretch sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFormData(settings);
-                    setHasChanges(false);
-                  }}
-                  disabled={!hasChanges}
-                  className="w-full sm:w-auto min-h-11 px-4 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-text-primary bg-surface border border-border-default hover:bg-surface-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSave}
-                  disabled={!hasChanges || saveStatus === 'saving'}
-                  className="w-full sm:w-auto min-h-11 px-5 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-white bg-primary hover:bg-primary-hover active:bg-primary-active transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
-                >
-                  {saveStatus === 'saving' ? 'Saving...' : 'Save Changes'}
-                </button>
+                <div className="w-full sm:w-auto flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-3 self-stretch sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormData(settings);
+                      setHasChanges(false);
+                    }}
+                    disabled={!hasChanges}
+                    className="w-full sm:w-auto min-h-11 px-4 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-text-primary bg-surface border border-border-default hover:bg-surface-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={!hasChanges || saveStatus === 'saving'}
+                    className="w-full sm:w-auto min-h-11 px-5 inline-flex items-center justify-center gap-2 rounded-xl text-small font-semibold text-white bg-primary hover:bg-primary-hover active:bg-primary-active transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+                  >
+                    {saveStatus === 'saving' ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>

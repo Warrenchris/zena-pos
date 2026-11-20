@@ -621,5 +621,11 @@ export const activityAPI = {
   getAll: (params) => api.get('/api/activity', { params }),
 };
 
+export const appUpdateAPI = {
+  getLatest: () => api.get('/public/app-updates/latest').catch(() => api.get('/api/public/app-updates/latest')),
+  getAdminManifest: () => api.get('/api/platform/app-updates/manifest'),
+  publishAdminManifest: (payload) => api.post('/api/platform/app-updates/manifest', payload),
+};
+
 export { coerceMoney, coerceMoneyFields };
 export default api;
