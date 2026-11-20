@@ -69,7 +69,7 @@ async function getLatestUpdate(req, res) {
       bundleUrl,
       checksum: manifest.checksum || null,
       releaseNotes: manifest.releaseNotes || '',
-      mandatory: Boolean(mandatory),
+      mandatory: Boolean(manifest.mandatory),
       updatedAt: manifest.updatedAt || null,
     });
   } catch (error) {
