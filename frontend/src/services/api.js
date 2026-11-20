@@ -5,7 +5,7 @@ import { coerceMoney, coerceMoneyFields } from '../utils/money';
 
 // Safely read Vite / Node env var without throwing in browser (where
 // `process` is undefined) or in Jest (where `import.meta` is not parsed by Babel).
-const rawUrl =
+const envUrl =
   (typeof process !== 'undefined' && process.env && process.env.VITE_API_URL) ||
   (() => {
     try {
@@ -13,8 +13,21 @@ const rawUrl =
     } catch {
       return null;
     }
-  })() ||
-  'http://localhost:3000';
+  })();
+
+// Detect if running inside a native mobile app shell (Capacitor on Android/iOS)
+const isNative = typeof window !== 'undefined' && Boolean(
+  window.Capacitor &&
+  typeof window.Capacitor.isNativePlatform === 'function' &&
+  window.Capacitor.isNativePlatform()
+);
+
+// In native mobile apps (Android/iOS), localhost points to the physical phone itself,
+// which has no backend server. Default to the production Render backend when running natively
+// unless an explicit remote URL is supplied.
+const PRODUCTION_API_URL = 'https://zena-pos.onrender.com';
+const defaultUrl = isNative ? PRODUCTION_API_URL : 'http://localhost:3000';
+const rawUrl = (!envUrl || (isNative && envUrl.includes('localhost'))) ? defaultUrl : envUrl;
 const baseURL = rawUrl.replace(/\/api\/?$/, '').replace(/\/+$/, '');
 
 logger.info('🚀 API Service initialized with baseURL:', baseURL);

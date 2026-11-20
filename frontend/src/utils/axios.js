@@ -1,8 +1,14 @@
 import axios from 'axios';
 
+const envUrl = import.meta.env?.VITE_API_URL;
+const isNative = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
+const PRODUCTION_API_URL = 'https://zena-pos.onrender.com';
+const defaultUrl = isNative ? PRODUCTION_API_URL : 'http://localhost:3000';
+const resolvedBaseUrl = (!envUrl || (isNative && envUrl.includes('localhost'))) ? defaultUrl : envUrl;
+
 // Create axios instance with custom config
 const instance = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000',
+  baseURL: resolvedBaseUrl,
   headers: {
     'Content-Type': 'application/json',
     'Accept': 'application/json',

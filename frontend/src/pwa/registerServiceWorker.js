@@ -1,4 +1,4 @@
-import { isNativeAndroid } from '../utils/capacitorEnv';
+import { isNativeApp } from '../utils/capacitorEnv';
 import { checkAndDownloadNativeUpdate } from '../utils/nativeUpdater';
 import api from '../services/api';
 
@@ -10,7 +10,7 @@ import api from '../services/api';
  *   connection. New versions are NOT applied automatically: a cashier in the middle of a sale must not have
  *   the page reload under them. Instead `needRefresh` becomes true and the update prompt lets them choose.
  *
- * For Native Android (Capacitor):
+ * For Native Mobile (Android & iOS Capacitor shells):
  *   Checks for Over-The-Air (OTA) live updates from the backend in the background. When a new bundle is
  *   downloaded, it stages it for next cold launch and emits `needRefresh: true` so the same safe prompt
  *   lets the cashier choose whether to reload immediately or let it activate on next app restart.
@@ -54,8 +54,8 @@ export async function applyPwaUpdate() {
  * @returns {Promise<Function|null>}
  */
 export async function registerServiceWorker({ importRegister = () => import('virtual:pwa-register') } = {}) {
-  // Inside the native Android app shell, run background OTA update checks
-  if (isNativeAndroid()) {
+  // Inside native app shells (Android / iOS), run background OTA update checks
+  if (isNativeApp()) {
     const checkNative = () => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       checkAndDownloadNativeUpdate({

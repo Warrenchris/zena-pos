@@ -1,18 +1,19 @@
-# Zana POS: Android app
+# Zana POS: Mobile apps (Android & iOS)
 
-The same React web app (`../frontend`) wrapped in a native Android shell with [Capacitor](https://capacitorjs.com),
-plus a small native plugin that prints receipts to **Bluetooth Classic (SPP) thermal printers**
-(`plugins/zana-bluetooth-printer`).
+The same React web app (`../frontend`) wrapped in native mobile shells with [Capacitor](https://capacitorjs.com):
+* **Android**: native shell with custom Bluetooth Classic receipt printing (`plugins/zana-bluetooth-printer`).
+* **iOS**: native shell supporting AirPrint, camera barcode scanning, and Over-The-Air (OTA) updates.
 
 ```
 mobile/
-  capacitor.config.json          app id, name, and where the built web app lives (../frontend/dist)
-  android/                       the generated Android Studio project (committed, as Capacitor recommends)
-  plugins/zana-bluetooth-printer native plugin: paired-printer list, connect, write ESC/POS bytes
+  capacitor.config.json          app id, name, and web assets config (../frontend/dist)
+  android/                       generated Android Studio project (committed, per Capacitor guidelines)
+  ios/                           generated Xcode / Swift Package Manager project
+  plugins/zana-bluetooth-printer native Android plugin: paired-printer list, connect, write ESC/POS bytes
 ```
 
-The web build has no Capacitor dependency. Inside the app the web code finds the plugin through the
-`window.Capacitor` object the shell provides (`frontend/src/printing/adapters/nativeBluetooth.js`), so
+The web build has no Capacitor dependency. Inside the apps, the web code finds Capacitor plugins through the
+`window.Capacitor` object the shell provides (`frontend/src/utils/nativeUpdater.js` and `nativeBluetooth.js`), so
 `frontend` still builds and runs as a normal website.
 
 ## Requirements
@@ -64,6 +65,37 @@ Rebuild with an **https** `VITE_API_URL`. An APK built against `http://localhost
 cannot reach the API on a real phone.
 
 Run `npm run prepare:android` again whenever the web app changes.
+
+## iOS Build & Installation (Without a Mac)
+
+Because Apple requires macOS to compile iOS binaries locally, this repository includes an automated GitHub Actions cloud workflow (`.github/workflows/mobile-ios.yml`) that builds iOS packages on GitHub's Apple Silicon macOS cloud runners.
+
+### 1. Generating the iOS IPA in the Cloud
+1. Push your changes to GitHub `master` (or go to GitHub → **Actions** → **Mobile iOS Build** → **Run workflow**).
+2. The GitHub macOS runner automatically:
+   - Builds the production React frontend.
+   - Syncs the iOS project and Swift packages.
+   - Compiles the iOS release archive via `xcodebuild`.
+   - Packages and uploads **`ZanaPOS-unsigned.ipa`** as a downloadable artifact.
+3. Download the zipped artifact from the completed workflow run.
+
+### 2. Sideloading onto iPhone or iPad from Windows (Free, No Paid Apple Account)
+Apple requires every app running on an iOS device to be signed with an Apple certificate. You can sign and install it directly from your Windows PC using your free personal Apple ID:
+
+1. Download **Sideloadly** (free Windows app from [sideloadly.io](https://sideloadly.io)) or **AltStore**.
+2. Connect your iPhone or iPad to your Windows PC with a USB/Lightning cable.
+3. Open Sideloadly and drag `ZanaPOS-unsigned.ipa` into the Sideloadly window.
+4. Enter your personal Apple ID email and password (used to fetch Apple's free developer certificate).
+5. Click **Start**. Sideloadly will sign the IPA and install the Zana POS app onto your device.
+6. On your iPhone/iPad:
+   - Go to **Settings → General → VPN & Device Management**.
+   - Tap your Apple ID under "Developer App" and tap **Trust**.
+7. Open Zana POS from your home screen.
+
+> [!NOTE]
+> **Free personal Apple IDs expire after 7 days**, but because Zana POS includes **Over-The-Air (OTA) updates**, any future frontend bug fixes and cashier UI updates download and apply live over the air without needing to reinstall the IPA!
+
+---
 
 ## Over-The-Air (OTA) Live Updates
 

@@ -1,7 +1,12 @@
 import axios from 'axios';
 
-const rawBaseUrl = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
-const BASE_URL = rawBaseUrl.endsWith('/api') ? rawBaseUrl : `${rawBaseUrl}/api`;
+const envUrl = import.meta.env?.VITE_API_URL;
+const isNative = typeof window !== 'undefined' && Boolean(window.Capacitor?.isNativePlatform?.());
+const PRODUCTION_API_URL = 'https://zena-pos.onrender.com';
+const defaultUrl = isNative ? PRODUCTION_API_URL : 'http://localhost:3000';
+const rawBaseUrl = (!envUrl || (isNative && envUrl.includes('localhost'))) ? defaultUrl : envUrl;
+const cleanBaseUrl = rawBaseUrl.replace(/\/+$/, '');
+const BASE_URL = cleanBaseUrl.endsWith('/api') ? cleanBaseUrl : `${cleanBaseUrl}/api`;
 
 // Create axios instance with default config
 const axiosInstance = axios.create({

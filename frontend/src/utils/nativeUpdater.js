@@ -1,4 +1,4 @@
-import { isNativeAndroid } from './capacitorEnv';
+import { isNativeApp } from './capacitorEnv';
 
 export const PLUGIN_NAME = 'CapacitorUpdater';
 
@@ -6,13 +6,13 @@ let cachedFor = null;
 let cachedPlugin = null;
 
 /**
- * Access to the native CapacitorUpdater plugin (Android app only).
+ * Access to the native CapacitorUpdater plugin (Android and iOS native shells).
  * Accessed via window.Capacitor global so web builds have zero Capacitor dependencies.
  */
 export function getNativeUpdaterPlugin() {
   const cap = typeof window !== 'undefined' ? window.Capacitor : undefined;
   if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return null;
-  if (typeof cap.getPlatform === 'function' && cap.getPlatform() !== 'android') return null;
+  if (typeof cap.getPlatform === 'function' && cap.getPlatform() !== 'android' && cap.getPlatform() !== 'ios') return null;
 
   if (cachedFor === cap) return cachedPlugin;
   let plugin = null;
@@ -33,7 +33,7 @@ export function getNativeUpdaterPlugin() {
  * Crucial: Cancels the automatic 10-15s rollback timer on app start.
  */
 export async function notifyNativeAppReady() {
-  if (!isNativeAndroid()) return;
+  if (!isNativeApp()) return;
   const plugin = getNativeUpdaterPlugin();
   if (!plugin || typeof plugin.notifyAppReady !== 'function') return;
 
@@ -50,7 +50,7 @@ export async function notifyNativeAppReady() {
  * stages it for the next app launch, and invokes onUpdateAvailable if provided.
  */
 export async function checkAndDownloadNativeUpdate({ api, onUpdateAvailable } = {}) {
-  if (!isNativeAndroid()) return null;
+  if (!isNativeApp()) return null;
   const plugin = getNativeUpdaterPlugin();
   if (!plugin || typeof plugin.download !== 'function') return null;
 

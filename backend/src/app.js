@@ -120,12 +120,16 @@ if (process.env.NODE_ENV === 'production') {
 const requestLogger = require('./middleware/requestLogger');
 
 app.use(helmet());
-const allowedOrigins = process.env.ALLOWED_ORIGINS
-  ? process.env.ALLOWED_ORIGINS.split(',')
-  // https://localhost is the Android app's origin (Capacitor). Included in the dev-mode fallback
-  // so the app works out of the box; a deployment that sets ALLOWED_ORIGINS explicitly must add
-  // it itself (documented in mobile/README.md).
-  : [process.env.FRONTEND_URL || 'http://localhost:5173', 'https://localhost'];
+const configuredOrigins = process.env.ALLOWED_ORIGINS
+  ? process.env.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+  : [process.env.FRONTEND_URL || 'http://localhost:5173'];
+
+// Always permit native Capacitor mobile app origins: Android (https://localhost) and iOS (capacitor://localhost)
+const allowedOrigins = Array.from(new Set([
+  ...configuredOrigins,
+  'https://localhost',
+  'capacitor://localhost',
+]));
 
 app.use(cors({
   origin: allowedOrigins,

@@ -30,8 +30,13 @@ afterEach(() => {
 });
 
 describe('nativeUpdater', () => {
-  it('returns null when not in native Android', () => {
+  it('returns null when not in native app', () => {
     expect(getNativeUpdaterPlugin()).toBeNull();
+  });
+
+  it('works in iOS native shell as well as Android', () => {
+    const { plugin } = install({ getPlatform: () => 'ios' });
+    expect(getNativeUpdaterPlugin()).toBe(plugin);
   });
 
   it('notifies native layer on notifyNativeAppReady', async () => {
