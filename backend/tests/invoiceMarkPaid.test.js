@@ -26,9 +26,9 @@ function tokenFor(payload) {
 
 describe('Invoice Mark-Paid & Access Control Test Suite', () => {
   let orgA, orgB;
-  let shopA, shopB;
-  let cashierEmp, managerEmp, otherShopManagerEmp;
-  let cashierToken, managerToken, otherShopManagerToken;
+  let shopA, shopB, shopC;
+  let cashierEmp, managerEmp, otherOrgManagerEmp, sameOrgShopCManagerEmp;
+  let cashierToken, managerToken, otherOrgManagerToken, sameOrgShopCManagerToken;
   let cashierInvoice, managerInvoice;
 
   beforeAll(async () => {
@@ -122,7 +122,48 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
       isEmployee: true
     });
 
-    // Organization B & Shop B (Tenant Isolation)
+    // Shop C in the SAME Organization A (Same-Tenant Cross-Shop Isolation)
+    shopC = await Shop.create({
+      name: `Shop C ${ts}`,
+      organizationId: orgA.id,
+      active: true
+    });
+
+    sameOrgShopCManagerEmp = await Employee.create({
+      id: crypto.randomUUID(),
+      firstName: 'ShopCManager',
+      lastName: `User ${ts}`,
+      email: `shop-c-mgr-${ts}@example.com`,
+      password: 'password123',
+      position: 'manager',
+      role: 'manager',
+      salary: 60000,
+      status: 'active',
+      shopId: shopC.id
+    });
+
+    const shopCMgrMem = await OrganizationMembership.create({
+      organizationId: orgA.id,
+      employeeId: sameOrgShopCManagerEmp.id,
+      orgRole: 'member',
+      status: 'active'
+    });
+
+    await ShopAccess.create({
+      membershipId: shopCMgrMem.id,
+      shopId: shopC.id,
+      role: 'manager'
+    });
+
+    sameOrgShopCManagerToken = tokenFor({
+      id: sameOrgShopCManagerEmp.id,
+      role: 'manager',
+      shopId: shopC.id,
+      organizationId: orgA.id,
+      isEmployee: true
+    });
+
+    // Organization B & Shop B (Cross-Tenant Cross-Shop Isolation)
     orgB = await Organization.create({
       name: `Org B ${ts}`,
       slug: `org-b-${ts}`,
@@ -136,7 +177,7 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
       active: true
     });
 
-    otherShopManagerEmp = await Employee.create({
+    otherOrgManagerEmp = await Employee.create({
       id: crypto.randomUUID(),
       firstName: 'OtherManager',
       lastName: `User ${ts}`,
@@ -151,7 +192,7 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
 
     const otherMgrMem = await OrganizationMembership.create({
       organizationId: orgB.id,
-      employeeId: otherShopManagerEmp.id,
+      employeeId: otherOrgManagerEmp.id,
       orgRole: 'member',
       status: 'active'
     });
@@ -162,8 +203,8 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
       role: 'manager'
     });
 
-    otherShopManagerToken = tokenFor({
-      id: otherShopManagerEmp.id,
+    otherOrgManagerToken = tokenFor({
+      id: otherOrgManagerEmp.id,
       role: 'manager',
       shopId: shopB.id,
       organizationId: orgB.id,
@@ -225,7 +266,7 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
     expect(mgrNumbers).toContain(managerInvoice.invoiceNumber);
   });
 
-  // 2. cashier POST mark-paid -> 403
+  // 2. cashier POST mark-paid -> 403 (invoice stays pending, no audit row)
   test('cashier POST mark-paid -> 403', async () => {
     const res = await request(app)
       .post(`/api/invoices/${cashierInvoice.id}/mark-paid`)
@@ -234,6 +275,17 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
 
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('PERMISSION_DENIED');
+
+    const fresh = await Invoice.findByPk(cashierInvoice.id);
+    expect(fresh.status).toBe('pending');
+
+    const auditLogs = await ActivityLog.findAll({
+      where: {
+        action: 'MARK_INVOICE_PAID',
+        entityId: cashierInvoice.id
+      }
+    });
+    expect(auditLogs).toHaveLength(0);
   });
 
   // 3. manager mark-paid -> 200 with paymentDate set server-side and exactly one MARK_INVOICE_PAID audit row
@@ -257,7 +309,7 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
     expect(updated.paymentMethod).toBe('mobile');
     expect(updated.paymentDate).not.toBeNull();
 
-    // Verify exactly one MARK_INVOICE_PAID audit row
+    // Verify exactly one MARK_INVOICE_PAID audit row with actor & shop isolation assertions
     const auditLogs = await ActivityLog.findAll({
       where: {
         action: 'MARK_INVOICE_PAID',
@@ -265,11 +317,14 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
       }
     });
     expect(auditLogs).toHaveLength(1);
+    expect(auditLogs[0].performedByEmployee).toBe(managerEmp.id);
+    expect(auditLogs[0].userId).toBeNull();
+    expect(auditLogs[0].shopId).toBe(shopA.id);
     expect(auditLogs[0].details).toContain('mobile');
     expect(auditLogs[0].details).toContain(managerInvoice.invoiceNumber);
   });
 
-  // 4. repeat -> 200 with no second audit row and paymentMethod preserved
+  // 4. repeat -> 200 with no second audit row and paymentMethod & paymentDate preserved
   test('repeat mark-paid -> 200 with no second audit row and paymentMethod preserved (idempotent)', async () => {
     // First payment: mobile
     const res1 = await request(app)
@@ -279,6 +334,9 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
     expect(res1.status).toBe(200);
     expect(res1.body.paymentMethod).toBe('mobile');
 
+    const invoiceAfterFirst = await Invoice.findByPk(managerInvoice.id);
+    const dbPaymentDateFirst = new Date(invoiceAfterFirst.paymentDate).getTime();
+
     // Repeated payment: attempts to send card
     const res2 = await request(app)
       .post(`/api/invoices/${managerInvoice.id}/mark-paid`)
@@ -287,11 +345,13 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
     expect(res2.status).toBe(200);
     expect(res2.body.status).toBe('paid');
     expect(res2.body.paymentMethod).toBe('mobile');
+    expect(new Date(res2.body.paymentDate).getTime()).toBe(dbPaymentDateFirst);
 
-    // Verify in database: paymentMethod stays mobile
+    // Verify in database: paymentMethod stays mobile and paymentDate is identical
     const freshInvoice = await Invoice.findByPk(managerInvoice.id);
     expect(freshInvoice.status).toBe('paid');
     expect(freshInvoice.paymentMethod).toBe('mobile');
+    expect(new Date(freshInvoice.paymentDate).getTime()).toBe(dbPaymentDateFirst);
 
     // Audit logs must still have exactly 1 row
     const auditLogs = await ActivityLog.findAll({
@@ -329,11 +389,27 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
     expect(res.body.error).toMatch(/cannot mark a canceled invoice as paid/i);
   });
 
-  // 6. other-shop manager -> 404 and invoice unchanged
-  test('other-shop manager -> 404 and invoice unchanged', async () => {
+  // 6a. same-org different-shop manager -> 404 and invoice unchanged
+  test('same-org different-shop manager -> 404 and invoice unchanged', async () => {
     const res = await request(app)
       .post(`/api/invoices/${managerInvoice.id}/mark-paid`)
-      .set('Authorization', otherShopManagerToken)
+      .set('Authorization', sameOrgShopCManagerToken)
+      .send({ paymentMethod: 'cash' });
+
+    expect(res.status).toBe(404);
+
+    // Verify invoice remains pending and untouched in DB
+    const fresh = await Invoice.findByPk(managerInvoice.id);
+    expect(fresh.status).toBe('pending');
+    expect(fresh.paymentDate).toBeNull();
+    expect(fresh.paymentMethod).toBe('cash');
+  });
+
+  // 6b. other-org shop manager -> 404 and invoice unchanged
+  test('other-org shop manager -> 404 and invoice unchanged', async () => {
+    const res = await request(app)
+      .post(`/api/invoices/${managerInvoice.id}/mark-paid`)
+      .set('Authorization', otherOrgManagerToken)
       .send({ paymentMethod: 'cash' });
 
     expect(res.status).toBe(404);
@@ -366,7 +442,7 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
     expect(res.status).toBe(400);
   });
 
-  // 9. mark-paid with store_credit -> 400
+  // 9. mark-paid with store_credit -> 400 (invoice stays pending, no audit row)
   test('mark-paid with store_credit -> 400 (disallowed payment method)', async () => {
     const res = await request(app)
       .post(`/api/invoices/${managerInvoice.id}/mark-paid`)
@@ -374,6 +450,17 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
       .send({ paymentMethod: 'store_credit' });
 
     expect(res.status).toBe(400);
+
+    const fresh = await Invoice.findByPk(managerInvoice.id);
+    expect(fresh.status).toBe('pending');
+
+    const auditLogs = await ActivityLog.findAll({
+      where: {
+        action: 'MARK_INVOICE_PAID',
+        entityId: managerInvoice.id
+      }
+    });
+    expect(auditLogs).toHaveLength(0);
   });
 
   // 10. PUT ignores client-supplied paymentDate
@@ -390,5 +477,32 @@ describe('Invoice Mark-Paid & Access Control Test Suite', () => {
     expect(res.status).toBe(200);
     const fresh = await Invoice.findByPk(managerInvoice.id);
     expect(fresh.paymentDate).toBeNull();
+  });
+
+  // 11. cashier GET /api/invoices query filter bypass attempt still returns only own invoice
+  test('cashier GET /api/invoices query filter bypass attempt still returns only own invoice', async () => {
+    const res = await request(app)
+      .get(`/api/invoices?employeeId=${managerEmp.id}&userId=1`)
+      .set('Authorization', cashierToken);
+
+    expect(res.status).toBe(200);
+    expect(res.body.invoices).toBeDefined();
+    expect(res.body.invoices.length).toBe(1);
+    const returnedNumbers = res.body.invoices.map(i => i.invoiceNumber);
+    expect(returnedNumbers).toContain(cashierInvoice.invoiceNumber);
+    expect(returnedNumbers).not.toContain(managerInvoice.invoiceNumber);
+  });
+
+  // 12. cashier PUT /api/invoices/:id with {status:'canceled'} -> 403 and invoice stays pending
+  test('cashier PUT /api/invoices/:id with status canceled -> 403 and invoice stays pending', async () => {
+    const res = await request(app)
+      .put(`/api/invoices/${cashierInvoice.id}`)
+      .set('Authorization', cashierToken)
+      .send({ status: 'canceled' });
+
+    expect(res.status).toBe(403);
+
+    const fresh = await Invoice.findByPk(cashierInvoice.id);
+    expect(fresh.status).toBe('pending');
   });
 });
