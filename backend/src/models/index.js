@@ -43,6 +43,7 @@ const InvoiceSequence = require('./InvoiceSequence');
 const CreditNoteSequence = require('./CreditNoteSequence');
 const CreditNote = require('./CreditNote');
 const PlatformAuditLog = require('./PlatformAuditLog');
+const MpesaIncomingPayment = require('./MpesaIncomingPayment');
 const { DataTypes } = require('sequelize');
 const Brand = require('./brand')(sequelize, DataTypes);
 const Unit = require('./unit')(sequelize, DataTypes);
@@ -270,6 +271,11 @@ BillingNotificationLog.belongsTo(Subscription, { foreignKey: 'subscriptionId' })
 SubscriptionInvoice.hasMany(BillingNotificationLog, { foreignKey: 'invoiceId' });
 BillingNotificationLog.belongsTo(SubscriptionInvoice, { foreignKey: 'invoiceId' });
 
+// MpesaIncomingPayment associations
+MpesaIncomingPayment.belongsTo(Shop, { foreignKey: 'shopId' });
+Shop.hasMany(MpesaIncomingPayment, { foreignKey: 'shopId' });
+MpesaIncomingPayment.belongsTo(Sale, { foreignKey: 'claimedBySaleId', as: 'claimedBySale', constraints: false });
+
 // PlatformAuditLog associations
 Organization.hasMany(PlatformAuditLog, { foreignKey: 'organizationId', constraints: false });
 PlatformAuditLog.belongsTo(Organization, { foreignKey: 'organizationId', constraints: false });
@@ -330,6 +336,7 @@ module.exports = {
   StockTransfer,
   BillingNotificationLog,
   PlatformAuditLog,
+  MpesaIncomingPayment,
   Brand,
   Unit
 };

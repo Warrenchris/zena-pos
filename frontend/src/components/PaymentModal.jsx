@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSelector } from 'react-redux';
 import { prepareSalePayload } from '../sales/prepareSalePayload';
 import {
@@ -44,6 +44,17 @@ export default function PaymentModal({
   const [cardRef, setCardRef] = useState(null);
   const [cardUrl, setCardUrl] = useState(null);
   const [localError, setLocalError] = useState(null);
+
+  // C2B (direct pay) state
+  const [mpesaMode, setMpesaMode] = useState('stk'); // 'stk' | 'c2b'
+  const [c2bCode, setC2bCode] = useState('');
+  const [c2bLookupResult, setC2bLookupResult] = useState(null); // found payment
+  const [c2bLookupError, setC2bLookupError] = useState(null);
+  const [c2bLookupLoading, setC2bLookupLoading] = useState(false);
+  const [c2bUnclaimedPayments, setC2bUnclaimedPayments] = useState([]);
+  const [c2bPollError, setC2bPollError] = useState(null);
+  const [c2bClaiming, setC2bClaiming] = useState(false);
+  const c2bPollRef = useRef(null);
 
   // Embedded Customer Capture in Checkout
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
@@ -575,6 +586,85 @@ export default function PaymentModal({
     setPaymentError(null);
   };
 
+  // ── C2B helpers ──────────────────────────────────────────────────────────
+
+  const c2bFetchUnclaimed = useCallback(async () => {
+    try {
+      const res = await api.get('/api/mpesa/c2b/payments/unclaimed');
+      setC2bUnclaimedPayments(res.data.payments || []);
+      setC2bPollError(null);
+    } catch (err) {
+      if (err.response?.status !== 401) {
+        setC2bPollError('Could not fetch recent payments.');
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isMpesa && mpesaMode === 'c2b') {
+      c2bFetchUnclaimed();
+      c2bPollRef.current = setInterval(c2bFetchUnclaimed, 5000);
+    }
+    return () => {
+      if (c2bPollRef.current) {
+        clearInterval(c2bPollRef.current);
+        c2bPollRef.current = null;
+      }
+    };
+  }, [isMpesa, mpesaMode, c2bFetchUnclaimed]);
+
+  const handleC2bLookup = async () => {
+    const code = c2bCode.trim().toUpperCase();
+    if (!code) return;
+    setC2bLookupLoading(true);
+    setC2bLookupError(null);
+    setC2bLookupResult(null);
+    try {
+      const res = await api.get(`/api/mpesa/c2b/payments/lookup/${encodeURIComponent(code)}`);
+      setC2bLookupResult(res.data.payment);
+    } catch (err) {
+      setC2bLookupError(err.response?.data?.error || 'Payment not found.');
+    } finally {
+      setC2bLookupLoading(false);
+    }
+  };
+
+  const handleC2bClaim = async (transactionId, amount) => {
+    setC2bClaiming(true);
+    setLocalError(null);
+    try {
+      const saleData = {
+        items: currentSale.items.map(item => ({
+          productId: item.id,
+          quantity: item.quantity,
+          price: item.price
+        })),
+        total: parseFloat(currentSale.total),
+        paymentMethod: 'mobile',
+        paymentAmount: parseFloat(amount),
+        customer: {
+          name: currentSale.customer?.name,
+          phone: currentSale.customer?.phone || mpesaPhone,
+          email: currentSale.customer?.email,
+          location: currentSale.customer?.location
+        },
+        customerId: currentSale.customerId || null,
+        notes: currentSale.notes
+      };
+
+      const res = await api.post(`/api/mpesa/c2b/payments/${encodeURIComponent(transactionId)}/claim`, {
+        expectedAmount: parseFloat(currentSale.total),
+        saleData
+      });
+
+      onPaymentSuccess({ id: res.data.saleId || 'latest' });
+    } catch (err) {
+      setLocalError(err.response?.data?.error || err.message || 'Failed to claim payment.');
+    } finally {
+      setC2bClaiming(false);
+    }
+  };
+
   const isCash = currentSale.paymentMethod === 'cash';
   const isMpesa = currentSale.paymentMethod === 'mobile';
   const isCard = currentSale.paymentMethod === 'card';
@@ -971,24 +1061,199 @@ export default function PaymentModal({
           </div>
         )}
 
-        {/* M-PESA PHONE INPUT */}
+        {/* M-PESA PAYMENT SECTION */}
         {isMpesa && (paymentStatus === 'idle' || paymentStatus === 'failed') && (
-          <div className="space-y-1 pt-1">
-            <label htmlFor="mpesa-phone-number" className="block text-caption font-semibold text-text-secondary">M-Pesa Phone Number</label>
-            <input
-              id="mpesa-phone-number"
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              value={mpesaPhone}
-              onChange={(e) => {
-                setMpesaPhone(e.target.value);
-                setLocalError(null);
-              }}
-              placeholder="e.g. 254712345678"
-              className="w-full min-h-[44px] min-w-0 p-2.5 bg-surface border border-border-default text-text-primary text-body font-mono rounded-xl focus:ring-2 focus:ring-primary/30"
-              autoFocus
-            />
+          <div className="space-y-3 pt-1">
+            {/* Mode Toggle: STK Push vs Direct Paybill/Till */}
+            <div className="flex rounded-xl bg-surface-2 p-1 border border-border-default">
+              <button
+                type="button"
+                onClick={() => {
+                  setMpesaMode('stk');
+                  setLocalError(null);
+                }}
+                className={`flex-1 py-1.5 px-3 rounded-lg text-caption font-semibold transition-all ${
+                  mpesaMode === 'stk'
+                    ? 'bg-surface text-primary shadow-xs font-bold'
+                    : 'text-text-muted hover:text-text-primary'
+                }`}
+              >
+                STK Push (Prompt Phone)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMpesaMode('c2b');
+                  setLocalError(null);
+                }}
+                className={`flex-1 py-1.5 px-3 rounded-lg text-caption font-semibold transition-all flex items-center justify-center gap-1.5 ${
+                  mpesaMode === 'c2b'
+                    ? 'bg-surface text-primary shadow-xs font-bold'
+                    : 'text-text-muted hover:text-text-primary'
+                }`}
+              >
+                <span>Direct Pay (Till / Paybill)</span>
+                {c2bUnclaimedPayments.length > 0 && (
+                  <span className="px-1.5 py-0.5 bg-success text-white rounded-full text-[10px] font-bold">
+                    {c2bUnclaimedPayments.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {mpesaMode === 'stk' ? (
+              <div className="space-y-1">
+                <label htmlFor="mpesa-phone-number" className="block text-caption font-semibold text-text-secondary">M-Pesa Phone Number</label>
+                <input
+                  id="mpesa-phone-number"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  value={mpesaPhone}
+                  onChange={(e) => {
+                    setMpesaPhone(e.target.value);
+                    setLocalError(null);
+                  }}
+                  placeholder="e.g. 254712345678"
+                  className="w-full min-h-[44px] min-w-0 p-2.5 bg-surface border border-border-default text-text-primary text-body font-mono rounded-xl focus:ring-2 focus:ring-primary/30"
+                  autoFocus
+                />
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {/* Manual Code Lookup */}
+                <div className="space-y-1.5">
+                  <label htmlFor="c2b-mpesa-code" className="block text-caption font-semibold text-text-secondary">
+                    Enter M-Pesa Receipt Code
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="c2b-mpesa-code"
+                      type="text"
+                      value={c2bCode}
+                      onChange={(e) => {
+                        setC2bCode(e.target.value.toUpperCase());
+                        setC2bLookupError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleC2bLookup();
+                        }
+                      }}
+                      placeholder="e.g. UKLIR32H5Q"
+                      className="flex-1 min-h-[44px] uppercase p-2.5 bg-surface border border-border-default text-text-primary font-mono font-bold rounded-xl focus:ring-2 focus:ring-primary/30"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      loading={c2bLookupLoading}
+                      onClick={handleC2bLookup}
+                      className="shrink-0 px-4"
+                    >
+                      <MagnifyingGlassIcon className="h-4 w-4 mr-1" />
+                      Find
+                    </Button>
+                  </div>
+                  {c2bLookupError && (
+                    <p className="text-caption text-danger">{c2bLookupError}</p>
+                  )}
+                </div>
+
+                {/* Verified Code Result Card */}
+                {c2bLookupResult && (
+                  <div className="p-3 bg-success/10 border border-success/30 rounded-xl flex items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <CheckIcon className="h-4 w-4 text-success shrink-0" />
+                        <span className="font-mono font-bold text-text-primary text-small">
+                          {c2bLookupResult.transactionId}
+                        </span>
+                        <Badge variant="success" size="sm">Verified</Badge>
+                      </div>
+                      <p className="text-caption text-text-muted mt-0.5">
+                        Amount: <strong className="text-success">{formatCurrency(c2bLookupResult.amount)}</strong>
+                        {c2bLookupResult.firstName && ` • ${c2bLookupResult.firstName} ${c2bLookupResult.lastName || ''}`}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      loading={c2bClaiming}
+                      onClick={() => handleC2bClaim(c2bLookupResult.transactionId, c2bLookupResult.amount)}
+                    >
+                      Apply & Settle
+                    </Button>
+                  </div>
+                )}
+
+                {/* Live Recent Unclaimed Payments Feed */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-caption text-text-secondary">
+                    <span className="font-semibold uppercase tracking-wider text-[11px]">
+                      Recent Direct Payments (Last 15 min)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={c2bFetchUnclaimed}
+                      className="text-primary hover:underline text-[11px] font-semibold"
+                    >
+                      Refresh
+                    </button>
+                  </div>
+
+                  {c2bUnclaimedPayments.length === 0 ? (
+                    <div className="p-3 bg-surface-2/40 border border-border-default rounded-xl text-center text-caption text-text-muted">
+                      Waiting for customer payment... Ask customer to pay to Paybill/Till, then their payment will appear here automatically.
+                    </div>
+                  ) : (
+                    <div className="max-h-40 overflow-y-auto space-y-1.5 pr-0.5">
+                      {c2bUnclaimedPayments.map((p) => {
+                        const isMatch = Math.abs(parseFloat(p.amount) - parseFloat(currentSale.total)) < 0.01;
+                        return (
+                          <div
+                            key={p.id}
+                            className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all ${
+                              isMatch
+                                ? 'bg-primary/5 border-primary/40'
+                                : 'bg-surface border-border-default'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-bold text-text-primary text-small">
+                                  {p.transactionId}
+                                </span>
+                                {isMatch && (
+                                  <Badge variant="primary" size="sm">Exact Match</Badge>
+                                )}
+                              </div>
+                              <p className="text-caption text-text-muted truncate">
+                                <strong className="text-text-primary">{formatCurrency(p.amount)}</strong>
+                                {p.firstName && ` • ${p.firstName}`}
+                                {p.billRefNumber && ` • Acc: ${p.billRefNumber}`}
+                              </p>
+                            </div>
+                            <Button
+                              type="button"
+                              variant={isMatch ? 'primary' : 'outline'}
+                              size="sm"
+                              loading={c2bClaiming}
+                              onClick={() => handleC2bClaim(p.transactionId, p.amount)}
+                              className="shrink-0 text-caption font-semibold"
+                            >
+                              Settle Sale
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1098,15 +1363,29 @@ export default function PaymentModal({
           )}
 
           {isMpesa && (paymentStatus === 'idle' || paymentStatus === 'failed') && (
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              className="w-full min-h-[44px] font-bold sm:flex-1"
-              onClick={handleMpesaPay}
-            >
-              Send STK Push
-            </Button>
+            mpesaMode === 'stk' ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                className="w-full min-h-[44px] font-bold sm:flex-1"
+                onClick={handleMpesaPay}
+              >
+                Send STK Push
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                className="w-full min-h-[44px] font-bold sm:flex-1"
+                disabled={!c2bLookupResult || c2bClaiming}
+                loading={c2bClaiming}
+                onClick={() => c2bLookupResult && handleC2bClaim(c2bLookupResult.transactionId, c2bLookupResult.amount)}
+              >
+                {c2bLookupResult ? `Complete Sale (${c2bLookupResult.transactionId})` : 'Select Payment to Complete'}
+              </Button>
+            )
           )}
 
           {isCard && (paymentStatus === 'idle' || paymentStatus === 'failed') && (

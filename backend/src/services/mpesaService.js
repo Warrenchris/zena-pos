@@ -225,5 +225,6 @@ module.exports = {
   verifyCallback,
   formatPhoneNumber,
   getOAuthToken,
-  queryStkPushStatus
+  queryStkPushStatus,
+  getMpesaConfig
 };

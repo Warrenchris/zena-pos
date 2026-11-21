@@ -51,6 +51,7 @@ const DELETED_EPHEMERAL_MODELS = new Set([
   'Invoice',
   'InvoiceItem',
   'PendingPayment',
+  'MpesaIncomingPayment',
   'SaleRefund',
   'RefundIdempotency',
   'InvoiceSequence',
@@ -180,6 +181,9 @@ async function resetDatabaseToBaselineSnapshot() {
 // Hook into Jest per-suite lifecycle
 beforeAll(async () => {
   await flushTestRedis();
+  if (models.MpesaIncomingPayment) {
+    await models.MpesaIncomingPayment.sync().catch(() => {});
+  }
 });
 
 afterAll(async () => {
