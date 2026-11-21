@@ -402,6 +402,34 @@ export default function PaymentModal({
     };
   }, []);
 
+  const isMpesa = currentSale.paymentMethod === 'mobile';
+
+  // ── C2B polling hooks (must remain above early return for React hook rules) ─
+  const c2bFetchUnclaimed = useCallback(async () => {
+    try {
+      const res = await api.get('/api/mpesa/c2b/payments/unclaimed');
+      setC2bUnclaimedPayments(res.data.payments || []);
+      setC2bPollError(null);
+    } catch (err) {
+      if (err.response?.status !== 401) {
+        setC2bPollError('Could not fetch recent payments.');
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isOpen && isMpesa && mpesaMode === 'c2b') {
+      c2bFetchUnclaimed();
+      c2bPollRef.current = setInterval(c2bFetchUnclaimed, 5000);
+    }
+    return () => {
+      if (c2bPollRef.current) {
+        clearInterval(c2bPollRef.current);
+        c2bPollRef.current = null;
+      }
+    };
+  }, [isOpen, isMpesa, mpesaMode, c2bFetchUnclaimed]);
+
   if (!isOpen) return null;
 
   const handleAmountChange = (value) => {
@@ -586,33 +614,6 @@ export default function PaymentModal({
     setPaymentError(null);
   };
 
-  // ── C2B helpers ──────────────────────────────────────────────────────────
-
-  const c2bFetchUnclaimed = useCallback(async () => {
-    try {
-      const res = await api.get('/api/mpesa/c2b/payments/unclaimed');
-      setC2bUnclaimedPayments(res.data.payments || []);
-      setC2bPollError(null);
-    } catch (err) {
-      if (err.response?.status !== 401) {
-        setC2bPollError('Could not fetch recent payments.');
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    if (isMpesa && mpesaMode === 'c2b') {
-      c2bFetchUnclaimed();
-      c2bPollRef.current = setInterval(c2bFetchUnclaimed, 5000);
-    }
-    return () => {
-      if (c2bPollRef.current) {
-        clearInterval(c2bPollRef.current);
-        c2bPollRef.current = null;
-      }
-    };
-  }, [isMpesa, mpesaMode, c2bFetchUnclaimed]);
-
   const handleC2bLookup = async () => {
     const code = c2bCode.trim().toUpperCase();
     if (!code) return;
@@ -666,7 +667,6 @@ export default function PaymentModal({
   };
 
   const isCash = currentSale.paymentMethod === 'cash';
-  const isMpesa = currentSale.paymentMethod === 'mobile';
   const isCard = currentSale.paymentMethod === 'card';
   const isSplit = currentSale.paymentMethod === 'split';
 
