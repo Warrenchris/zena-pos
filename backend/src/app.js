@@ -210,6 +210,8 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/invoices', invoiceRoutes);
 app.use('/api/mpesa', mpesaRoutes);
 app.use('/api/mpesa/c2b', c2bRoutes);
+app.use('/api/c2b', c2bRoutes);
+app.use('/api/payments/c2b', c2bRoutes);
 app.use('/api/card', cardRoutes);
 app.use('/api/held-carts', heldCartRoutes);
 app.use('/api/coupons', couponRoutes);

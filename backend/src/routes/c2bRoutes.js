@@ -8,12 +8,14 @@ const mpesaService = require('../services/mpesaService');
 const logger = require('../utils/logger');
 
 // ---------------------------------------------------------------------------
-// POST /api/mpesa/c2b/validation
-// Safaricom calls this BEFORE processing the payment.
+// /validation (POST, GET, HEAD)
+// Safaricom calls this BEFORE processing the payment or during handshake test.
 // Must respond within 5 seconds. We always accept (Completed mode).
 // ---------------------------------------------------------------------------
-router.post('/validation', async (req, res) => {
+router.all('/validation', async (req, res) => {
+  if (req.method === 'HEAD') return res.status(200).end();
   logger.info('[C2B] Validation request received', {
+    method: req.method,
     transactionId: req.body?.TransID,
     amount: req.body?.TransAmount,
     msisdn: '[REDACTED]'
@@ -23,10 +25,13 @@ router.post('/validation', async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// POST /api/mpesa/c2b/confirmation
-// Safaricom POSTs confirmed payment details here.
+// /confirmation (POST, GET, HEAD)
+// Safaricom POSTs confirmed payment details here, or pings GET/HEAD during handshake.
 // Idempotent: upsert on TransID (M-Pesa receipt number).
 // ---------------------------------------------------------------------------
+router.get('/confirmation', (req, res) => res.json({ ResultCode: '0', ResultDesc: 'Accepted' }));
+router.head('/confirmation', (req, res) => res.status(200).end());
+
 router.post('/confirmation', async (req, res) => {
   try {
     const body = req.body || {};
@@ -342,8 +347,8 @@ router.post('/register',
       const payload = {
         ShortCode: shortcode,
         ResponseType: 'Completed',
-        ConfirmationURL: `${baseUrl}/api/mpesa/c2b/confirmation`,
-        ValidationURL: `${baseUrl}/api/mpesa/c2b/validation`
+        ConfirmationURL: `${baseUrl}/api/c2b/confirmation`,
+        ValidationURL: `${baseUrl}/api/c2b/validation`
       };
 
       const axios = require('axios');
