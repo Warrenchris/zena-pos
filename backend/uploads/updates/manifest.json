@@ -1,8 +1,8 @@
 {
-  "version": "1.0.3",
-  "bundleUrl": "/uploads/updates/bundle-1.0.3.zip",
-  "checksum": "71030a69145281ef26e5804ee198ac9e826944c50fc3cade5d06cdf5707f6416",
-  "releaseNotes": "Cashier app updates via TopNavBar and Sidebar",
+  "version": "1.0.4",
+  "bundleUrl": "/uploads/updates/bundle-1.0.4.zip",
+  "checksum": "8b04b73fe7ad8e6bc929ea6634510c86fa97f5c898b85a51b44b075ffe06545f",
+  "releaseNotes": "M-Pesa C2B direct payment detection and POS cashier settlement",
   "mandatory": false,
-  "updatedAt": "2026-11-20T17:54:57.087Z"
+  "updatedAt": "2026-11-21T09:40:20.652Z"
 }
