@@ -34,11 +34,13 @@ const startServer = async () => {
     logger.info('Database connection successful');
 
     // Ensure M-Pesa incoming payments table exists
-    const { MpesaIncomingPayment } = require('./models');
+    const { sequelize, MpesaIncomingPayment } = require('./models');
     await MpesaIncomingPayment.sync().catch(err => {
       logger.warn('[startup] Failed to sync MpesaIncomingPayment table', { error: err.message });
     });
-    await sequelize.query('ALTER TABLE `MpesaIncomingPayments` MODIFY `transactionId` VARCHAR(64);').catch(() => {});
+    if (sequelize) {
+      await sequelize.query('ALTER TABLE `MpesaIncomingPayments` MODIFY `transactionId` VARCHAR(64);').catch(() => {});
+    }
 
     // Seed database in development mode
     if (process.env.NODE_ENV === 'development') {
