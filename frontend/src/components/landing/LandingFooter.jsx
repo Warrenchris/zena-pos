@@ -19,7 +19,7 @@ const footerLinks = {
   'Account & Support': [
     { label: 'Merchant Sign in', to: '/login' },
     { label: 'Create Free Account', to: '/signup' },
-    { label: 'WhatsApp Live Support', href: 'https://wa.me/254700000000?text=Hello%20Zana%20POS%20Support,%20I%20need%20assistance.', external: true },
+    { label: 'WhatsApp Live Support', href: 'https://wa.me/254700000000?text=Hello%20Zabi%20One%20Support,%20I%20need%20assistance.', external: true },
   ],
   'Legal & Trust': [
     { label: 'Terms of Service', to: '/terms' },
@@ -81,7 +81,7 @@ export default function LandingFooter() {
         {/* Bottom bar */}
         <div className="mt-16 pt-8 border-t border-border-default flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-caption text-text-muted">
-            &copy; {new Date().getFullYear()} Zana POS. All rights reserved. Built for African commerce.
+            &copy; {new Date().getFullYear()} Zabi One. All rights reserved. Built for African commerce.
           </p>
           <div className="flex items-center gap-4 text-caption text-text-muted">
             <Link to="/terms" className="hover:text-text-primary transition-colors">Terms</Link>

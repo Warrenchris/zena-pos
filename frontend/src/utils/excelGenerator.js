@@ -81,7 +81,7 @@ export function buildWorksheet(xlsx, options = {}) {
   const currencySymbol = identity.currencySymbol || DOCUMENT_FORMATS.defaultCurrencySymbol;
 
   // 1. Business Header Block
-  const businessName = identity.displayName || identity.organizationName || 'Zana POS';
+  const businessName = identity.displayName || identity.organizationName || 'Zabi One';
   aoa.push([businessName]);
   aoa.push([String(title).toUpperCase()]);
 

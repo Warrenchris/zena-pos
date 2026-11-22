@@ -31,7 +31,7 @@ function SalesMockup() {
   return (
     <ProductScreenshot
       src="/screenshots/pos-terminal.png"
-      alt="Zana POS Point of Sale Terminal with active cart, barcode scanner, and M-Pesa integration"
+      alt="Zabi One Point of Sale Terminal with active cart, barcode scanner, and M-Pesa integration"
       floatingMetrics={floatingMetrics}
     />
   );
@@ -46,7 +46,7 @@ function InventoryMockup() {
   return (
     <ProductScreenshot
       src="/screenshots/inventory.png"
-      alt="Zana POS Inventory and Products catalog with real-time stock levels and low-stock alerts"
+      alt="Zabi One Inventory and Products catalog with real-time stock levels and low-stock alerts"
       floatingMetrics={floatingMetrics}
     />
   );
@@ -61,7 +61,7 @@ function ReportsMockup() {
   return (
     <ProductScreenshot
       src="/screenshots/analytics.png"
-      alt="Zana POS Invoices, Sales History and Business Analytics reporting ledger"
+      alt="Zabi One Invoices, Sales History and Business Analytics reporting ledger"
       floatingMetrics={floatingMetrics}
     />
   );
@@ -95,7 +95,7 @@ export default function LandingPage() {
           id="sales"
           eyebrow="Point of Sale"
           heading="Sell faster."
-          description="Your checkout should never slow your business down. Zana POS makes selling fast, straightforward, and reliable with barcode scanning and instant M-Pesa STK push."
+          description="Your checkout should never slow your business down. Zabi One makes selling fast, straightforward, and reliable with barcode scanning and instant M-Pesa STK push."
           features={[
             'Fast product search and USB/Bluetooth barcode scanning',
             'Instant Safaricom M-Pesa STK Push direct to customer phone',

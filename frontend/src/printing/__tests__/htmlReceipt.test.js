@@ -68,7 +68,7 @@ describe('htmlReceipt - renderReceiptHtml', () => {
       expect(html).toContain('width: 80mm');
 
       // Header branding
-      expect(html).toContain('class="header-wordmark">ZANA POS</span>');
+      expect(html).toContain('class="header-wordmark">ZABI ONE</span>');
       expect(html).toContain('src="https://cdn.zana.test/logo.png"');
       expect(html).toContain('ZANA SUPERMARKET');
       expect(html).toContain('Westlands Branch');
@@ -116,7 +116,7 @@ describe('htmlReceipt - renderReceiptHtml', () => {
       expect(html).toContain('Goods once sold cannot be returned without receipt.');
       expect(html).toContain('Better Products · Brighter Together');
       expect(html).toContain('Receipt No: R-D4E1-000042');
-      expect(html).toContain('Powered by Zana POS');
+      expect(html).toContain('Powered by Zabi One');
     });
 
     it('applies neutral light grey #e5e5e5 to TOTAL bar with print-color-adjust: exact and neutral greys', () => {
@@ -379,7 +379,7 @@ describe('htmlReceipt - renderReceiptHtml', () => {
       const html = renderReceiptHtml(receipt, { widthMm: 80, formatMoney });
 
       expect(html).not.toContain('class="header-wordmark"');
-      expect(html).not.toContain('Powered by Zana POS');
+      expect(html).not.toContain('Powered by Zabi One');
     });
 
     it('shows header wordmark and footer powered-by line by default or when true', () => {
@@ -388,8 +388,8 @@ describe('htmlReceipt - renderReceiptHtml', () => {
       });
       const html = renderReceiptHtml(receipt, { widthMm: 80, formatMoney });
 
-      expect(html).toContain('class="header-wordmark">ZANA POS</span>');
-      expect(html).toContain('Powered by Zana POS');
+      expect(html).toContain('class="header-wordmark">ZABI ONE</span>');
+      expect(html).toContain('Powered by Zabi One');
     });
 
     it('supports optional brand icon slot next to wordmark, and hides it when showPoweredBy is false', () => {
@@ -401,7 +401,7 @@ describe('htmlReceipt - renderReceiptHtml', () => {
       const htmlWithIcon = renderReceiptHtml(receiptWithIcon, { widthMm: 80, formatMoney });
       expect(htmlWithIcon).toContain('class="brand-icon"');
       expect(htmlWithIcon).toContain(mockSvgDataUrl);
-      expect(htmlWithIcon).toContain('class="header-wordmark">ZANA POS</span>');
+      expect(htmlWithIcon).toContain('class="header-wordmark">ZABI ONE</span>');
 
       // When showPoweredBy is false
       const receiptHidden = buildReceipt(fullSaleData, {

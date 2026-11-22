@@ -5,7 +5,7 @@ import { toast } from '../../utils/toast';
 
 const initialState = {
   // General Settings
-  systemName: 'Zana POS System',
+  systemName: 'Zabi One System',
   businessLogo: null,
   contactEmail: null,
   contactPhone: null,

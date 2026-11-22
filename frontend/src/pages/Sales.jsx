@@ -359,7 +359,7 @@ export default function Sales() {
         sale={selectedSale}
         isOpen={Boolean(selectedSale)}
         onClose={() => setSelectedSale(null)}
-        shopName={activeShop?.name || user?.shop?.name || 'Zana POS'}
+        shopName={activeShop?.name || user?.shop?.name || 'Zabi One'}
         shop={activeShop || user?.shop || {}}
       />
 

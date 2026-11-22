@@ -16,8 +16,8 @@ export default function LandingDashboardMockup({ variant = 'light' }) {
 
   const screenshotSrc = isDark ? '/screenshots/dashboard-dark.png' : '/screenshots/dashboard.png';
   const screenshotAlt = isDark
-    ? 'Zana POS Dark Mode Operational Dashboard with real-time sales overview and analytics'
-    : 'Zana POS Main Management Dashboard with live sales trajectory, branch stats, and KPI cards';
+    ? 'Zabi One Dark Mode Operational Dashboard with real-time sales overview and analytics'
+    : 'Zabi One Main Management Dashboard with live sales trajectory, branch stats, and KPI cards';
 
   return (
     <ProductScreenshot

@@ -675,8 +675,8 @@ const Settings = () => {
 
       <div className="flex items-center justify-between p-3.5 rounded-xl border border-border-default bg-surface-2/40">
         <div>
-          <h4 className="text-small font-semibold text-text-primary">Show "Powered by Zana POS"</h4>
-          <p className="text-caption text-text-muted mt-0.5">Display Zana POS branding and wordmark in header and footer</p>
+          <h4 className="text-small font-semibold text-text-primary">Show "Powered by Zabi One"</h4>
+          <p className="text-caption text-text-muted mt-0.5">Display Zabi One branding and wordmark in header and footer</p>
         </div>
         <label className="touch-target relative inline-flex items-center cursor-pointer">
           <input
@@ -1234,7 +1234,7 @@ const Settings = () => {
           value={formData.receiptHeader || ''}
           onChange={(e) => handleInputChange('receiptHeader', e.target.value)}
           className="w-full px-3.5 py-2.5 rounded-xl border border-border-default bg-surface text-small text-text-primary placeholder-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
-          placeholder="Welcome to Zana POS! Thank you for shopping with us."
+          placeholder="Welcome to Zabi One! Thank you for shopping with us."
         />
       </div>
 

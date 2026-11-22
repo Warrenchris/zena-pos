@@ -102,7 +102,7 @@ export default function SalesReturns() {
       const receiptSettings = buildReceiptSettings(settings);
       const activeShop = currentShop || user?.shop;
       const business = {
-        name: activeShop?.name || record?.shop?.systemName || settings?.systemName || 'Zana Merchant',
+        name: activeShop?.name || record?.shop?.systemName || settings?.systemName || 'Zabi Merchant',
         branch: settings?.branch || activeShop?.branch || '',
         address: activeShop?.address || settings?.address || '',
         phone: activeShop?.phone || record?.shop?.contactPhone || settings?.contactPhone || '',

@@ -53,7 +53,7 @@ export default function LandingFeatureOverview() {
           <SectionHeading
             eyebrow="Capabilities"
             title="Everything your business needs. Nothing it doesn't."
-            subtitle="From checkout to back office, Zana POS covers every part of running your business."
+            subtitle="From checkout to back office, Zabi One covers every part of running your business."
             centered
           />
         </div>

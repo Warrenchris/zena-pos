@@ -312,7 +312,7 @@ export default function AppUpdateModal({ isOpen: controlledIsOpen, onClose: cont
             <div className="flex-1 min-w-0">
               <p className="text-small font-semibold text-text-primary">Automatic Background Updates</p>
               <p className="text-caption text-text-secondary mt-0.5">
-                Silently download and stage updates when Zana POS launches.
+                Silently download and stage updates when Zabi One launches.
               </p>
             </div>
             <label

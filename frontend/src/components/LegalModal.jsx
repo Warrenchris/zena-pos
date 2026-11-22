@@ -48,14 +48,14 @@ export default function LegalModal({ isOpen, onClose, type, onAccept }) {
             <section>
               <h4 className="text-h4 font-bold text-text-primary mb-2">1. Agreement to Terms</h4>
               <p>
-                These Terms of Service constitute a legally binding agreement between you (whether personally or on behalf of an entity, &quot;Merchant&quot;, &quot;you&quot;) and Zana POS (&quot;we&quot;, &quot;us&quot;, or &quot;our&quot;), concerning your access to and use of the Zana POS web application, cloud APIs, and related point-of-sale services.
+                These Terms of Service constitute a legally binding agreement between you (whether personally or on behalf of an entity, &quot;Merchant&quot;, &quot;you&quot;) and Zabi One (&quot;we&quot;, &quot;us&quot;, or &quot;our&quot;), concerning your access to and use of the Zabi One web application, cloud APIs, and related point-of-sale services.
               </p>
             </section>
 
             <section>
               <h4 className="text-h4 font-bold text-text-primary mb-2">2. Subscriptions &amp; Billing Cycles</h4>
               <p>
-                Zana POS services are made available on a subscription basis (Starter, Growth, Pro tiers). Subscriptions are billed in advance on a recurring monthly or annual basis via supported payment rails (including Safaricom M-Pesa STK push, credit/debit cards, and direct bank transfers).
+                Zabi One services are made available on a subscription basis (Starter, Growth, Pro tiers). Subscriptions are billed in advance on a recurring monthly or annual basis via supported payment rails (including Safaricom M-Pesa STK push, credit/debit cards, and direct bank transfers).
               </p>
               <ul className="list-disc pl-5 space-y-1.5 mt-2 text-small">
                 <li><strong>Free Trial:</strong> New organizations receive a 14-day evaluation trial without payment requirement.</li>
@@ -67,14 +67,14 @@ export default function LegalModal({ isOpen, onClose, type, onAccept }) {
             <section>
               <h4 className="text-h4 font-bold text-text-primary mb-2">3. Merchant Data &amp; Confidentiality</h4>
               <p>
-                You retain complete and exclusive ownership of all inventory records, transaction receipts, customer ledgers, and financial reports processed through your Zana POS organization tenant. Zana POS will never sell, lease, or monetize your proprietary sales figures or customer identities.
+                You retain complete and exclusive ownership of all inventory records, transaction receipts, customer ledgers, and financial reports processed through your Zabi One organization tenant. Zabi One will never sell, lease, or monetize your proprietary sales figures or customer identities.
               </p>
             </section>
 
             <section>
               <h4 className="text-h4 font-bold text-text-primary mb-2">4. Service Availability &amp; Offline Continuity</h4>
               <p>
-                We target a 99.9% cloud service uptime availability. The Zana POS cashier terminal includes local caching designed to facilitate transaction recording during transient network connectivity interruptions. Transactions cached offline are automatically committed to the central cloud database once network access is restored.
+                We target a 99.9% cloud service uptime availability. The Zabi One cashier terminal includes local caching designed to facilitate transaction recording during transient network connectivity interruptions. Transactions cached offline are automatically committed to the central cloud database once network access is restored.
               </p>
             </section>
 
@@ -100,7 +100,7 @@ export default function LegalModal({ isOpen, onClose, type, onAccept }) {
             <section>
               <h4 className="text-h4 font-bold text-text-primary mb-2">1. Information We Collect</h4>
               <p>
-                To provide, secure, and maintain point of sale and inventory management services, Zana POS collects:
+                To provide, secure, and maintain point of sale and inventory management services, Zabi One collects:
               </p>
               <ul className="list-disc pl-5 space-y-1.5 mt-2 text-small">
                 <li><strong>Account Registration Details:</strong> Business name, administrator full name, email address, phone number, and physical store branch addresses.</li>
@@ -125,7 +125,7 @@ export default function LegalModal({ isOpen, onClose, type, onAccept }) {
             <section>
               <h4 className="text-h4 font-bold text-text-primary mb-2">3. Sharing of Information</h4>
               <p>
-                Zana POS does not sell, rent, or trade merchant personal or transaction data to third-party advertisers. Information is only transferred to verified infrastructural sub-processors necessary to provide our core services (such as cloud hosting facilities and telecom SMS/M-Pesa payment gateways).
+                Zabi One does not sell, rent, or trade merchant personal or transaction data to third-party advertisers. Information is only transferred to verified infrastructural sub-processors necessary to provide our core services (such as cloud hosting facilities and telecom SMS/M-Pesa payment gateways).
               </p>
             </section>
 

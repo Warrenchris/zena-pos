@@ -94,7 +94,7 @@ export default function PublicReceiptView() {
             to="/login"
             className="inline-flex items-center justify-center px-4 py-2 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors"
           >
-            Go to Zana POS
+            Go to Zabi One
           </Link>
         </div>
       </div>
@@ -169,7 +169,7 @@ export default function PublicReceiptView() {
         <p className="text-xs text-slate-400">
           Powered by{' '}
           <Link to="/" className="text-slate-600 hover:text-slate-900 font-semibold underline">
-            Zana POS
+            Zabi One
           </Link>
         </p>
       </div>

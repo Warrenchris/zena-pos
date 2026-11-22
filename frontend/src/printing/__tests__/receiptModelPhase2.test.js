@@ -296,7 +296,7 @@ describe('Receipt Model Phase 2 (Data Model & Snapshots)', () => {
       expect(receipt.business.kraPin).toBe('P051234567X');
     });
 
-    it('Store name equals "Zana POS": store name is not suppressed and renders properly', () => {
+    it('Store name equals "Zabi One": store name is not suppressed and renders properly', () => {
       const sale = {
         serverData: { id: 102, invoiceNumber: 'INV-102' },
         items: [{ name: 'Item C', price: 50, quantity: 1 }],
@@ -305,7 +305,7 @@ describe('Receipt Model Phase 2 (Data Model & Snapshots)', () => {
 
       const receipt = buildReceipt(sale, {
         business: {
-          name: 'Zana POS',
+          name: 'Zabi One',
           branch: 'Downtown',
           address: 'Kenyatta Ave',
           phone: '0700000000',
@@ -313,10 +313,10 @@ describe('Receipt Model Phase 2 (Data Model & Snapshots)', () => {
         },
       });
 
-      expect(receipt.business.name).toBe('Zana POS');
+      expect(receipt.business.name).toBe('Zabi One');
       const { renderReceiptHtml } = require('../htmlReceipt');
       const html = renderReceiptHtml(receipt, { widthMm: 80 });
-      expect(html).toContain('class="store-name">ZANA POS</div>');
+      expect(html).toContain('class="store-name">ZABI ONE</div>');
     });
   });
 });
