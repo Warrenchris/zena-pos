@@ -376,7 +376,7 @@ api.interceptors.response.use(
           }));
         }
       } else if (code === 'EMAIL_VERIFICATION_REQUIRED') {
-        const errorMsg = error.response.data?.error || 'Your 7-day grace period has expired. Please verify your email address to continue using Zana POS.';
+        const errorMsg = error.response.data?.error || 'Your 7-day grace period has expired. Please verify your email address to continue using Zabi One.';
         if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
           window.showToast({
             type: 'error',

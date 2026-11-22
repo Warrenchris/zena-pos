@@ -1,6 +1,6 @@
 {
   "appId": "com.zana.pos",
-  "appName": "Zana POS",
+  "appName": "Zabi One",
   "webDir": "../frontend/dist",
   "android": {
     "allowMixedContent": false

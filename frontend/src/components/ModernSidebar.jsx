@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
+import ZabiLogo from './brand/ZabiLogo';
 import { logout } from '../store/slices/authSlice';
 import { isManagerTier } from '../utils/roles';
 import BranchSwitcher from './navigation/BranchSwitcher';
@@ -26,7 +27,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   XMarkIcon,
-  BuildingStorefrontIcon as StoreIcon,
   CogIcon,
   BuildingOfficeIcon,
   BanknotesIcon,
@@ -453,15 +453,24 @@ const ModernSidebar = ({
       >
         {/* Sidebar Header with Brand & Desktop Collapse Toggle */}
         <div className={`flex items-center justify-between h-14 border-b border-border-default bg-surface shrink-0 ${isCollapsed && isDesktop ? 'px-3 justify-center' : 'px-4'}`}>
+          <h1 id={sidebarLabelId} className="sr-only">
+            {variant === 'admin' ? 'Zabi One Admin' : 'Zabi One'}
+          </h1>
           <div className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-8 h-8 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center text-primary shrink-0 shadow-2xs">
-              <StoreIcon className="h-5 w-5" />
-            </div>
-            {(!isCollapsed || !isDesktop) && (
-              <div className="truncate">
-                <h1 id={sidebarLabelId} className="text-body font-bold text-text-primary tracking-tight truncate">
-                  {variant === 'admin' ? 'Zana Suite' : 'Zana POS'}
-                </h1>
+            {isCollapsed && isDesktop ? (
+              <div className="flex items-center justify-center">
+                <ZabiLogo variant="icon" className="h-8 w-auto text-text-primary" />
+              </div>
+            ) : (
+              <div className="flex flex-col min-w-0 justify-center">
+                <div className="flex items-center gap-2">
+                  <ZabiLogo variant="horizontal" className="h-8 w-auto text-text-primary shrink-0" />
+                  {variant === 'admin' && (
+                    <span className="px-2 py-0.5 text-caption font-semibold uppercase tracking-wider bg-primary/10 text-primary border border-primary/20 rounded-md">
+                      Admin
+                    </span>
+                  )}
+                </div>
                 <p className="text-caption text-text-muted font-medium truncate">
                   {user?.organization?.name || (variant === 'admin' ? 'Enterprise' : 'Terminal')}
                 </p>

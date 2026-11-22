@@ -44,7 +44,7 @@ describe('PwaUpdatePrompt', () => {
     render(<PwaUpdatePrompt />);
 
     act(() => holder.options.onNeedRefresh());
-    expect(screen.getByRole('alert')).toHaveTextContent('A new version of Zana POS is ready');
+    expect(screen.getByRole('alert')).toHaveTextContent('A new version of Zabi One is ready');
     expect(updateSW).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Update now' }));

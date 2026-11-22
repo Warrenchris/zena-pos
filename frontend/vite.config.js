@@ -16,11 +16,11 @@ export default defineConfig(({ mode }) => {
     VitePWA({
       registerType: 'prompt', // never reload a cashier mid-sale: ask first
       injectRegister: false, // registration is done in src/main.jsx (skipped inside the Android app)
-      includeAssets: ['logo.svg', 'apple-touch-icon.png'],
+      includeAssets: ['logo.svg', 'apple-touch-icon.png', 'favicon.ico'],
       manifest: {
         id: '/',
-        name: 'Zana POS',
-        short_name: 'Zana POS',
+        name: 'Zabi One',
+        short_name: 'Zabi One',
         description: 'Point of sale and business management. Keeps selling when the internet is down.',
         // Signed-in users land on their dashboard; everyone else is sent to the login page.
         start_url: '/dashboard',

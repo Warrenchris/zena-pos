@@ -2,8 +2,8 @@ import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link, useNavigate } from 'react-router-dom';
 import { Menu, Transition } from '@headlessui/react';
+import ZabiLogo from '../brand/ZabiLogo';
 import {
-  BuildingStorefrontIcon,
   ChevronDownIcon,
   MagnifyingGlassIcon,
   Squares2X2Icon,
@@ -49,13 +49,9 @@ const TopNavBar = ({ onMenuClick, className = '', isSidebarOpen }) => {
             <Squares2X2Icon className="h-5 w-5" />
           </button>
 
-          <Link to="/" aria-label="Zana POS home" className="flex min-w-0 items-center gap-2 lg:hidden">
-            <div className="w-8 h-8 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center text-primary shadow-2xs">
-              <BuildingStorefrontIcon className="h-4 w-4" />
-            </div>
-            <span className="hidden min-[440px]:inline text-body font-bold text-text-primary tracking-tight">
-              Zana POS
-            </span>
+          <Link to="/" aria-label="Zabi One home" className="flex min-w-0 items-center lg:hidden">
+            <ZabiLogo variant="icon" className="h-8 w-auto text-text-primary min-[440px]:hidden" />
+            <ZabiLogo variant="horizontal" className="hidden min-[440px]:block h-7 w-auto text-text-primary" />
           </Link>
         </div>
 

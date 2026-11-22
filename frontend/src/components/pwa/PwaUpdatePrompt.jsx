@@ -20,7 +20,7 @@ export default function PwaUpdatePrompt() {
         className="fixed bottom-4 right-4 z-[70] max-w-sm rounded-2xl border border-border-default bg-surface p-4 shadow-xl space-y-3"
       >
         <div>
-          <p className="text-small font-semibold text-text-primary">A new version of Zana POS is ready</p>
+          <p className="text-small font-semibold text-text-primary">A new version of Zabi One is ready</p>
           <p className="text-caption text-text-secondary mt-0.5">
             Update when you&apos;re between sales. The page reloads, and your cart and any offline sales are kept.
           </p>
@@ -44,7 +44,7 @@ export default function PwaUpdatePrompt() {
         className="fixed bottom-4 right-4 z-[70] max-w-sm rounded-2xl border border-border-default bg-surface px-4 py-3 shadow-xl"
       >
         <p className="text-caption text-text-primary">
-          <span className="font-semibold">Ready to work offline.</span> Zana POS is saved on this device.
+          <span className="font-semibold">Ready to work offline.</span> Zabi One is saved on this device.
         </p>
       </div>
     );

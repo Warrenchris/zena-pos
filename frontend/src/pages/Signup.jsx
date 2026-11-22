@@ -117,7 +117,7 @@ export default function Signup() {
         <Card variant="elevated" className="p-8">
           <div className="text-center mb-8">
             <div className="w-12 h-12 rounded-xl flex items-center justify-center mx-auto mb-4 shadow-sm">
-              <img src="/logo.svg" alt="Zana POS" className="w-12 h-12 rounded-xl" />
+              <img src="/logo.svg" alt="Zabi One" className="w-12 h-12 rounded-xl" />
             </div>
             <h2 className="text-h2 font-bold text-text-primary">Create your account</h2>
             <p className="text-body text-text-secondary mt-1">Set up your account and register your business workspace</p>
