@@ -19,7 +19,7 @@ const footerLinks = {
   'Account & Support': [
     { label: 'Merchant Sign in', to: '/login' },
     { label: 'Create Free Account', to: '/signup' },
-    { label: 'WhatsApp Live Support', href: 'https://wa.me/254700000000?text=Hello%20Zabi%20One%20Support,%20I%20need%20assistance.', external: true },
+    { label: 'WhatsApp Live Support', href: 'https://wa.me/254742118572?text=Hello%20Zabi%20One%20Support,%20I%20need%20assistance.', external: true },
   ],
   'Legal & Trust': [
     { label: 'Terms of Service', to: '/terms' },

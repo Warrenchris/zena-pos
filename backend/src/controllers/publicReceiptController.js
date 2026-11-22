@@ -79,7 +79,7 @@ exports.getPublicReceipt = async (req, res) => {
     const payload = {
       documentType: 'SALES_RECEIPT',
       business: {
-        name: sale.Shop?.name || 'Zana Merchant',
+        name: sale.Shop?.name || 'Zabi Merchant',
         branch: settings?.branch || '',
         address: sale.Shop?.address || '',
         phone: sale.Shop?.phone || '',
