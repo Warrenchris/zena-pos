@@ -1,8 +1,8 @@
 {
-  "version": "1.0.4",
-  "bundleUrl": "/uploads/updates/bundle-1.0.4.zip",
-  "checksum": "8b04b73fe7ad8e6bc929ea6634510c86fa97f5c898b85a51b44b075ffe06545f",
-  "releaseNotes": "M-Pesa C2B direct payment detection and POS cashier settlement",
+  "version": "1.0.5",
+  "bundleUrl": "/uploads/updates/bundle-1.0.5.zip",
+  "checksum": "9b2a3ce8c0ddd1f5eefe19913337b7d1f228a5234b9fedc1e25a2704049404b6",
+  "releaseNotes": "Rebranding to Zabi One System, updated receipts, and UI refinements",
   "mandatory": false,
-  "updatedAt": "2026-11-21T09:40:20.652Z"
+  "updatedAt": "2026-11-22T19:44:59.100Z"
 }
