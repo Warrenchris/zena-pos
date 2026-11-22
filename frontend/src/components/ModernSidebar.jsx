@@ -462,18 +462,8 @@ const ModernSidebar = ({
                 <ZabiLogo variant="icon" className="h-8 w-auto text-text-primary" />
               </div>
             ) : (
-              <div className="flex flex-col min-w-0 justify-center">
-                <div className="flex items-center gap-2">
-                  <ZabiLogo variant="horizontal" className="h-8 w-auto text-text-primary shrink-0" />
-                  {variant === 'admin' && (
-                    <span className="px-2 py-0.5 text-caption font-semibold uppercase tracking-wider bg-primary/10 text-primary border border-primary/20 rounded-md">
-                      Admin
-                    </span>
-                  )}
-                </div>
-                <p className="text-caption text-text-muted font-medium truncate">
-                  {user?.organization?.name || (variant === 'admin' ? 'Enterprise' : 'Terminal')}
-                </p>
+              <div className="flex items-center">
+                <ZabiLogo variant="horizontal" className="h-8 w-auto text-text-primary shrink-0" />
               </div>
             )}
           </div>
