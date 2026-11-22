@@ -18,7 +18,7 @@ const SystemSettings = sequelize.define('SystemSettings', {
   // General Settings
   systemName: {
     type: DataTypes.STRING,
-    defaultValue: 'Zana POS System'
+    defaultValue: 'Zabi One System'
   },
   businessLogo: {
     type: DataTypes.TEXT,
@@ -312,7 +312,7 @@ SystemSettings.prototype.getSecuritySettings = function() {
 // Static methods
 SystemSettings.getDefaultSettings = function() {
   return {
-    systemName: 'Zana POS System',
+    systemName: 'Zabi One System',
     contactEmail: null,
     contactPhone: null,
     timezone: 'Africa/Nairobi',

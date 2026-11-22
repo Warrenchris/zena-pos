@@ -230,7 +230,7 @@ async function emailVerification7DayGate(req, res, next) {
     if (isOlderThan7Days) {
       return res.status(403).json({
         code: 'EMAIL_VERIFICATION_REQUIRED',
-        error: 'Email verification required. Your 7-day grace period has expired. Please verify your email address to continue using Zana POS.'
+        error: 'Email verification required. Your 7-day grace period has expired. Please verify your email address to continue using Zabi One.'
       });
     }
 

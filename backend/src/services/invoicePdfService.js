@@ -73,7 +73,7 @@ const drawFooter = (doc, pageNumber, pageCount, showPoweredBy) => {
     const y = doc.page.height - 48;
     drawRule(doc, y, '#cbd5e1');
     const text = showPoweredBy
-      ? 'Thank you for your business  |  Powered by Zana POS'
+      ? 'Thank you for your business  |  Powered by Zabi One'
       : 'Thank you for your business';
     doc.font('Helvetica').fontSize(8).fillColor('#64748b')
       .text(text, PAGE_MARGIN, y + 9, {

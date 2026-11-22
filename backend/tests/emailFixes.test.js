@@ -112,7 +112,7 @@ describe('getSender (B3)', () => {
     const sender = getSender();
     expect(sender).not.toContain('undefined');
     expect(sender).toContain('noreply@zanapos.com');
-    expect(sender).toContain('Zana POS');
+    expect(sender).toContain('Zabi One');
   });
 
   test('uses env values when both are set', () => {

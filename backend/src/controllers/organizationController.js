@@ -102,7 +102,7 @@ exports.exportOrganizationData = async (req, res) => {
     const archive = archiver('zip', { zlib: { level: 9 } });
 
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="zana-pos-export-org-${orgId}-${Date.now()}.zip"`);
+    res.setHeader('Content-Disposition', `attachment; filename="zabi-one-export-org-${orgId}-${Date.now()}.zip"`);
 
     archive.pipe(res);
 

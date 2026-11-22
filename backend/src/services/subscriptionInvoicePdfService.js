@@ -31,7 +31,7 @@ const getPlatformEmail = () => {
 const buildSubscriptionInvoicePdfDoc = (invoice, options = {}) => {
   const doc = new PDFDocument({ size: 'A4', margin: PAGE_MARGIN, bufferPages: true });
   const configuredName = String(options.companyName || process.env.COMPANY_NAME || '').trim();
-  const platformName = configuredName || 'Zana POS';
+  const platformName = configuredName || 'Zabi One';
   const platformEmail = options.companyEmail || getPlatformEmail();
   // Sequelize's unaliased model associations use their model names as properties.
   // Lowercase fallbacks keep the pure generator convenient for isolated callers.
