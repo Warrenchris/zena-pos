@@ -57,7 +57,7 @@ describe('Phase 3 — Receipt Layout Redesign (layout.js)', () => {
     });
 
     // 2. Header elements
-    expect(text).toContain('ZANA POS');
+    expect(text).toContain('ZABI ONE');
     expect(text).toContain('SOKO SAFI SUPERMARKET');
     expect(text).toContain('WESTLANDS, NAIROBI');
     expect(text).toContain('Tel: 0712 345 678 | PIN: P051234567X');
@@ -96,7 +96,7 @@ describe('Phase 3 — Receipt Layout Redesign (layout.js)', () => {
     expect(text).toContain('Better Products');
     expect(text).toContain('Brighter Together');
     expect(text).toContain('Receipt No: R-7A3K-000042');
-    expect(text).toContain('Powered by Zana POS');
+    expect(text).toContain('Powered by Zabi One');
     expect(text).not.toContain('[ QR CODE ]');
   });
 
@@ -112,7 +112,7 @@ describe('Phase 3 — Receipt Layout Redesign (layout.js)', () => {
     });
 
     // 2. Header
-    expect(text).toContain('ZANA POS');
+    expect(text).toContain('ZABI ONE');
     expect(text).toContain('SOKO SAFI');
     expect(text).toContain('SUPERMARKET');
     expect(text).toContain('WESTLANDS, NAIROBI');
@@ -141,7 +141,7 @@ describe('Phase 3 — Receipt Layout Redesign (layout.js)', () => {
     expect(text).toContain('Brighter');
     expect(text).toContain('Together');
     expect(text).toContain('Receipt No: R-7A3K-000042');
-    expect(text).toContain('Powered by Zana POS');
+    expect(text).toContain('Powered by Zabi One');
   });
 
   test('Status banner appears when pendingSync or offline', () => {
@@ -239,7 +239,7 @@ describe('Phase 3 — Receipt Layout Redesign (layout.js)', () => {
     expect(text).not.toContain('Tax');
   });
 
-  test('showPoweredBy = false hides ZANA POS wordmark and footer', () => {
+  test('showPoweredBy = false hides ZABI ONE wordmark and footer', () => {
     const whiteLabelBusiness = {
       ...business,
       showPoweredBy: false,
@@ -247,8 +247,8 @@ describe('Phase 3 — Receipt Layout Redesign (layout.js)', () => {
     const receipt = buildReceipt(sampleSale, { business: whiteLabelBusiness });
     const text = renderPlainText(receipt, { paperWidth: 80 }, formatMoney);
 
-    expect(text).not.toContain('ZANA POS');
-    expect(text).not.toContain('Powered by Zana POS');
+    expect(text).not.toContain('ZABI ONE');
+    expect(text).not.toContain('Powered by Zabi One');
   });
 
   test('renderHtml produces styled markup using the dedicated HTML receipt renderer', () => {
@@ -257,7 +257,7 @@ describe('Phase 3 — Receipt Layout Redesign (layout.js)', () => {
 
     expect(html).toContain('<!doctype html>');
     expect(html).toContain('size: 80mm auto');
-    expect(html).toContain('ZANA POS');
+    expect(html).toContain('ZABI ONE');
     expect(html).toContain('SOKO SAFI SUPERMARKET');
     expect(html).toContain('TOTAL');
     expect(html).toContain('KSh 2,850.00');

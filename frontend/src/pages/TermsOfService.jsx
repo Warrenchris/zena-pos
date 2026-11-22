@@ -28,14 +28,14 @@ export default function TermsOfService() {
               <section>
                 <h2 className="text-h2 font-bold text-text-primary mb-3">1. Agreement to Terms</h2>
                 <p>
-                  These Terms of Service constitute a legally binding agreement between you (whether personally or on behalf of an entity, "Merchant", "you") and Zana POS ("we", "us", or "our"), concerning your access to and use of the Zana POS web application, cloud APIs, and related point-of-sale services.
+                  These Terms of Service constitute a legally binding agreement between you (whether personally or on behalf of an entity, "Merchant", "you") and Zabi One ("we", "us", or "our"), concerning your access to and use of the Zabi One web application, cloud APIs, and related point-of-sale services.
                 </p>
               </section>
 
               <section>
                 <h2 className="text-h2 font-bold text-text-primary mb-3">2. Subscriptions &amp; Billing Cycles</h2>
                 <p>
-                  Zana POS services are made available on a subscription basis (Starter, Growth, Pro tiers). Subscriptions are billed in advance on a recurring monthly or annual basis via supported payment rails (including Safaricom M-Pesa STK push, credit/debit cards, and direct bank transfers).
+                  Zabi One services are made available on a subscription basis (Starter, Growth, Pro tiers). Subscriptions are billed in advance on a recurring monthly or annual basis via supported payment rails (including Safaricom M-Pesa STK push, credit/debit cards, and direct bank transfers).
                 </p>
                 <ul className="list-disc pl-5 space-y-1.5 mt-2">
                   <li><strong>Free Trial:</strong> New organizations receive a 14-day evaluation trial without payment requirement.</li>
@@ -47,14 +47,14 @@ export default function TermsOfService() {
               <section>
                 <h2 className="text-h2 font-bold text-text-primary mb-3">3. Merchant Data &amp; Confidentiality</h2>
                 <p>
-                  You retain complete and exclusive ownership of all inventory records, transaction receipts, customer ledgers, and financial reports processed through your Zana POS organization tenant. Zana POS will never sell, lease, or monetize your proprietary sales figures or customer identities.
+                  You retain complete and exclusive ownership of all inventory records, transaction receipts, customer ledgers, and financial reports processed through your Zabi One organization tenant. Zabi One will never sell, lease, or monetize your proprietary sales figures or customer identities.
                 </p>
               </section>
 
               <section>
                 <h2 className="text-h2 font-bold text-text-primary mb-3">4. Service Availability &amp; Offline Continuity</h2>
                 <p>
-                  We target a 99.9% cloud service uptime availability. The Zana POS cashier terminal includes local caching designed to facilitate transaction recording during transient network connectivity interruptions. Transactions cached offline are automatically committed to the central cloud database once network access is restored.
+                  We target a 99.9% cloud service uptime availability. The Zabi One cashier terminal includes local caching designed to facilitate transaction recording during transient network connectivity interruptions. Transactions cached offline are automatically committed to the central cloud database once network access is restored.
                 </p>
               </section>
 

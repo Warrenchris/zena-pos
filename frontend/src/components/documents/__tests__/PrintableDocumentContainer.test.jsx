@@ -42,7 +42,7 @@ describe('PrintableDocumentContainer', () => {
     expect(screen.getByText('REF: PV-2026-99')).toBeInTheDocument();
   });
 
-  it('renders children content and footer with Powered by Zana POS', () => {
+  it('renders children content and footer with Powered by Zabi One', () => {
     render(
       <PrintableDocumentContainer title="STATEMENT">
         <div data-testid="test-content">Table Rows and Data</div>
@@ -50,7 +50,7 @@ describe('PrintableDocumentContainer', () => {
     );
 
     expect(screen.getByTestId('test-content')).toBeInTheDocument();
-    expect(screen.getByText('Powered by Zana POS')).toBeInTheDocument();
+    expect(screen.getByText('Powered by Zabi One')).toBeInTheDocument();
   });
 
   it('renders metadata badges correctly', () => {

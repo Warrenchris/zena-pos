@@ -16,6 +16,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { logout } from '../../store/slices/authSlice';
 import { useTheme } from '../../providers/ThemeProvider';
+import ZabiLogo from '../brand/ZabiLogo';
 
 export default function PlatformLayout({ children }) {
   const { user } = useSelector((state) => state.auth);
@@ -77,7 +78,7 @@ export default function PlatformLayout({ children }) {
                 <ShieldCheckIcon className="h-5 w-5" aria-hidden="true" />
               </div>
               <div className="flex items-center">
-                <span className="font-bold text-sm sm:text-base tracking-tight text-text-primary whitespace-nowrap">Zana POS</span>
+                <ZabiLogo variant="horizontal" className="h-6 sm:h-7 w-auto text-text-primary" />
                 <span className="hidden xl:inline ml-2 px-2 py-0.5 text-caption font-semibold uppercase tracking-wider bg-primary/10 text-primary border border-primary/20 rounded-md">
                   Platform
                 </span>

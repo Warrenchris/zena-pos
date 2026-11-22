@@ -21,7 +21,7 @@ async function initiateCardPayment({ amount, currency, customerEmail, customerNa
       name: customerName || WALK_IN_CUSTOMER_NAME
     },
     customizations: {
-      title: 'Zena POS Card Payment',
+      title: 'Zabi One Card Payment',
       description: `Payment for Order ${orderId}`
     }
   };

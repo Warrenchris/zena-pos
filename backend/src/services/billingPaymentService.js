@@ -208,7 +208,7 @@ async function initiateCardRenewal({ invoice, userEmail, userName, redirectUrl }
       name: userName || 'Organization Owner'
     },
     customizations: {
-      title: 'Zena POS Subscription Renewal',
+      title: 'Zabi One Subscription Renewal',
       description: `Payment for Invoice ${invoice.invoiceNumber}`
     }
   };

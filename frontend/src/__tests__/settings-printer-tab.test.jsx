@@ -42,7 +42,7 @@ describe('Settings > Receipt & Printer tab', () => {
     expect(screen.getByRole('button', { name: /print test receipt/i })).toBeInTheDocument();
 
     // Shop-wide receipt text settings are still there...
-    expect(screen.getByPlaceholderText(/Welcome to Zana POS/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Welcome to Zabi One/)).toBeInTheDocument();
     // ...but the old server-side printer type / IP fields (never wired to anything) are gone.
     expect(screen.queryByText('Printer Type')).toBeNull();
     expect(screen.queryByText(/Printer IP Address/)).toBeNull();

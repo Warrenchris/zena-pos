@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Zana POS</string>
+        <string>Zabi One</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -25,11 +25,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Zana POS uses the camera to scan product barcodes.</string>
+	<string>Zabi One uses the camera to scan product barcodes.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Zana POS connects to Bluetooth thermal receipt printers.</string>
+	<string>Zabi One connects to Bluetooth thermal receipt printers.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>Zana POS connects to Bluetooth thermal receipt printers.</string>
+	<string>Zabi One connects to Bluetooth thermal receipt printers.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

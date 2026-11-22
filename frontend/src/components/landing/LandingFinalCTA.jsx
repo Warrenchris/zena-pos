@@ -43,7 +43,7 @@ export default function LandingFinalCTA() {
                 to="/signup"
                 className="inline-flex items-center justify-center px-8 py-3.5 bg-primary text-white rounded-xl font-semibold text-body shadow-sm hover:bg-primary-hover active:scale-[0.98] transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
               >
-                Get started with Zana
+                Get started with Zabi One
               </Link>
               <Link
                 to="/login"

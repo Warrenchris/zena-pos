@@ -86,7 +86,7 @@ export async function generatePDF(options = {}) {
   const businessName = (
     identity.displayName ||
     identity.organizationName ||
-    'Zana POS'
+    'Zabi One'
   ).toUpperCase();
 
   // Top Terracotta accent bar
@@ -346,7 +346,7 @@ export async function generatePDF(options = {}) {
 
     // Right: Commercial Branding
     if (showPoweredBy) {
-      doc.text('Powered by Zana POS', pageWidth - marginRight, footerY, { align: 'right' });
+      doc.text('Powered by Zabi One', pageWidth - marginRight, footerY, { align: 'right' });
     }
   }
 

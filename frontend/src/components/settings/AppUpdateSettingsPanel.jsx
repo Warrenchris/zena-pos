@@ -176,7 +176,7 @@ export default function AppUpdateSettingsPanel({ currentUser }) {
               Active
             </span>
           </div>
-          <div className="text-caption text-text-muted">Zana POS Mobile Build</div>
+          <div className="text-caption text-text-muted">Zabi One Mobile Build</div>
         </div>
 
         {/* Super-admin only diagnostics: Delivery Mode & Server Status */}
@@ -246,7 +246,7 @@ export default function AppUpdateSettingsPanel({ currentUser }) {
                 You're on the latest version!
               </h5>
               <p className="text-small text-emerald-700 dark:text-emerald-400">
-                Zana POS v{currentVersion} is completely up to date. You have all the newest features, security patches,
+                Zabi One v{currentVersion} is completely up to date. You have all the newest features, security patches,
                 and performance enhancements.
               </p>
             </div>
@@ -346,7 +346,7 @@ export default function AppUpdateSettingsPanel({ currentUser }) {
               Automatic Background Updates
             </label>
             <p className="text-small text-text-secondary">
-              Automatically check for and silently stage over-the-air patches when Zana POS launches. Updates take
+              Automatically check for and silently stage over-the-air patches when Zabi One launches. Updates take
               effect seamlessly without requiring full app reinstallation.
             </p>
           </div>

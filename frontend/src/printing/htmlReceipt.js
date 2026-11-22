@@ -646,7 +646,7 @@ export function renderReceiptHtml(receipt, options = {}) {
     <div class="header-brand">
       <span class="header-brand-wrap">
         ${brandIcon ? `<img src="${escapeHtml(brandIcon)}" class="brand-icon" alt="" onerror='this.style.display="none"' onload='if(this.naturalHeight>2*this.naturalWidth||this.naturalWidth>4*this.naturalHeight){this.style.display="none"}' />` : ''}
-        <span class="header-wordmark">ZANA POS</span>
+        <span class="header-wordmark">ZABI ONE</span>
       </span>
     </div>
   ` : ''}
@@ -741,7 +741,7 @@ export function renderReceiptHtml(receipt, options = {}) {
     <div class="footer-bottom-row">
       <div class="footer-left">
         ${(!is58mm && receiptNumber) ? `<div class="receipt-no" style="white-space: nowrap;">Receipt No: ${escapeHtml(receiptNumber)}</div>` : ''}
-        ${showPoweredBy ? '<div class="powered-by">Powered by Zana POS</div>' : ''}
+        ${showPoweredBy ? '<div class="powered-by">Powered by Zabi One</div>' : ''}
       </div>
       <div class="footer-right">
         ${(business.qrEnabled && business.qrPayload) ? `

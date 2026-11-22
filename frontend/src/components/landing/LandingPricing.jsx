@@ -241,7 +241,7 @@ export default function LandingPricing() {
             </div>
           </div>
           <a
-            href="https://wa.me/254700000000?text=Hello%20Zana%20POS%20Team,%20I%20would%20like%20to%20inquire%20about%20enterprise%20pricing."
+            href="https://wa.me/254700000000?text=Hello%20Zabi%20One%20Team,%20I%20would%20like%20to%20inquire%20about%20enterprise%20pricing."
             target="_blank"
             rel="noopener noreferrer"
             className="px-5 py-2.5 rounded-xl border border-border-default bg-surface hover:bg-surface-2 text-small font-semibold text-text-primary transition-colors whitespace-nowrap"

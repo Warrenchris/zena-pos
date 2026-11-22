@@ -28,7 +28,7 @@ export default function PrivacyPolicy() {
               <section>
                 <h2 className="text-h2 font-bold text-text-primary mb-3">1. Information We Collect</h2>
                 <p>
-                  To provide, secure, and maintain point of sale and inventory management services, Zana POS collects:
+                  To provide, secure, and maintain point of sale and inventory management services, Zabi One collects:
                 </p>
                 <ul className="list-disc pl-5 space-y-1.5 mt-2">
                   <li><strong>Account Registration Details:</strong> Business name, administrator full name, email address, phone number, and physical store branch addresses.</li>
@@ -53,7 +53,7 @@ export default function PrivacyPolicy() {
               <section>
                 <h2 className="text-h2 font-bold text-text-primary mb-3">3. Sharing of Information</h2>
                 <p>
-                  Zana POS does not sell, rent, or trade merchant personal or transaction data to third-party advertisers. Information is only transferred to verified infrastructural sub-processors necessary to provide our core services (such as cloud hosting facilities and telecom SMS/M-Pesa payment gateways).
+                  Zabi One does not sell, rent, or trade merchant personal or transaction data to third-party advertisers. Information is only transferred to verified infrastructural sub-processors necessary to provide our core services (such as cloud hosting facilities and telecom SMS/M-Pesa payment gateways).
                 </p>
               </section>
 

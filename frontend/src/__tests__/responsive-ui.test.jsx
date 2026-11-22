@@ -68,7 +68,7 @@ describe('Responsive navigation primitives', () => {
       </MemoryRouter>
     );
 
-    const navigation = screen.getByRole('navigation', { name: /zana suite/i });
+    const navigation = screen.getByRole('navigation', { name: /zabi one admin/i });
     expect(navigation).toHaveAttribute('aria-hidden', 'false');
 
     fireEvent.keyDown(window, { key: 'Escape' });

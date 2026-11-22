@@ -73,7 +73,7 @@ const SaleDetailModal = ({ sale, isOpen, onClose, onPrint, shopName, shop }) => 
       : (shopSliceShop || authShop);
     const effectiveBusiness = (activeShop && Object.keys(activeShop).length > 0)
       ? activeShop
-      : { name: shopName || 'Zana POS' };
+      : { name: shopName || 'Zabi One' };
     await printStoredSale(sale, {
       business: effectiveBusiness,
       receiptSettings,

@@ -98,9 +98,9 @@ describe('businessIdentity resolver', () => {
   it('gracefully provides fallbacks when all state is empty or undefined', () => {
     const identity = resolveBusinessIdentity({});
 
-    expect(identity.organizationName).toBe('Zana POS');
+    expect(identity.organizationName).toBe('Zabi One');
     expect(identity.shopName).toBeNull();
-    expect(identity.displayName).toBe('Zana POS');
+    expect(identity.displayName).toBe('Zabi One');
     expect(identity.address).toBeNull();
     expect(identity.phone).toBeNull();
     expect(identity.email).toBeNull();

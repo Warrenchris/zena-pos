@@ -16,7 +16,7 @@ export default function LandingHero() {
           </h1>
           
           <p className="text-body md:text-[1.125rem] text-text-secondary max-w-xl leading-relaxed mt-6">
-            Zana POS brings sales, inventory, receivings, customers, and business intelligence into one fast, beautifully simple system.
+            Zabi One brings sales, inventory, receivings, customers, and business intelligence into one fast, beautifully simple system.
           </p>
           
           <div className="flex flex-col sm:flex-row items-center gap-4 mt-8 w-full sm:w-auto">

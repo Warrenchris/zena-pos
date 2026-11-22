@@ -133,7 +133,7 @@ export default function GettingStartedChecklist({
                 <span>Store Setup Guide</span>
               </div>
               <h2 className="text-h2 font-bold text-text-primary tracking-tight">
-                Welcome to Zana POS! Let's get your store ready.
+                Welcome to Zabi One! Let's get your store ready.
               </h2>
               <p className="text-body text-text-secondary max-w-2xl">
                 Complete these essential setup steps to start ringing up sales, managing inventory, and tracking performance.

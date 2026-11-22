@@ -5,19 +5,19 @@ import FAQItem from './shared/FAQItem';
 
 const faqs = [
   {
-    question: 'What is Zana POS?',
+    question: 'What is Zabi One?',
     answer:
-      'Zana POS is a modern business management platform that brings together point of sale, inventory management, purchasing, customer management, and reporting into one integrated system designed for African businesses.',
+      'Zabi One is a modern business management platform that brings together point of sale, inventory management, purchasing, customer management, and reporting into one integrated system designed for African businesses.',
   },
   {
-    question: 'Who is Zana POS for?',
+    question: 'Who is Zabi One for?',
     answer:
-      'Zana POS is built for small and medium businesses including retail stores, restaurants, boutiques, pharmacies, electronics shops, and wholesale operations. It supports both single-location and growing businesses.',
+      'Zabi One is built for small and medium businesses including retail stores, restaurants, boutiques, pharmacies, electronics shops, and wholesale operations. It supports both single-location and growing businesses.',
   },
   {
-    question: 'Can I manage inventory with Zana POS?',
+    question: 'Can I manage inventory with Zabi One?',
     answer:
-      'Yes. Zana POS provides complete inventory management including stock tracking, low-stock notifications, stock adjustments, stock transfers between locations, and automated inventory updates when sales and purchases are processed.',
+      'Yes. Zabi One provides complete inventory management including stock tracking, low-stock notifications, stock adjustments, stock transfers between locations, and automated inventory updates when sales and purchases are processed.',
   },
   {
     question: 'Can I manage suppliers and purchases?',
@@ -27,12 +27,12 @@ const faqs = [
   {
     question: 'Can I track sales and generate reports?',
     answer:
-      'Absolutely. Zana POS records all sales transactions and provides comprehensive reports on sales performance, inventory health, expenses, and business trends. Reports can be exported to Excel and PDF.',
+      'Absolutely. Zabi One records all sales transactions and provides comprehensive reports on sales performance, inventory health, expenses, and business trends. Reports can be exported to Excel and PDF.',
   },
   {
-    question: 'Does Zana POS work on tablets and phones?',
+    question: 'Does Zabi One work on tablets and phones?',
     answer:
-      'Zana POS is designed to work across devices. The interface adapts to desktop computers, tablets, and phones so you can manage your business from any device with a web browser.',
+      'Zabi One is designed to work across devices. The interface adapts to desktop computers, tablets, and phones so you can manage your business from any device with a web browser.',
   },
   {
     question: 'How do I get started?',
@@ -42,7 +42,7 @@ const faqs = [
   {
     question: 'Is my business data secure?',
     answer:
-      'Yes. Zana POS uses industry-standard security practices including encrypted authentication, role-based access control, and secure data handling to protect your business information.',
+      'Yes. Zabi One uses industry-standard security practices including encrypted authentication, role-based access control, and secure data handling to protect your business information.',
   },
 ];
 

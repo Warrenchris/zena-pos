@@ -3018,7 +3018,7 @@ exports.getCreditNote = async (req, res) => {
       totalTaxRefunded: parseFloat(activeRefunds.reduce((sum, r) => sum + parseFloat(r.metadata?.taxAmount || 0), 0).toFixed(2)),
       paymentMethod: activeRefunds[0]?.refundMethod || sale.paymentMethod,
       shop: {
-        systemName: settings?.systemName || 'Zana POS',
+        systemName: settings?.systemName || 'Zabi One',
         contactEmail: settings?.contactEmail,
         contactPhone: settings?.contactPhone,
         receiptHeader: settings?.receiptHeader,

@@ -21,7 +21,7 @@ const nodePublicAppUrl = (typeof process !== 'undefined' && process.env && proce
 export const PUBLIC_APP_URL = vitePublicAppUrl || nodePublicAppUrl || (typeof window !== 'undefined' && window.__PUBLIC_APP_URL__ ? window.__PUBLIC_APP_URL__ : '') || '';
 
 // Other global configuration
-export const APP_NAME = 'Zana POS';
+export const APP_NAME = 'Zabi One';
 export const DEFAULT_LANGUAGE = 'en';
 
 // Feature flags

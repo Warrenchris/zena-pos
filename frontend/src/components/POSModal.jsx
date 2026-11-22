@@ -168,7 +168,7 @@ export default function POSModal({ products = [], customers = [], onClose }) {
       const activeShop = authUser?.shop || {};
       await printStoredSale(saleToPrint, {
         business: {
-          name: activeShop.name || settings.systemName || settings.businessName || 'Zana POS',
+          name: activeShop.name || settings.systemName || settings.businessName || 'Zabi One',
           branch: activeShop.branch || settings.branch,
           address: activeShop.address || settings.address,
           phone: activeShop.phone || settings.contactPhone || settings.phone,

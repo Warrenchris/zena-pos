@@ -44,7 +44,7 @@ export function layoutReceipt(receipt, { charsPerLine, formatMoney }) {
 
   // 1. Header
   if (business.showPoweredBy !== false) {
-    add(center('ZANA POS', width), { muted: true });
+    add(center('ZABI ONE', width), { muted: true });
   }
 
   const storeName = toPrinterText(business.name || '').toUpperCase();
@@ -225,7 +225,7 @@ export function layoutReceipt(receipt, { charsPerLine, formatMoney }) {
   }
 
   if (business.showPoweredBy !== false) {
-    add(center('Powered by Zana POS', width), { muted: true });
+    add(center('Powered by Zabi One', width), { muted: true });
   }
 
 

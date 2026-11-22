@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
+import ZabiLogo from './brand/ZabiLogo';
 import {
   FiHome,
   FiBox,
@@ -39,9 +40,7 @@ const Sidebar = () => {
     <nav className="fixed top-0 left-0 h-screen w-60 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700">
       <div className="flex flex-col gap-1 py-5">
         <div className="px-4 mb-6">
-          <h1 className="text-lg font-bold">
-            Zana POS
-          </h1>
+          <ZabiLogo variant="horizontal" className="h-7 w-auto text-text-primary" />
         </div>
 
         <NavItem

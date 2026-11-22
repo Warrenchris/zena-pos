@@ -401,7 +401,7 @@ export default function Dashboard() {
       <div className="space-y-6">
         <div className="bg-surface rounded-2xl border border-border-default shadow-floating p-6">
           <h1 className="text-3xl font-bold text-text-primary">
-            Welcome to Zana POS
+            Welcome to Zabi One
           </h1>
           <p className="text-text-secondary mt-2">
             Please log in to access your dashboard.

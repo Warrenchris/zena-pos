@@ -68,7 +68,7 @@ function getMailer() {
 
 // A1: central company-name resolver.
 function getCompanyName() {
-  return process.env.COMPANY_NAME || 'Zana POS';
+  return process.env.COMPANY_NAME || 'Zabi One';
 }
 
 // B3: central sender builder with fallbacks — no "undefined" in From header.

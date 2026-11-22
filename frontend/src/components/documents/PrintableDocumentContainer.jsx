@@ -23,7 +23,7 @@ export function PrintableDocumentContainer({
   const businessName = (
     identity.displayName ||
     identity.organizationName ||
-    'Zana POS'
+    'Zabi One'
   ).toUpperCase();
 
   const showPoweredBy = identity.showPoweredBy !== false;
@@ -131,7 +131,7 @@ export function PrintableDocumentContainer({
         </div>
         {showPoweredBy && (
           <div className="font-medium text-slate-400">
-            Powered by Zana POS
+            Powered by Zabi One
           </div>
         )}
       </div>
