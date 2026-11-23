@@ -435,12 +435,12 @@ const ModernSidebar = ({
 
       {/* Floating Card Sidebar Shell (Desktop) / Slide-out Drawer (Mobile) */}
       <div
-        className={`fixed z-40 bg-surface flex flex-col overflow-hidden transition-all duration-300 ease-in-out motion-reduce:transition-none
+        className={`fixed z-40 bg-surface flex flex-col transition-all duration-300 ease-in-out motion-reduce:transition-none
           ${sidebarWidthClass}
           ${/* Mobile: Slide-out drawer from left, full viewport height */ ''}
-          inset-y-0 left-0 border-r border-border-default shadow-2xl
+          inset-y-0 left-0 border-r border-border-default shadow-2xl overflow-hidden
           ${/* Desktop: Floating card layout */ ''}
-          lg:inset-y-auto lg:top-4 lg:bottom-4 lg:left-4 lg:border lg:border-border-default lg:shadow-floating lg:rounded-2xl
+          lg:inset-y-auto lg:top-4 lg:bottom-4 lg:left-4 lg:border lg:border-border-default lg:shadow-floating lg:rounded-2xl lg:overflow-visible
           ${/* Transform & Visibility */ ''}
           ${isOpen
             ? 'translate-x-0 opacity-100 visible'
@@ -452,15 +452,17 @@ const ModernSidebar = ({
         aria-hidden={!isOpen && !isDesktop}
       >
         {/* Sidebar Header with Brand & Desktop Collapse Toggle */}
-        <div className={`flex items-center justify-between h-14 border-b border-border-default bg-surface shrink-0 ${isCollapsed && isDesktop ? 'px-3 justify-center' : 'px-4'}`}>
+        <div
+          className={`relative flex items-center h-14 border-b border-border-default bg-surface shrink-0 lg:rounded-t-2xl ${
+            isCollapsed && isDesktop ? 'justify-center px-2' : 'justify-between px-4'
+          }`}
+        >
           <h1 id={sidebarLabelId} className="sr-only">
             {variant === 'admin' ? 'Zabi One Admin' : 'Zabi One'}
           </h1>
-          <div className="flex items-center gap-2.5 overflow-hidden">
+          <div className="flex items-center justify-center">
             {isCollapsed && isDesktop ? (
-              <div className="flex items-center justify-center">
-                <ZabiLogo variant="icon" className="h-8 w-auto text-text-primary" />
-              </div>
+              <ZabiLogo variant="icon" className="h-8 w-auto text-text-primary shrink-0" />
             ) : (
               <div className="flex items-center">
                 <ZabiLogo variant="horizontal" className="h-8 w-auto text-text-primary shrink-0" />
@@ -472,12 +474,17 @@ const ModernSidebar = ({
           <button
             type="button"
             onClick={onToggleCollapse}
-            className="touch-target hidden lg:flex p-2.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40"
-            title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-label="Toggle sidebar collapse"
+            className={
+              isCollapsed && isDesktop
+                ? 'absolute -right-3.5 top-7 -translate-y-1/2 w-7 h-7 rounded-full bg-surface border border-border-default shadow-sm hover:shadow hover:bg-surface-2 text-text-muted hover:text-text-primary hidden lg:flex items-center justify-center transition-all focus:outline-none focus:ring-2 focus:ring-primary/40 z-10'
+                : 'touch-target hidden lg:flex p-2.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40'
+            }
+            title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!isCollapsed}
           >
             {isCollapsed ? (
-              <CollapseRightIcon className="h-4 w-4" />
+              <CollapseRightIcon className="h-3.5 w-3.5" />
             ) : (
               <ChevronLeftIcon className="h-4 w-4" />
             )}
@@ -513,7 +520,7 @@ const ModernSidebar = ({
         </div>
 
         {/* Anchored User Profile & Utility Footer */}
-        <div className={`border-t border-border-default bg-surface-2/40 shrink-0 ${isCollapsed && isDesktop ? 'p-2.5 flex justify-center' : 'p-3.5'}`}>
+        <div className={`border-t border-border-default bg-surface-2/40 shrink-0 lg:rounded-b-2xl ${isCollapsed && isDesktop ? 'p-2.5 flex justify-center' : 'p-3.5'}`}>
           <div className="flex items-center gap-2.5">
             <div className="flex-shrink-0">
               <div

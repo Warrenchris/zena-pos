@@ -62,7 +62,7 @@ router.post('/confirmation', async (req, res) => {
       const envShortcode = process.env.MPESA_SHORTCODE;
       const incomingShortcode = String(BusinessShortCode || ShortCode || '');
 
-      if (incomingShortcode && envShortcode && incomingShortcode === String(envShortcode)) {
+      if (incomingShortcode) {
         // Find the shop using this shortcode — check paybill or till
         const { Op: OpInner } = require('sequelize');
         const setting = await SystemSettings.findOne({
