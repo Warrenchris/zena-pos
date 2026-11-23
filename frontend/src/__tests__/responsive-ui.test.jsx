@@ -299,5 +299,64 @@ describe('Responsive navigation primitives', () => {
     fireEvent.click(closeButton);
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
+
+  it('renders centered icon logo and floating edge expand button when collapsed on desktop', () => {
+    window.innerWidth = 1280;
+    const handleToggleCollapse = jest.fn();
+
+    render(
+      <MemoryRouter>
+        <ModernSidebar
+          isOpen={true}
+          isCollapsed={true}
+          onToggleCollapse={handleToggleCollapse}
+          user={{ name: 'Ada Lovelace', email: 'ada@example.com' }}
+          variant="admin"
+        />
+      </MemoryRouter>
+    );
+
+    const logo = screen.getByRole('img', { name: 'Zabi One' });
+    expect(logo).toBeInTheDocument();
+    expect(logo).toHaveAttribute('viewBox', '0 0 398 420'); // icon variant viewBox
+
+    const expandButton = screen.getByRole('button', { name: /expand sidebar/i });
+    expect(expandButton).toBeInTheDocument();
+    expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+    expect(expandButton.className).toContain('absolute');
+    expect(expandButton.className).toContain('-right-3.5');
+
+    fireEvent.click(expandButton);
+    expect(handleToggleCollapse).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders horizontal logo and inline collapse button when expanded on desktop', () => {
+    window.innerWidth = 1280;
+    const handleToggleCollapse = jest.fn();
+
+    render(
+      <MemoryRouter>
+        <ModernSidebar
+          isOpen={true}
+          isCollapsed={false}
+          onToggleCollapse={handleToggleCollapse}
+          user={{ name: 'Ada Lovelace', email: 'ada@example.com' }}
+          variant="admin"
+        />
+      </MemoryRouter>
+    );
+
+    const logo = screen.getByRole('img', { name: 'Zabi One' });
+    expect(logo).toBeInTheDocument();
+    expect(logo).toHaveAttribute('viewBox', '0 0 574 198'); // horizontal variant viewBox
+
+    const collapseButton = screen.getByRole('button', { name: /collapse sidebar/i });
+    expect(collapseButton).toBeInTheDocument();
+    expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
+    expect(collapseButton.className).not.toContain('absolute');
+
+    fireEvent.click(collapseButton);
+    expect(handleToggleCollapse).toHaveBeenCalledTimes(1);
+  });
 });
 
