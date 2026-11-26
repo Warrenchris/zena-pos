@@ -4,16 +4,51 @@ This guide describes production deployment requirements for the receipt redesign
 
 ---
 
-## 1. Database Migrations (In Execution Order)
+## 1. Database Migrations, Account Provisioning & Required Boot Order
 
-Run the following migrations via Sequelize CLI:
+Production enforces strict separation between the schema-migration MySQL account (`DB_MIGRATION_USER`) and the runtime application MySQL account (`DB_USER`).
 
-```bash
-cd backend
-npx sequelize-cli db:migrate
-```
+### Required Execution Order (Every Release)
+1. **Run Database Migrations (`DB_MIGRATION_USER` / `DB_MIGRATION_PASS`):**
+   ```bash
+   cd backend
+   NODE_ENV=production DB_MIGRATION_USER=... DB_MIGRATION_PASS=... npx sequelize-cli db:migrate
+   ```
+   - **Existing `MpesaIncomingPayments` Maintenance Gate (`MPESA_INCOMING_MIGRATION_MAINTENANCE`):**
+     If deploying onto an older database where `MpesaIncomingPayments` already existed with narrower columns or missing constraints, migration `20261121115645-create-mpesa-incoming-payments.js` fails closed before running `ALTER TABLE` so live traffic is not stalled by unexpected metadata locks. Quiesce writes during a maintenance window and set `MPESA_INCOMING_MIGRATION_MAINTENANCE=true` for that migration run, then reset it to `false`.
+2. **Grant Least-Privilege Runtime Permissions on New Tables (`npm run db:provision-accounts`):**
+   ```bash
+   cd backend
+   DB_ADMIN_USER=... DB_ADMIN_PASS=... npm run db:provision-accounts
+   ```
+   - Grants `SELECT, INSERT, UPDATE, DELETE` on all business tables (including any tables newly created by Step 1) and **only `SELECT, INSERT`** on `CustomerCreditLedgerEntries` (no `UPDATE` or `DELETE`).
+   - **Idempotent Credential Behaviour:** Re-running `npm run db:provision-accounts` **preserves existing passwords** for existing MySQL users so live `.env` / secrets-manager credentials are not invalidated. Pass `--rotate-passwords` (or `ROTATE_DB_PASSWORDS=true`) only when intentionally rotating database passwords, and pass `--no-write-env` when secrets are managed externally.
+3. **Start Backend Application (`DB_USER` / `DB_PASS`):**
+   - On boot (`NODE_ENV=production`), `verifyRuntimeLedgerImmutabilityGrants` inspects `SHOW GRANTS FOR CURRENT_USER()` and **fails fast (`exit 1`)** if `DB_USER` has `UPDATE`, `DELETE`, or `ALL PRIVILEGES` on `*.*`, `<DB_NAME>.*`, or `CustomerCreditLedgerEntries`.
 
-The migrations executed in sequence:
+### Optional Second-Layer Database Triggers (`BEFORE UPDATE` / `BEFORE DELETE`)
+- **MySQL 8 Binlog Constraint:** When binary logging is enabled (`log_bin = ON`, default in MySQL 8) and `log_bin_trust_function_creators = OFF` (default), `CREATE TRIGGER` requires `SUPER` / `SYSTEM_VARIABLES_ADMIN` privileges, which `DB_MIGRATION_USER` intentionally does not hold (`ER_BINLOG_CREATE_ROUTINE_NEED_SUPER`). Triggers are therefore **not** embedded in standard `sequelize-cli` migrations.
+- **DBA Hardening Script (Optional Second Layer):** A DBA (`DB_ADMIN_USER`) can apply engine-level immutability triggers on `CustomerCreditLedgerEntries` (and `CustomerCreditPaymentAllocations`, which are also append-only in normal operation):
+  ```sql
+  DELIMITER $$
+  CREATE TRIGGER trg_forbid_credit_ledger_update
+  BEFORE UPDATE ON CustomerCreditLedgerEntries
+  FOR EACH ROW
+  BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CustomerCreditLedgerEntries is append-only; UPDATE is forbidden';
+  END$$
+
+  CREATE TRIGGER trg_forbid_credit_ledger_delete
+  BEFORE DELETE ON CustomerCreditLedgerEntries
+  FOR EACH ROW
+  BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CustomerCreditLedgerEntries is append-only; DELETE is forbidden';
+  END$$
+  DELIMITER ;
+  ```
+
+### Historical Receipt & Credit Note Migrations (Reference)
+The receipt/credit-note migrations executed in sequence:
 
 1. **`20261023000000-create-invoice-sequences-table.js`**
    - Creates the `InvoiceSequences` table.
@@ -37,8 +72,21 @@ The migrations executed in sequence:
 
 ## 2. Required Environment Variables
 
-### Backend (`backend/.env`)
-- `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`: Redis connection for distributed rate limiting (30 req/min/IP on `/api/public/receipts/:token`).
+### Backend (`backend/.env` / `.env.prod`)
+- `DB_USER`, `DB_PASS`: Least-privilege runtime MySQL account (`SELECT, INSERT` only on `CustomerCreditLedgerEntries`).
+- `DB_MIGRATION_USER`, `DB_MIGRATION_PASS`: Schema migration MySQL account used by `backend-migrate` (`sequelize-cli db:migrate` under `NODE_ENV=production`).
+- `TEST_DB_NAME`, `TEST_DB_USER`, `TEST_DB_PASS`: Dedicated test database and credentials (never point tests at `DB_NAME`).
+- `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`: Redis connection for distributed rate limiting (`30 req/min/IP` on `/api/public/receipts/:token`, `120 req/min/IP` on C2B webhooks).
+- **Safaricom Daraja C2B Webhook Security & Zero-Downtime Cutover:**
+  - `MPESA_C2B_WEBHOOK_SECRET`: Generate a 64-character hex secret (`openssl rand -hex 32`).
+  - `MPESA_C2B_IP_ALLOWLIST` *(optional)*: Comma-separated Safaricom Daraja callback egress IPs/CIDRs (e.g. `196.201.214.200,196.201.214.206,196.201.213.114,196.201.214.207,196.201.214.208,196.201.213.44,196.201.212.127/25`).
+  - `MPESA_C2B_VERIFY_TRANSACTION_STATUS`: Defaults to `false`. Set to `true` (alongside `MPESA_INITIATOR_NAME`, `MPESA_SECURITY_CREDENTIAL`, `MPESA_TRANSACTION_STATUS_RESULT_URL`) to verify receipts via Daraja Transaction Status API before claim.
+  - **Zero-Downtime Safaricom Cutover Procedure:**
+    1. Deploy with `MPESA_C2B_WEBHOOK_SECRET=<new_secret>`, `MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS=true`, and `MPESA_C2B_LEGACY_DEPRECATION_DATE=<YYYY-MM-DD>` (e.g. 7 days ahead) so in-flight callbacks to old URLs continue succeeding.
+    2. Call `POST /api/mpesa/c2b/register` as an authenticated store admin (or register via Daraja portal) to update Safaricom's `ConfirmationURL` and `ValidationURL` to:
+       - `https://<API_DOMAIN>/api/mpesa/c2b/confirmation/<MPESA_C2B_WEBHOOK_SECRET>`
+       - `https://<API_DOMAIN>/api/mpesa/c2b/validation/<MPESA_C2B_WEBHOOK_SECRET>`
+    3. Confirm callbacks arrive on the new secret path, then set `MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS=false` (even if left `true`, legacy paths automatically close after `MPESA_C2B_LEGACY_DEPRECATION_DATE`).
   
 > [!NOTE]
 > **In-Memory Rate Limiter Caveat**: If Redis is temporarily unreachable or offline, the endpoint automatically fails closed using a local in-memory Map fallback enforcing 30 req/min/IP. In multi-instance or load-balanced environments with multiple Node.js worker processes, each worker enforces this limit independently while Redis is disconnected. Once Redis reconnects, rate tracking resumes globally across all cluster nodes.

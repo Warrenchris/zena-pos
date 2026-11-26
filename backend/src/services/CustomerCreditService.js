@@ -1941,10 +1941,15 @@ class CustomerCreditService {
       throw err;
     }
 
+    const mpesaService = require('./mpesaService');
+    const rawSenderMsisdn = mpesaService.extractIncomingMsisdn(incoming);
+    const msisdnCheck = mpesaService.doesMsisdnMatchPhone(rawSenderMsisdn, customer.phone);
+
     return {
       transactionId: incoming.transactionId,
       amount: amountCents / 100,
-      msisdn: incoming.msisdn || null,
+      msisdn: mpesaService.maskMsisdn(rawSenderMsisdn),
+      msisdnMatchesCustomer: Boolean(msisdnCheck.matched),
       billRefNumber: incoming.billRefNumber || null,
       transactionTime: incoming.transactionTime || null,
       receivedAt: incoming.createdAt,
@@ -1962,7 +1967,9 @@ class CustomerCreditService {
     transactionId,
     authorizedShopIds,
     actor = null,
-    notes = null
+    notes = null,
+    overrideReason = null,
+    actorCanOverrideMsisdn = true
   }) {
     const receipt = typeof transactionId === 'string' ? transactionId.trim().toUpperCase() : '';
     if (!receipt || receipt.length > 64) {
@@ -1985,6 +1992,32 @@ class CustomerCreditService {
       err.statusCode = 400;
       err.code = 'INVALID_REPAYMENT_NOTES';
       throw err;
+    }
+
+    const normalizedOverrideReason = overrideReason == null ? null : String(overrideReason).trim();
+    if (normalizedOverrideReason && normalizedOverrideReason.length > 500) {
+      const err = new Error('Manager override reason cannot exceed 500 characters.');
+      err.statusCode = 400;
+      err.code = 'INVALID_OVERRIDE_REASON';
+      throw err;
+    }
+
+    const mpesaService = require('./mpesaService');
+
+    // Optional Daraja Transaction Status API pre-claim check (behind MPESA_C2B_VERIFY_TRANSACTION_STATUS=true; off by default)
+    if (String(process.env.MPESA_C2B_VERIFY_TRANSACTION_STATUS || '').trim().toLowerCase() === 'true') {
+      const { MpesaIncomingPayment: PreIncoming } = require('../models');
+      const preRow = await PreIncoming.findOne({
+        where: { transactionId: receipt, shopId: { [Op.in]: shopIds } },
+        attributes: ['id', 'amount', 'shopId', 'status']
+      });
+      if (preRow && preRow.status === 'unclaimed') {
+        await mpesaService.verifyC2bTransactionBeforeClaim({
+          transactionId: receipt,
+          expectedAmountCents: parseMonetaryToCents(preRow.amount, 'Confirmed M-Pesa amount'),
+          shopId: Number(preRow.shopId)
+        });
+      }
     }
 
     const paymentIdempotencyKey = 'mp_' + crypto.createHash('sha256')
@@ -2125,6 +2158,30 @@ class CustomerCreditService {
       CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
       CustomerCreditValidationService.validateCustomerEligibleForCredit(customer);
 
+      // Phase 2 claim hardening: verify incoming MSISDN matches customer phone, or require an explicit manager override reason
+      const rawSenderMsisdn = mpesaService.extractIncomingMsisdn(incoming);
+      const msisdnMatch = mpesaService.doesMsisdnMatchPhone(rawSenderMsisdn, customer.phone);
+      if (!msisdnMatch.matched) {
+        if (!normalizedOverrideReason || normalizedOverrideReason.length < 5) {
+          const err = new Error(
+            'Sender phone number on the M-Pesa receipt does not match this customer record. Provide an explicit manager override reason (at least 5 characters) to claim this payment.'
+          );
+          err.statusCode = 409;
+          err.code = 'MPESA_MSISDN_MISMATCH_OVERRIDE_REQUIRED';
+          err.details = {
+            msisdnMatched: false,
+            senderMsisdnMasked: mpesaService.maskMsisdn(rawSenderMsisdn)
+          };
+          throw err;
+        }
+        if (!actorCanOverrideMsisdn) {
+          const err = new Error('Manager authorization is required to override an M-Pesa phone number mismatch.');
+          err.statusCode = 403;
+          err.code = 'MPESA_CLAIM_MANAGER_OVERRIDE_FORBIDDEN';
+          throw err;
+        }
+      }
+
       const account = await CustomerCreditAccount.findOne({
         where: { customerId, organizationId },
         transaction,
@@ -2191,6 +2248,9 @@ class CustomerCreditService {
           mpesaIncomingPaymentId: incoming.id,
           mpesaReceipt: receipt,
           mpesaTransactionTime: incoming.transactionTime || null,
+          msisdnMatched: msisdnMatch.matched,
+          msisdnMatchMode: msisdnMatch.mode,
+          managerOverrideReason: !msisdnMatch.matched ? normalizedOverrideReason : null,
           previousBalance: previousBalanceCents / 100,
           newBalance: newBalanceCents / 100
         },
@@ -2216,12 +2276,19 @@ class CustomerCreditService {
         idempotencyKey: ledgerIdempotencyKey,
         reference: receipt,
         dueDate: null,
-        notes: normalizedNotes || `M-Pesa repayment received (Receipt: ${receipt})`,
+        notes: normalizedNotes || (
+          !msisdnMatch.matched
+            ? `M-Pesa repayment received (Receipt: ${receipt}) [Manager override: ${normalizedOverrideReason}]`
+            : `M-Pesa repayment received (Receipt: ${receipt})`
+        ),
         metadata: {
           paymentId: payment.id,
           paymentMethod: 'mpesa',
           mpesaReceipt: receipt,
           mpesaIncomingPaymentId: incoming.id,
+          msisdnMatched: msisdnMatch.matched,
+          msisdnMatchMode: msisdnMatch.mode,
+          managerOverrideReason: !msisdnMatch.matched ? normalizedOverrideReason : null,
           amount: amountCents / 100,
           previousBalance: previousBalanceCents / 100,
           newBalance: newBalanceCents / 100
@@ -2240,7 +2307,8 @@ class CustomerCreditService {
         action: 'CUSTOMER_CREDIT_MPESA_REPAYMENT_RECORDED',
         entity: 'CustomerCreditPayment',
         entityId: String(payment.id),
-        details: `Confirmed M-Pesa repayment ${receipt} of ${(amountCents / 100).toFixed(2)} recorded for customer ${customerId}. Balance reduced from ${(previousBalanceCents / 100).toFixed(2)} to ${(newBalanceCents / 100).toFixed(2)}.`
+        details: `Confirmed M-Pesa repayment ${receipt} of ${(amountCents / 100).toFixed(2)} recorded for customer ${customerId}. Balance reduced from ${(previousBalanceCents / 100).toFixed(2)} to ${(newBalanceCents / 100).toFixed(2)}.` +
+          (!msisdnMatch.matched ? ` [Manager MSISDN override: ${normalizedOverrideReason}]` : '')
       };
       if (actor?.isEmployee) {
         logData.performedByEmployee = actor.id;

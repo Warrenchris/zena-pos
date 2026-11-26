@@ -89,13 +89,20 @@ Let `R` be the refund (or remaining unrefunded cancellation) amount in integer c
 
 ---
 
-## 5. Defense-in-Depth Security Model
+## 5. Defense-in-Depth Security Model & M-Pesa C2B Hardening
 
 1. **Application Layer**:
    - `CustomerCreditPaymentAllocation.validateAllocationInvariants` validates relational consistency, customer identity, tenant bounds, and status before persistence.
    - `CustomerCreditLedgerEntry` hooks reject all instance and bulk updates and deletions.
-2. **Service Layer**:
+2. **Safaricom C2B Webhook & Claim Hardening (Phase 2)**:
+   - **Authenticated Callback Paths**: All C2B validation and confirmation endpoints (`/api/mpesa/c2b`, `/api/c2b`, `/api/payments/c2b`) verify a high-entropy URL path secret (`MPESA_C2B_WEBHOOK_SECRET`, >= 32 chars) using constant-time SHA-256 digest comparison (`crypto.timingSafeEqual`). Unauthenticated legacy paths fail closed (`401`) unless `MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS=true` with a future `MPESA_C2B_LEGACY_DEPRECATION_DATE`.
+   - **Network & Rate Controls**: Supports optional source IP/CIDR allowlisting (`MPESA_C2B_IP_ALLOWLIST`) and dedicated distributed rate limiting (`MPESA_C2B_RATE_LIMIT_PER_MIN`).
+   - **Zero-PII & Zero-Secret Logging**: Request and access logs redact `/c2b/(validation|confirmation)/<secret>` URL tokens and all M-Pesa PII fields (`MSISDN`, `FirstName`, `MiddleName`, `LastName`, `BillRefNumber`, `OrgAccountBalance`).
+   - **Claim Phone Verification & Manager Override**: Claiming a confirmed M-Pesa C2B receipt requires sender MSISDN match against `customer.phone` (supporting both normalized `254XXXXXXXXX` and Daraja C2B v2 64-char SHA-256 hashed MSISDN stored lossless in `rawPayload.MSISDN`) **or** an explicit manager override reason (`overrideReason` >= 5 chars, manager authorization required) persisted in `CustomerCreditPayment.metadata`, `CustomerCreditLedgerEntry.metadata`, and `ActivityLog.details`.
+   - **Pre-Claim Daraja Verification**: Optional Daraja Transaction Status API verification (`MPESA_C2B_VERIFY_TRANSACTION_STATUS=true`, off by default) re-verifies `unclaimed` receipts against Safaricom before marking them claimed.
+3. **Service Layer**:
    - Atomic transactions with deterministic pessimistic row lock ordering guarantee isolation and deadlock-free concurrency.
-3. **Database Engine Layer**:
+4. **Database Engine & Startup Layer**:
    - Foreign key constraints ensure entity existence; unique indexes on `idempotencyKey` prevent duplicate mutations.
-   - Production runtime database accounts are granted `SELECT, INSERT` only on `CustomerCreditLedgerEntries` (`UPDATE` and `DELETE` revoked).
+   - `scripts/provisionDatabaseAccounts.js` grants runtime accounts `SELECT, INSERT` only on `CustomerCreditLedgerEntries` (`UPDATE` and `DELETE` revoked) and preserves existing passwords on re-runs unless `--rotate-passwords` / `ROTATE_DB_PASSWORDS=true` is passed.
+   - In production (`NODE_ENV=production`), `verifyRuntimeLedgerImmutabilityGrants` runs `SHOW GRANTS FOR CURRENT_USER()` on startup and fails fast before listening if the runtime DB user holds global, schema-wide, or ledger `UPDATE`/`DELETE` privileges.

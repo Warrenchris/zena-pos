@@ -150,9 +150,10 @@ const generalLimiter = createDistributedRateLimiter({
 });
 app.use(generalLimiter);
 
-// HTTP request logs with correlation ID
+// HTTP request logs with correlation ID and secret-scrubbed URL
 morgan.token('req-id', (req) => req.requestId || req.id || '-');
-app.use(morgan('[:req-id] :method :url :status :res[content-length] - :response-time ms', {
+morgan.token('safe-url', (req) => requestLogger.sanitizeRequestUrl(req.originalUrl || req.url));
+app.use(morgan('[:req-id] :method :safe-url :status :res[content-length] - :response-time ms', {
   stream: {
     write: (message) => logger.info(message.trim()),
   },

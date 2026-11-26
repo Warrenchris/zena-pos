@@ -3,8 +3,19 @@ const logger = require('../utils/logger');
 const SENSITIVE_FIELDS = [
   'password', 'confirmPassword', 'currentPassword', 'newPassword',
   'token', 'resetToken', 'receiptToken', 'secret', 'privateKey', 'cardNumber', 'cvv', 'pin',
-  'authorization', 'refreshToken', 'accessToken'
+  'authorization', 'refreshToken', 'accessToken',
+  'MSISDN', 'msisdn', 'FirstName', 'MiddleName', 'LastName',
+  'BillRefNumber', 'PhoneNumber', 'PartyA', 'OrgAccountBalance',
+  'consumerKey', 'consumerSecret', 'passkey'
 ];
+
+function sanitizeRequestUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return rawUrl;
+  return rawUrl
+    .replace(/(\/c2b\/(?:validation|confirmation))\/([^/?#\s]+)/gi, '$1/[REDACTED]')
+    .replace(/([?&](?:token|secret)=)[^&#\s]+/gi, '$1[REDACTED]')
+    .replace(/(\/public\/receipts\/)([^/?#\s]+)/gi, '$1[REDACTED]');
+}
 
 function sanitizeBody(body, isAiRoute = false) {
   if (!body || typeof body !== 'object') return body;
@@ -58,9 +69,11 @@ const requestLogger = (req, res, next) => {
       organizationId: req.organizationId || req.user?.organizationId
     };
 
-    logger.info(`[${req.method}] ${req.originalUrl || req.url} - Request Body:`, JSON.stringify(sanitized, null, 2), reqMeta);
+    const safeUrl = sanitizeRequestUrl(req.originalUrl || req.url);
+    logger.info(`[${req.method}] ${safeUrl} - Request Body:`, JSON.stringify(sanitized, null, 2), reqMeta);
   }
   next();
 };
 
 module.exports = requestLogger;
+module.exports.sanitizeRequestUrl = sanitizeRequestUrl;

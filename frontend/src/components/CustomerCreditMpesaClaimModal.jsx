@@ -20,6 +20,7 @@ export default function CustomerCreditMpesaClaimModal({
   const { format: formatCurrency } = useCurrency();
   const [transactionId, setTransactionId] = useState('');
   const [notes, setNotes] = useState('');
+  const [overrideReason, setOverrideReason] = useState('');
   const [verifiedPayment, setVerifiedPayment] = useState(null);
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -30,6 +31,7 @@ export default function CustomerCreditMpesaClaimModal({
     if (isOpen) {
       setTransactionId('');
       setNotes('');
+      setOverrideReason('');
       setVerifiedPayment(null);
       setError('');
       setReceipt(null);
@@ -71,12 +73,20 @@ export default function CustomerCreditMpesaClaimModal({
       setError('Look up and verify the receipt before claiming it.');
       return;
     }
+    const requiresOverride = verifiedPayment.msisdnMatchesCustomer === false;
+    if (requiresOverride && overrideReason.trim().length < 5) {
+      setError('Sender phone does not match this customer. Enter a manager override reason (at least 5 characters).');
+      return;
+    }
     setIsSubmitting(true);
     try {
       const response = await customersAPI.claimMpesaCreditRepayment(
         customer.id,
         normalizedReceipt,
-        { notes: notes.trim() || null }
+        {
+          notes: notes.trim() || null,
+          ...(requiresOverride ? { overrideReason: overrideReason.trim() } : {})
+        }
       );
       const savedReceipt = response.data?.receipt;
       if (!savedReceipt?.paymentId) {
@@ -211,6 +221,29 @@ export default function CustomerCreditMpesaClaimModal({
               <p className="border-t border-emerald-500/20 pt-2 text-xs text-text-secondary">
                 This amount is taken from Safaricom's stored confirmation. It cannot be edited here.
               </p>
+            </div>
+          )}
+
+          {verifiedPayment && verifiedPayment.msisdnMatchesCustomer === false && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 space-y-2">
+              <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                Sender phone number does not match this customer&apos;s phone on file. A manager override reason is required to claim this payment.
+              </p>
+              <div>
+                <label htmlFor="credit-mpesa-override-reason" className="mb-1 block text-xs font-medium text-text-primary">
+                  Manager override reason *
+                </label>
+                <input
+                  id="credit-mpesa-override-reason"
+                  type="text"
+                  maxLength={500}
+                  value={overrideReason}
+                  onChange={(event) => setOverrideReason(event.target.value)}
+                  placeholder="e.g. Paid via spouse / company line confirmed by customer"
+                  required
+                  className="w-full rounded-lg border border-border-default bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
             </div>
           )}
 

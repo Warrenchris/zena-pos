@@ -3,7 +3,7 @@ require('./instrument');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '../.env') });
 
-const { validateStartup } = require('./utils/startupValidation');
+const { validateStartup, verifyRuntimeLedgerImmutabilityGrants } = require('./utils/startupValidation');
 const logger = require('./utils/logger');
 
 try {
@@ -13,7 +13,8 @@ try {
   process.exit(1);
 }
 
-const { testConnection } = require('./config/database');
+const sequelize = require('./config/database');
+const { testConnection } = sequelize;
 const app = require('./app');
 const { startBillingScheduler, stopBillingScheduler } = require('./services/billingScheduler');
 
@@ -32,6 +33,9 @@ const startServer = async () => {
     // Test database connection with retries for container readiness
     await testConnection(5, 2000);
     logger.info('Database connection successful');
+
+    // Production fail-fast check: runtime DB account must NOT be able to UPDATE/DELETE CustomerCreditLedgerEntries
+    await verifyRuntimeLedgerImmutabilityGrants(sequelize);
 
     // Seed database in development mode
     if (process.env.NODE_ENV === 'development') {

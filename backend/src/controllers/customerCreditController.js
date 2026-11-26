@@ -628,13 +628,23 @@ class CustomerCreditController {
         authorizedShopIds = [Number(req.authz.scope.activeShopId)];
       }
 
+      const actorCanOverrideMsisdn = Boolean(
+        isOwner ||
+        req.authz?.tenant?.isOrgAdmin ||
+        req.authz?.permissions?.has?.('credit.limit.manage') ||
+        req.authz?.permissions?.has?.('manage_sales') ||
+        ['admin', 'manager'].includes(req.authz?.role?.effectiveRole || req.user?.role)
+      );
+
       const result = await CustomerCreditService.recordMpesaRepayment({
         customerId,
         organizationId,
         transactionId: req.params?.transactionId,
         authorizedShopIds,
         actor: CustomerCreditController.resolveActor(req),
-        notes: req.body?.notes
+        notes: req.body?.notes,
+        overrideReason: req.body?.overrideReason ?? req.body?.managerOverrideReason ?? null,
+        actorCanOverrideMsisdn
       });
       return res.status(result.idempotent ? 200 : 201).json({
         success: true,

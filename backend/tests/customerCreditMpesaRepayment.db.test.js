@@ -69,10 +69,11 @@ describe('Gate 4: verified C2B M-Pesa credit repayments', () => {
 
   const createIncoming = async (overrides = {}) => {
     receiptSequence += 1;
+    const defaultMsisdn = customer.phone ? customer.phone.replace(/^\+/, '') : '254700000000';
     return MpesaIncomingPayment.create({
       transactionId: `MPESA_GATE4_${Date.now()}_${receiptSequence}`,
       amount: '750.00',
-      msisdn: '254700000000',
+      msisdn: defaultMsisdn,
       billRefNumber: 'CREDIT-ACCOUNT',
       transactionTime: '20261125120000',
       shopId: shop.id,
