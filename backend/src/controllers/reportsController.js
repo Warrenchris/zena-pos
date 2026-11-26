@@ -10,8 +10,14 @@ const Category = require('../models/Category');
 const SystemSettings = require('../models/SystemSettings');
 const SaleRefund = require('../models/SaleRefund');
 const Inventory = require('../models/Inventory');
-const { NON_CANCELLED_SALE_FILTER } = require('../constants/saleFilters');
+const {
+  NON_CANCELLED_SALE_FILTER,
+  NET_SALE_REVENUE_SQL,
+  buildNonCancelledSaleSqlCondition
+} = require('../constants/saleFilters');
 const { operatingExpenseCategoryFilter } = require('../utils/expenseScope');
+
+const round2 = (num) => Math.round((parseFloat(num || 0) + Number.EPSILON) * 100) / 100;
 
 // GET /api/reports/sales-summary?range=daily|monthly&startDate=&endDate=
 exports.getSalesSummary = async (req, res) => {
@@ -286,6 +292,45 @@ exports.getSalesSummary = async (req, res) => {
       console.warn('topEmployees query failed:', empErr?.message);
     }
 
+    // Customer segments: Returning, New, Walk-in (non-cancelled sales in range)
+    let customerSegments = [];
+    try {
+      const nonCancelledPrevSql = buildNonCancelledSaleSqlCondition('prev');
+      const hasPriorPurchaseSql = `EXISTS (
+        SELECT 1 FROM \`Sales\` AS \`prev\`
+        WHERE \`prev\`.\`shopId\` = \`Sale\`.\`shopId\`
+          AND \`prev\`.\`customerId\` = \`Sale\`.\`customerId\`
+          AND ${nonCancelledPrevSql}
+          AND (
+            \`prev\`.\`createdAt\` < \`Sale\`.\`createdAt\`
+            OR (\`prev\`.\`createdAt\` = \`Sale\`.\`createdAt\` AND \`prev\`.\`id\` < \`Sale\`.\`id\`)
+          )
+      )`;
+
+      const segRow = await Sale.findOne({
+        where,
+        attributes: [
+          [sequelize.literal(`COALESCE(SUM(CASE WHEN \`Sale\`.\`customerId\` IS NOT NULL AND ${hasPriorPurchaseSql} THEN 1 ELSE 0 END), 0)`), 'returningCount'],
+          [sequelize.literal(`COALESCE(SUM(CASE WHEN \`Sale\`.\`customerId\` IS NOT NULL AND ${hasPriorPurchaseSql} THEN ${NET_SALE_REVENUE_SQL} ELSE 0 END), 0)`), 'returningRevenue'],
+          [sequelize.literal(`COALESCE(SUM(CASE WHEN \`Sale\`.\`customerId\` IS NOT NULL AND NOT ${hasPriorPurchaseSql} THEN 1 ELSE 0 END), 0)`), 'newCount'],
+          [sequelize.literal(`COALESCE(SUM(CASE WHEN \`Sale\`.\`customerId\` IS NOT NULL AND NOT ${hasPriorPurchaseSql} THEN ${NET_SALE_REVENUE_SQL} ELSE 0 END), 0)`), 'newRevenue'],
+          [sequelize.literal(`COALESCE(SUM(CASE WHEN \`Sale\`.\`customerId\` IS NULL THEN 1 ELSE 0 END), 0)`), 'walkInCount'],
+          [sequelize.literal(`COALESCE(SUM(CASE WHEN \`Sale\`.\`customerId\` IS NULL THEN ${NET_SALE_REVENUE_SQL} ELSE 0 END), 0)`), 'walkInRevenue']
+        ],
+        raw: true
+      });
+
+      customerSegments = [
+        { segment: 'Returning', value: Number(segRow?.returningCount || 0), revenue: round2(segRow?.returningRevenue || 0) },
+        { segment: 'New', value: Number(segRow?.newCount || 0), revenue: round2(segRow?.newRevenue || 0) },
+        { segment: 'Walk-in', value: Number(segRow?.walkInCount || 0), revenue: round2(segRow?.walkInRevenue || 0) }
+      ]
+        .filter((s) => s.value > 0)
+        .sort((a, b) => b.value - a.value);
+    } catch (segErr) {
+      console.warn('customerSegments query failed:', segErr?.message);
+    }
+
     // Format response
     const totRevenue = Number(totalStats?.getDataValue('totalRevenue') || 0);
     const totSales = Number(totalStats?.getDataValue('totalSales') || 0);
@@ -324,7 +369,7 @@ exports.getSalesSummary = async (req, res) => {
         sold: Number(r.getDataValue('quantity') || 0),
         revenue: Number(r.getDataValue('revenue') || 0)
       })),
-      customerSegments: []
+      customerSegments
     };
 
     console.log('Response:', JSON.stringify(response, null, 2));
@@ -336,8 +381,6 @@ exports.getSalesSummary = async (req, res) => {
     res.status(500).json({ error: 'Failed to compute sales summary', message: e?.message });
   }
 };
-
-const round2 = (num) => Math.round((parseFloat(num || 0) + Number.EPSILON) * 100) / 100;
 
 /**
  * Resolves pre-tax net refund amount, refunded tax amount, and gross refund amount

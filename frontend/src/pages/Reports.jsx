@@ -656,6 +656,21 @@ export default function Reports() {
           });
         }
 
+        if (charts.customerSegments && charts.customerSegments.length > 0) {
+          sheets.push({
+            sheetName: 'Customer Segments',
+            title: 'CUSTOMER SEGMENTS',
+            subtitle: `Period: ${startDate} to ${endDate}`,
+            identity,
+            columns: [
+              { header: 'Segment', key: 'segment', width: 22 },
+              { header: 'Sales Count', key: 'value', type: 'number', width: 16 },
+              { header: 'Revenue', key: 'revenue', type: 'currency', width: 20 }
+            ],
+            rows: charts.customerSegments.map(s => [s.segment || '', Number(s.value || 0), Number(s.revenue || 0)])
+          });
+        }
+
         await generateExcel({
           fileName: `sales-summary-${startDate}-to-${endDate}.xlsx`,
           sheets
@@ -890,6 +905,22 @@ export default function Reports() {
               { header: 'Revenue Generated', align: 'right', width: 85 }
             ],
             rows: charts.topEmployees.map(e => [e.name || '', formatCurrency(e.revenue || 0)])
+          });
+        }
+
+        if (charts.customerSegments && charts.customerSegments.length > 0) {
+          tables.push({
+            title: 'Customer Segments',
+            columns: [
+              { header: 'Segment', align: 'left', width: 70 },
+              { header: 'Sales Count', align: 'right', width: 45 },
+              { header: 'Revenue', align: 'right', width: 60 }
+            ],
+            rows: charts.customerSegments.map(s => [
+              s.segment || '',
+              String(Number(s.value || 0)),
+              formatCurrency(s.revenue || 0)
+            ])
           });
         }
 
@@ -1301,7 +1332,15 @@ export default function Reports() {
                         <EmptyChartState message="No customer segments recorded" />
                       ) : (
                         <PieChart>
-                          <Tooltip {...chartTooltipProps} />
+                          <Tooltip
+                            {...chartTooltipProps}
+                            formatter={(v, name, item) => {
+                              const count = Number(v || 0);
+                              const countLabel = `${count.toLocaleString()} ${count === 1 ? 'sale' : 'sales'}`;
+                              const rev = item?.payload?.revenue;
+                              return [rev !== undefined ? `${countLabel} (${formatCurrency(rev)})` : countLabel, name];
+                            }}
+                          />
                           <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--text-secondary)' }} formatter={(v) => <span className="text-text-secondary capitalize">{v}</span>} />
                           <Pie
                             data={charts.customerSegments}

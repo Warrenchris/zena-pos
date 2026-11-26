@@ -274,6 +274,50 @@ describe('Reports Page UDDS Phase 2 Exports & Document Printing', () => {
       expect(rows[rows.length - 1].Period).toBe('TOTAL');
       expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/exported to csv successfully/i));
     });
+
+    test('exportExcel and exportPdf include Customer Segments when present in salesSummary', async () => {
+      reportsAPI.salesSummary.mockResolvedValue({
+        data: {
+          ...mockSalesData,
+          customerSegments: [
+            { segment: 'Returning', value: 25, revenue: 40000 },
+            { segment: 'Walk-in', value: 15, revenue: 25000 },
+          ],
+        },
+      });
+
+      renderReports();
+
+      await waitFor(() => {
+        expect(screen.getAllByText(/65,000/)[0]).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /export excel/i }));
+      await waitFor(() => {
+        expect(generateExcel).toHaveBeenCalledTimes(1);
+        expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/exported to excel successfully/i));
+      });
+      const excelCall = generateExcel.mock.calls[0][0];
+      const segSheet = excelCall.sheets.find((s) => s.sheetName === 'Customer Segments');
+      expect(segSheet).toBeDefined();
+      expect(segSheet.rows).toEqual([
+        ['Returning', 25, 40000],
+        ['Walk-in', 15, 25000],
+      ]);
+
+      const pdfBtn = screen.getByRole('button', { name: /export pdf/i });
+      await waitFor(() => {
+        expect(pdfBtn).not.toBeDisabled();
+      });
+      fireEvent.click(pdfBtn);
+      await waitFor(() => {
+        expect(generatePDF).toHaveBeenCalledTimes(1);
+      });
+      const pdfCall = generatePDF.mock.calls[0][0];
+      const segTable = pdfCall.tables.find((t) => t.title === 'Customer Segments');
+      expect(segTable).toBeDefined();
+      expect(segTable.rows.length).toBe(2);
+    });
   });
 
   

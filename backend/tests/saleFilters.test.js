@@ -518,4 +518,151 @@ describe('REALIZED_SALE_FILTER edge cases: NULL saleStatus and legacy partially_
     expect(sqlCond).toContain("'completed'");
     expect(sqlCond).not.toMatch(/'refunded'(?!_)/); // 'refunded' alone, not as part of 'partially_refunded'
   });
+
+  test('getSalesSummary computes Returning, New, and Walk-in customerSegments accurately', async () => {
+    await sequelize.authenticate();
+
+    const shop = await Shop.create({
+      name: `Seg Shop ${Date.now()}`,
+      address: 'Seg Address',
+      organizationId: 1
+    });
+    const user = await User.create({
+      name: 'Seg Admin',
+      email: `seg_admin_${Date.now()}@test.com`,
+      password: 'password123',
+      role: 'admin',
+      shopId: shop.id
+    });
+    const custReturning = await Customer.create({
+      name: 'Returning Customer',
+      organizationId: 1,
+      shopId: shop.id
+    });
+    const custNew = await Customer.create({
+      name: 'New Customer',
+      organizationId: 1,
+      shopId: shop.id
+    });
+
+    const priorDate = new Date('2026-10-01T10:00:00Z');
+    const inRangeStart = '2026-10-10';
+    const inRangeEnd = '2026-10-15';
+    const inRangeDate = new Date('2026-10-12T10:00:00Z');
+
+    try {
+      // Prior non-cancelled sale before range for custReturning
+      await Sale.create({
+        invoiceNumber: `INV-SEG-PRIOR-${Date.now()}`,
+        subtotal: 100,
+        tax: 0,
+        total: 100,
+        paymentAmount: 100,
+        paymentMethod: 'cash',
+        saleStatus: 'completed',
+        shopId: shop.id,
+        userId: user.id,
+        customerId: custReturning.id,
+        createdAt: priorDate
+      });
+
+      // Returning customer's in-range sale
+      await Sale.create({
+        invoiceNumber: `INV-SEG-RET-${Date.now()}`,
+        subtotal: 250,
+        tax: 0,
+        total: 250,
+        paymentAmount: 250,
+        paymentMethod: 'cash',
+        saleStatus: 'completed',
+        shopId: shop.id,
+        userId: user.id,
+        customerId: custReturning.id,
+        createdAt: inRangeDate
+      });
+
+      // Cancelled prior sale for custNew must NOT make custNew "Returning"
+      await Sale.create({
+        invoiceNumber: `INV-SEG-CANC-${Date.now()}`,
+        subtotal: 999,
+        tax: 0,
+        total: 999,
+        paymentAmount: 999,
+        paymentMethod: 'cash',
+        saleStatus: 'cancelled',
+        shopId: shop.id,
+        userId: user.id,
+        customerId: custNew.id,
+        createdAt: priorDate
+      });
+
+      // New customer's first non-cancelled sale in range
+      await Sale.create({
+        invoiceNumber: `INV-SEG-NEW-${Date.now()}`,
+        subtotal: 150,
+        tax: 0,
+        total: 150,
+        paymentAmount: 150,
+        paymentMethod: 'cash',
+        saleStatus: 'completed',
+        shopId: shop.id,
+        userId: user.id,
+        customerId: custNew.id,
+        createdAt: inRangeDate
+      });
+
+      // Two walk-in sales in range
+      await Sale.create({
+        invoiceNumber: `INV-SEG-WALK1-${Date.now()}`,
+        subtotal: 80,
+        tax: 0,
+        total: 80,
+        paymentAmount: 80,
+        paymentMethod: 'cash',
+        saleStatus: 'completed',
+        shopId: shop.id,
+        userId: user.id,
+        customerId: null,
+        createdAt: inRangeDate
+      });
+      await Sale.create({
+        invoiceNumber: `INV-SEG-WALK2-${Date.now()}`,
+        subtotal: 120,
+        tax: 0,
+        total: 120,
+        paymentAmount: 120,
+        paymentMethod: 'cash',
+        saleStatus: 'completed',
+        shopId: shop.id,
+        userId: user.id,
+        customerId: null,
+        createdAt: inRangeDate
+      });
+
+      const req = {
+        user: { id: user.id, role: 'admin', shopId: shop.id },
+        shopId: shop.id,
+        query: { range: 'daily', startDate: inRangeStart, endDate: inRangeEnd }
+      };
+      const res = {
+        json: jest.fn(),
+        status: jest.fn().mockReturnThis()
+      };
+
+      await reportsController.getSalesSummary(req, res);
+      expect(res.json).toHaveBeenCalledTimes(1);
+      const summary = res.json.mock.calls[0][0];
+      expect(summary.kpis.totalSales).toBe(4);
+      expect(summary.customerSegments).toEqual([
+        { segment: 'Walk-in', value: 2, revenue: 200 },
+        { segment: 'Returning', value: 1, revenue: 250 },
+        { segment: 'New', value: 1, revenue: 150 }
+      ]);
+    } finally {
+      await Sale.destroy({ where: { shopId: shop.id } });
+      await Customer.destroy({ where: { shopId: shop.id } });
+      await User.destroy({ where: { id: user.id } });
+      await Shop.destroy({ where: { id: shop.id } });
+    }
+  });
 });
