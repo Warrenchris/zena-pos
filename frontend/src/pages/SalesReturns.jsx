@@ -6,12 +6,9 @@ import {
   ArrowUturnLeftIcon,
   EyeIcon,
   PlusIcon,
-  FunnelIcon,
   CurrencyDollarIcon,
   DocumentCheckIcon,
-  CheckCircleIcon,
   ShoppingBagIcon,
-  XMarkIcon,
   PrinterIcon,
   ShieldExclamationIcon,
   DocumentTextIcon,
@@ -41,9 +38,12 @@ const getMethodVariant = (method) => {
       return 'primary';
     case 'mobile_money':
     case 'mobile':
+    case 'mpesa':
       return 'warning';
+    case 'credit':
+      return 'info';
     case 'store_credit':
-      return 'secondary';
+      return 'neutral';
     default:
       return 'neutral';
   }
@@ -54,6 +54,10 @@ const formatMethodLabel = (method) => {
     case 'mobile_money':
     case 'mobile':
       return 'Mobile Money';
+    case 'mpesa':
+      return 'M-Pesa';
+    case 'credit':
+      return 'Credit Receivable';
     case 'store_credit':
       return 'Store Credit';
     case 'card':
@@ -191,7 +195,6 @@ export default function SalesReturns() {
 
   // Priority 5: Credit Note View State
   const [creditNoteData, setCreditNoteData] = useState(null);
-  const [loadingCreditNote, setLoadingCreditNote] = useState(false);
 
   // Details Modal State
   const [selectedReturn, setSelectedReturn] = useState(null);
@@ -494,13 +497,20 @@ export default function SalesReturns() {
     setSubmittingRefund(true);
 
     try {
-      await salesAPI.processRefund(targetSaleId, payload, {
+      const refundRes = await salesAPI.processRefund(targetSaleId, payload, {
         headers: {
           'Idempotency-Key': currentKey
         }
       });
 
-      showToast('success', 'Return processed successfully and inventory updated!');
+      if (refundRes?.data?.manualPayoutRequired) {
+        showToast(
+          'warning',
+          `Return processed! Manual payout required (${formatCurrency(refundRes.data.manualPayoutAmount || refundRes.data.returnedToCustomer || 0)}) via original non-cash payment method.`
+        );
+      } else {
+        showToast('success', 'Return processed successfully and inventory updated!');
+      }
       setShowProcessModal(false);
       setShowManagerModal(false);
       resetProcessState();
@@ -593,16 +603,23 @@ export default function SalesReturns() {
   // Priority 5: View Credit Note
   const handleFetchCreditNote = async (saleId) => {
     try {
-      setLoadingCreditNote(true);
       const res = await salesAPI.getCreditNote(saleId);
       setCreditNoteData(res.data);
     } catch (err) {
       console.error('Failed to load credit note:', err);
       showToast('error', err?.response?.data?.error || 'Could not load credit note details');
-    } finally {
-      setLoadingCreditNote(false);
     }
   };
+
+  const isSelectedCreditOrSplit = Boolean(
+    selectedSaleDetails && (
+      selectedSaleDetails.paymentMethod === 'credit' ||
+      selectedSaleDetails.paymentMethod === 'split' ||
+      (selectedSaleDetails.creditApprovedBy &&
+        selectedSaleDetails.amountDue !== null &&
+        selectedSaleDetails.amountDue !== undefined)
+    )
+  );
 
   // Table Columns
   const columns = [
@@ -660,11 +677,28 @@ export default function SalesReturns() {
     {
       key: 'refundMethod',
       label: 'Method',
-      render: (val) => (
-        <Badge variant={getMethodVariant(val)}>
-          {formatMethodLabel(val)}
-        </Badge>
-      )
+      render: (val, row) => {
+        const creditPortion = Number(row?.metadata?.creditPortion || 0);
+        const realPortion = Number(row?.metadata?.realPortion || 0);
+        const manualPayout = Boolean(row?.metadata?.manualPayoutRequired);
+        return (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant={getMethodVariant(val)}>
+                {formatMethodLabel(val)}
+              </Badge>
+              {manualPayout && (
+                <Badge variant="warning">Manual payout required</Badge>
+              )}
+            </div>
+            {creditPortion > 0 && realPortion > 0 && (
+              <p className="text-caption text-text-muted">
+                Credit: {formatCurrency(creditPortion)} • Paid: {formatCurrency(realPortion)}
+              </p>
+            )}
+          </div>
+        );
+      }
     },
     {
       key: 'reasonCode',
@@ -804,6 +838,7 @@ export default function SalesReturns() {
               <option value="cash">Cash</option>
               <option value="card">Card</option>
               <option value="mobile_money">Mobile Money</option>
+              <option value="credit">Credit Receivable</option>
               <option value="store_credit">Store Credit</option>
             </select>
           </div>
@@ -1030,21 +1065,32 @@ export default function SalesReturns() {
 
                 {/* Step 3: Refund Method & Summary */}
                 <div className="pt-3 border-t border-border-default space-y-3">
-                  <div>
-                    <label className="block text-small font-semibold text-text-primary mb-1.5">
-                      3. Issue Refund Via
-                    </label>
-                    <select
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-border-default text-text-primary text-body focus:ring-2 focus:ring-primary/30"
-                      value={refundMethod}
-                      onChange={(e) => setRefundMethod(e.target.value)}
-                    >
-                      <option value="cash">Cash</option>
-                      <option value="mobile_money">Mobile Money</option>
-                      <option value="card">Card Payment</option>
-                      <option value="store_credit">Store Credit</option>
-                    </select>
-                  </div>
+                  {isSelectedCreditOrSplit ? (
+                    <div className="p-3.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-small space-y-1">
+                      <p className="font-semibold text-text-primary">
+                        3. Credit / Split Receivable Settlement (Automatic)
+                      </p>
+                      <p className="text-caption text-text-secondary">
+                        Reduces open credit receivable first ({formatCurrency(selectedSaleDetails.amountDue || 0)} open), then reverses any remaining refund to the original paid method(s) ({formatCurrency(selectedSaleDetails.amountPaid || 0)} paid).
+                      </p>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-small font-semibold text-text-primary mb-1.5">
+                        3. Issue Refund Via
+                      </label>
+                      <select
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-surface border border-border-default text-text-primary text-body focus:ring-2 focus:ring-primary/30"
+                        value={refundMethod}
+                        onChange={(e) => setRefundMethod(e.target.value)}
+                      >
+                        <option value="cash">Cash</option>
+                        <option value="mobile_money">Mobile Money</option>
+                        <option value="card">Card Payment</option>
+                        <option value="store_credit">Store Credit</option>
+                      </select>
+                    </div>
+                  )}
 
                   <div className="p-4 rounded-xl bg-surface-2/60 border border-border-default flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
                     <div>
@@ -1203,16 +1249,44 @@ export default function SalesReturns() {
                       <div className="min-w-0">
                         <p className="font-bold text-text-primary break-words">{it.productName}</p>
                         <p className="text-caption text-text-muted">Qty: {it.quantity} • Net Rate: {formatCurrency(it.unitPrice)}</p>
+                        {Number(it.creditPortion) > 0 && Number(it.realPortion) > 0 && (
+                          <p className="text-caption text-text-secondary">
+                            Credit reduced: {formatCurrency(it.creditPortion)} • Paid reversed: {formatCurrency(it.realPortion)}
+                          </p>
+                        )}
+                        {it.manualPayoutRequired && (
+                          <div className="mt-1">
+                            <Badge variant="warning">Manual payout required</Badge>
+                          </div>
+                        )}
                       </div>
-                      <p className="font-bold text-danger">{formatCurrency(it.refundAmount)}</p>
+                      <p className="font-bold text-danger">{formatCurrency(it.refundAmount ?? it.amount)}</p>
                     </div>
                   ))}
                 </div>
               </div>
 
+              {(Number(creditNoteData.creditReduced) > 0 || Number(creditNoteData.returnedToCustomer) > 0) && (
+                <div className="pt-3 border-t border-border-default space-y-1.5 text-small">
+                  <div className="flex justify-between text-text-secondary">
+                    <span>Receivable Reduced (Credit)</span>
+                    <span className="font-semibold text-text-primary">{formatCurrency(creditNoteData.creditReduced || 0)}</span>
+                  </div>
+                  <div className="flex justify-between text-text-secondary">
+                    <span>Paid Amount Reversed</span>
+                    <span className="font-semibold text-text-primary">{formatCurrency(creditNoteData.returnedToCustomer || 0)}</span>
+                  </div>
+                  {creditNoteData.manualPayoutRequired && (
+                    <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-300 text-caption font-medium">
+                      Manual payout required: {formatCurrency(creditNoteData.manualPayoutAmount || creditNoteData.returnedToCustomer || 0)} (M-Pesa / Card bookkeeping reversal — disburse manually after verification).
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="pt-3 border-t border-border-default flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
                 <span className="text-body font-bold text-text-primary">Total Credit Amount</span>
-                <span className="text-h2 font-bold text-danger">{formatCurrency(creditNoteData.totalRefundAmount)}</span>
+                <span className="text-h2 font-bold text-danger">{formatCurrency(creditNoteData.totalRefundAmount ?? creditNoteData.totalAmount)}</span>
               </div>
             </div>
 
@@ -1291,9 +1365,19 @@ export default function SalesReturns() {
               </div>
               <div>
                 <p className="text-caption font-semibold text-text-muted uppercase mb-1">Refund Method</p>
-                <Badge variant={getMethodVariant(selectedReturn.refundMethod)}>
-                  {formatMethodLabel(selectedReturn.refundMethod)}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={getMethodVariant(selectedReturn.refundMethod)}>
+                    {formatMethodLabel(selectedReturn.refundMethod)}
+                  </Badge>
+                  {selectedReturn.metadata?.manualPayoutRequired && (
+                    <Badge variant="warning">Manual payout required</Badge>
+                  )}
+                </div>
+                {(Number(selectedReturn.metadata?.creditPortion) > 0 || Number(selectedReturn.metadata?.realPortion) > 0) && (
+                  <p className="text-caption text-text-secondary mt-1">
+                    Credit reduced: {formatCurrency(selectedReturn.metadata?.creditPortion || 0)} • Paid reversed: {formatCurrency(selectedReturn.metadata?.realPortion || 0)}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-caption font-semibold text-text-muted uppercase mb-1">Reason Code</p>

@@ -1,12 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  XMarkIcon,
   PrinterIcon,
-  ShoppingCartIcon,
-  CurrencyDollarIcon,
   TagIcon,
-  BuildingStorefrontIcon,
-  UserIcon,
   ArrowUturnLeftIcon
 } from '@heroicons/react/24/outline';
 import useCurrency from '../hooks/useCurrency';
@@ -43,7 +38,7 @@ const SaleDetailModal = ({ sale, isOpen, onClose, onPrint, shopName, shop }) => 
       : 'ref_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9)
   );
 
-  const fetchRefunds = async () => {
+  const fetchRefunds = useCallback(async () => {
     if (!sale || !sale.id) return;
     try {
       const response = await api.get(`/api/sales/${sale.id}/refunds`);
@@ -51,7 +46,7 @@ const SaleDetailModal = ({ sale, isOpen, onClose, onPrint, shopName, shop }) => 
     } catch {
       setPreviousRefunds([]);
     }
-  };
+  }, [sale]);
 
   useEffect(() => {
     if (isOpen && sale && sale.id) {
@@ -59,7 +54,7 @@ const SaleDetailModal = ({ sale, isOpen, onClose, onPrint, shopName, shop }) => 
     } else {
       setPreviousRefunds([]);
     }
-  }, [isOpen, sale]);
+  }, [isOpen, sale, fetchRefunds]);
 
   if (!isOpen || !sale) return null;
 
@@ -164,6 +159,14 @@ const SaleDetailModal = ({ sale, isOpen, onClose, onPrint, shopName, shop }) => 
         }
       });
       
+      if (response.data?.manualPayoutRequired) {
+        showToast(
+          'warning',
+          `Refund processed. Manual payout required (${formatCurrency(response.data.manualPayoutAmount || response.data.returnedToCustomer || 0)}) via original non-cash payment method.`
+        );
+      } else {
+        showToast('success', 'Refund processed successfully.');
+      }
       sale.status = response.data.saleStatus.toUpperCase();
       setShowRefundModal(false);
       setRefundQuantities({});
@@ -175,10 +178,9 @@ const SaleDetailModal = ({ sale, isOpen, onClose, onPrint, shopName, shop }) => 
       );
       fetchRefunds();
       if (onClose) onClose();
-      window.location.reload();
     } catch (err) {
       // Keep refundIdempotencyKey unchanged so that user retrying uses the identical idempotency key
-      alert(err.response?.data?.error || 'Failed to submit refund.');
+      showToast('error', err.response?.data?.error || 'Failed to submit refund.');
     } finally {
       setIsSubmittingRefund(false);
     }
@@ -248,8 +250,20 @@ const SaleDetailModal = ({ sale, isOpen, onClose, onPrint, shopName, shop }) => 
             <h4 className="text-caption font-semibold uppercase tracking-wider text-text-muted mb-2">Payment Summary</h4>
             <div className="flex justify-between text-text-secondary">
               <span>Amount Paid</span>
-              <span className="font-semibold text-text-primary">{formatCurrency(total)}</span>
+              <span className="font-semibold text-text-primary">
+                {formatCurrency(
+                  sale.amountPaid !== null && sale.amountPaid !== undefined
+                    ? parseFloat(sale.amountPaid || 0)
+                    : total
+                )}
+              </span>
             </div>
+            {sale.amountDue !== null && sale.amountDue !== undefined && parseFloat(sale.amountDue) > 0 && (
+              <div className="flex justify-between text-warning font-semibold">
+                <span>Balance Due (Credit)</span>
+                <span>{formatCurrency(parseFloat(sale.amountDue))}</span>
+              </div>
+            )}
             {sale.paymentAmount && parseFloat(sale.paymentAmount) !== total && (
               <div className="flex justify-between text-text-secondary">
                 <span>Received</span>
@@ -264,6 +278,50 @@ const SaleDetailModal = ({ sale, isOpen, onClose, onPrint, shopName, shop }) => 
             )}
           </div>
         </div>
+
+        {/* Processed Refunds Breakdown */}
+        {Array.isArray(previousRefunds) && previousRefunds.length > 0 && (
+          <div className="p-4 rounded-xl border border-border-default bg-surface-2/30 space-y-2.5 text-small">
+            <h4 className="text-caption font-semibold uppercase tracking-wider text-text-muted">
+              Processed Refunds ({previousRefunds.length})
+            </h4>
+            <div className="divide-y divide-border-default">
+              {previousRefunds.map((rf) => {
+                const creditPortion = Number(rf.metadata?.creditPortion || 0);
+                const realPortion = Number(rf.metadata?.realPortion || 0);
+                const manualPayout = Boolean(rf.metadata?.manualPayoutRequired);
+                const methodLabel = rf.refundMethod === 'credit'
+                  ? 'Credit Receivable'
+                  : (rf.refundMethod === 'mobile_money' ? 'Mobile Money' : (rf.refundMethod || 'cash'));
+                return (
+                  <div key={rf.id} className="py-2 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
+                    <div>
+                      <div className="font-semibold text-text-primary">
+                        {rf.product?.name || `Product #${rf.productId}`} (Qty: {rf.quantity})
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <Badge variant={rf.refundMethod === 'credit' ? 'info' : 'neutral'}>
+                          {methodLabel}
+                        </Badge>
+                        {creditPortion > 0 && realPortion > 0 && (
+                          <span className="text-caption text-text-muted">
+                            Credit reduced: {formatCurrency(creditPortion)} • Paid reversed: {formatCurrency(realPortion)}
+                          </span>
+                        )}
+                        {manualPayout && (
+                          <Badge variant="warning">Manual payout required</Badge>
+                        )}
+                      </div>
+                    </div>
+                    <div className="font-bold text-danger">
+                      -{formatCurrency(parseFloat(rf.refundAmount || rf.amount || 0))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Products Table */}
         <div>
@@ -373,6 +431,71 @@ const SaleDetailModal = ({ sale, isOpen, onClose, onPrint, shopName, shop }) => 
           </div>
         )}
       </div>
+
+      {/* Inline Refund Modal */}
+      {showRefundModal && (
+        <Modal
+          isOpen={showRefundModal}
+          onClose={() => setShowRefundModal(false)}
+          title={`Refund Sale #${sale.invoiceNumber || sale.id}`}
+          description="Select quantities to refund. Credit and split sales reduce open receivable first."
+        >
+          <div className="space-y-4 text-small">
+            {(sale.paymentMethod === 'credit' || sale.paymentMethod === 'split') && (
+              <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/20 text-text-secondary">
+                Credit / Split Sale: Open receivable ({formatCurrency(parseFloat(sale.amountDue || 0))}) is reduced first; any remaining refund reverses to the original paid method(s).
+              </div>
+            )}
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              {saleItems.map((item, idx) => {
+                const product = item.Product || item.product || null;
+                const productId = item.productId || item.id || product?.id;
+                const maxQty = parseInt(item.quantity || 0, 10);
+                return (
+                  <div key={productId || idx} className="p-3 rounded-lg border border-border-default flex flex-col gap-2">
+                    <div className="flex justify-between items-center">
+                      <span className="font-semibold text-text-primary">{product?.name || item.name || `Product #${productId}`}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={maxQty}
+                        value={refundQuantities[productId] || 0}
+                        onChange={(e) => {
+                          const nextQty = Math.min(maxQty, Math.max(0, parseInt(e.target.value, 10) || 0));
+                          setRefundQuantities((prev) => ({ ...prev, [productId]: nextQty }));
+                        }}
+                        aria-label={`Refund quantity for ${product?.name || item.name || productId}`}
+                        className="w-20 px-2 py-1 rounded border border-border-default bg-surface text-right font-bold"
+                      />
+                    </div>
+                    {(refundQuantities[productId] || 0) > 0 && (
+                      <input
+                        type="text"
+                        placeholder="Reason for return..."
+                        value={refundReasons[productId] || ''}
+                        onChange={(e) => setRefundReasons((prev) => ({ ...prev, [productId]: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded border border-border-default bg-surface text-caption"
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex justify-between items-center pt-2 border-t border-border-default font-bold">
+              <span>Estimated Refund</span>
+              <span className="text-danger">{formatCurrency(calculateTotalRefund())}</span>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setShowRefundModal(false)} disabled={isSubmittingRefund}>
+                Cancel
+              </Button>
+              <Button variant="danger" size="sm" onClick={handleConfirmRefund} loading={isSubmittingRefund} disabled={calculateTotalRefund() <= 0 || isSubmittingRefund}>
+                Confirm Refund
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </Modal>
   );
 };

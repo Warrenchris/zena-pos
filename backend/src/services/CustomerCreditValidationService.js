@@ -30,11 +30,18 @@ class CustomerCreditValidationService {
 
   /**
    * Validates that a customer is eligible to hold a credit account.
-   * Rejects walk-in / anonymous customers and deactivated customer profiles.
+   * Rejects walk-in / anonymous customers and deactivated customer profiles,
+   * except for debt-reducing refund/cancel operations where deactivated customers
+   * are permitted to have their receivable reduced.
    *
    * @param {Object} customer - Customer model instance
+   * @param {Object|string} [options] - Operation or options ({ operation })
    */
-  static validateCustomerEligibleForCredit(customer) {
+  static validateCustomerEligibleForCredit(customer, options = null) {
+    const operation = typeof options === 'string'
+      ? options
+      : (options && typeof options === 'object' ? options.operation : null);
+
     if (!customer || !customer.id) {
       const error = new Error('A valid registered customer is required for credit accounts.');
       error.statusCode = 400;
@@ -48,6 +55,10 @@ class CustomerCreditValidationService {
       error.statusCode = 400;
       error.code = 'WALK_IN_CUSTOMER_INELIGIBLE';
       throw error;
+    }
+
+    if (operation === 'refund' || operation === 'cancel') {
+      return true;
     }
 
     if (customer.active === false) {
@@ -122,13 +133,19 @@ class CustomerCreditValidationService {
    * Validates that an account status permits the requested operation.
    *
    * @param {Object} account - CustomerCreditAccount instance
-   * @param {string} operation - Operation type ('view', 'modify_limit', 'credit_sale', 'repayment')
+   * @param {string} operation - Operation type ('view', 'modify_limit', 'credit_sale', 'repayment', 'refund', 'cancel')
    */
   static validateAccountStatus(account, operation = 'view') {
     if (!account) {
       const error = new Error('Credit account not found');
       error.statusCode = 404;
       throw error;
+    }
+
+    // Debt-reducing refunds and cancellations are permitted for all account statuses
+    // ('active', 'suspended', 'closed').
+    if (operation === 'refund' || operation === 'cancel') {
+      return true;
     }
 
     if (account.status === 'closed') {

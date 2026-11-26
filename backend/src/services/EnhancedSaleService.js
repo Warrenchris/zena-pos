@@ -93,8 +93,30 @@ class EnhancedSaleService {
   }
 
   async updateSaleStatus(saleId, status, userId) {
+    const disallowedStatuses = ['refunded', 'partially_refunded', 'partial_refund'];
+    if (disallowedStatuses.includes(status)) {
+      const err = new Error('Cannot set sale status to refunded directly. Please use the refund endpoint.');
+      err.statusCode = 400;
+      throw err;
+    }
+
     const sale = await Sale.findByPk(saleId);
     if (!sale) throw new Error('Sale not found');
+
+    if (
+      status === 'cancelled' &&
+      (
+        String(sale.paymentMethod || '').toLowerCase() === 'credit' ||
+        Boolean(sale.creditApprovedBy && String(sale.creditApprovedBy).trim()) ||
+        ['unpaid', 'partially_paid'].includes(String(sale.paymentStatus || '').toLowerCase()) ||
+        (sale.amountDue !== null && sale.amountDue !== undefined && Number(sale.amountDue) > 0)
+      )
+    ) {
+      const err = new Error('Credit-backed sales must be cancelled through the transactional sale cancellation controller so receivables are reversed.');
+      err.statusCode = 400;
+      err.code = 'CREDIT_SALE_DIRECT_STATUS_BYPASS_FORBIDDEN';
+      throw err;
+    }
 
     const statusUpdates = {
       completed: { field: 'completedAt' },

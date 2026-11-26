@@ -1,8 +1,8 @@
 # Customer Credit & Accounts Receivable Specification
 
-## Stage 1 & 1.1 Foundation & Hardening Baseline
+## Foundation, Receivable Integrity & Hardening Specification
 
-This document defines the system-wide architecture, invariants, and historical data rules for the Customer Credit Management and Accounts Receivable subsystem in Zabi POS.
+This document defines the system-wide architecture, invariants, refund/cancellation rules, and historical data rules for the Customer Credit Management and Accounts Receivable subsystem in Zabi POS.
 
 ---
 
@@ -16,59 +16,86 @@ This document defines the system-wide architecture, invariants, and historical d
 
 ### 1.2 Immutable Double-Entry Ledger
 - `CustomerCreditLedgerEntries` is strictly append-only.
-- All monetary operations affect receivables through explicit debit and credit entries:
-  - **Credit Sale (Debit)**: Increases customer debt (`debitAmount > 0`, `creditAmount = 0.00`).
-  - **Repayment (Credit)**: Reduces customer debt (`creditAmount > 0`, `debitAmount = 0.00`).
-  - **Adjustment / Refund (Credit or Debit)**: Compensating double-entry adjustments.
+- All monetary operations affect receivables through explicit debit and credit entries in integer minor units (cents):
+  - **`CREDIT_SALE` (Debit)**: Increases customer receivable (`debitAmount > 0`, `creditAmount = 0.00`).
+  - **`REPAYMENT` (Credit)**: Reduces customer receivable (`creditAmount > 0`, `debitAmount = 0.00`).
+  - **`REFUND_CREDIT` (Credit)**: Reduces customer receivable on credit/split sale returns or cancellations (`creditAmount > 0`, `debitAmount = 0.00`).
+  - **`ADJUSTMENT` (Credit or Debit)**: Compensating double-entry adjustments.
 - Invariant: `runningBalance = previousBalance + debitAmount - creditAmount`.
-- In-place row updates and row deletions are forbidden by model lifecycle hooks (`beforeUpdate`, `beforeDestroy`, `beforeBulkUpdate`, `beforeBulkDestroy`).
+- In-place row updates and row deletions are forbidden by model lifecycle hooks (`beforeUpdate`, `beforeDestroy`, `beforeBulkUpdate`, `beforeBulkDestroy`) and production DB runtime privileges (`SELECT, INSERT` only on `CustomerCreditLedgerEntries`).
 - Any correction or reversal must be recorded as a new compensating ledger entry.
 
 ---
 
-## 2. Payment Allocation Invariants (Stage 2 Service Layer Contract)
+## 2. Payment Allocation Invariants
 
-In Stage 2, the `CustomerCreditService` must enforce the following transactional invariants within an explicit database transaction:
+`CustomerCreditService.allocateRepaymentFIFO` enforces the following transactional invariants within an explicit database transaction:
 
-1. **Capacity Limit**: Cumulative allocations against a `CustomerCreditPayment` cannot exceed the payment's `amount`.
-   - `allocatedAmount + payment.allocatedAmount <= payment.amount`.
+1. **Capacity Limit**: Cumulative allocations against a `CustomerCreditPayment` cannot exceed `payment.amount` (`allocatedAmount + unallocatedAmount === amount`).
 2. **Debt Ceiling**: Cumulative allocations against a `Sale` cannot exceed the sale's outstanding balance (`amountDue`).
-   - `allocatedAmount <= sale.amountDue`.
-3. **Tenant Consistency**: `CustomerCreditPayment`, `Sale`, `Customer`, and `CustomerCreditAccount` must belong to the exact same `organizationId`. Cross-tenant allocation is strictly rejected.
-4. **Customer Identity**: The `CustomerCreditPayment` and the `Sale` must belong to the exact same `customerId`. A payment received from Customer A cannot be allocated to a sale issued to Customer B.
-5. **Reversal Protection**: A payment with `status: 'reversed'` cannot receive new allocations. If a payment is reversed, its existing allocations must be unwound through compensating transactions.
-6. **Concurrency & Pessimistic Locking**: All allocation workflows must acquire pessimistic row locks (`SELECT ... FOR UPDATE` / `t.LOCK.UPDATE`) on:
-   - The `CustomerCreditAccount` row.
-   - The `CustomerCreditPayment` row.
-   - The target `Sale` row(s).
-   This serializes concurrent allocation requests and prevents overdrafts, double-allocations, or race conditions.
+3. **Tenant & Branch Consistency**: `CustomerCreditPayment`, `Sale`, `Customer`, and `CustomerCreditAccount` must belong to the exact same `organizationId`, and candidate invoices are restricted to `authorizedShopIds` derived strictly from `req.authz`.
+4. **Customer Identity**: The `CustomerCreditPayment` and the `Sale` must belong to the exact same `customerId`.
+5. **Reversal Protection**: A payment with `status: 'reversed'` cannot receive allocations (`409 CREDIT_PAYMENT_NOT_ALLOCATABLE`).
+6. **Concurrency & Pessimistic Locking**: Allocation acquires pessimistic row locks (`FOR UPDATE`) in strict order:
+   - `CustomerCreditAccount` first (per-customer mutex),
+   - `CustomerCreditPayment`,
+   - Target `Sale` row(s) ordered by `createdAt ASC, id ASC`.
 
 ---
 
-## 3. Historical Data Protection Rule (The NULL Rule)
+## 3. Historical Data Protection & Credit-Sale Classification
 
-When Stage 1 migrations execute, the columns `amountPaid`, `amountDue`, `creditDueDate`, and `creditApprovedBy` are added as nullable columns to the `Sales` table, and `paymentStatus` defaults to `'completed'`.
+### 3.1 The Historical NULL Invariant
+1. **Meaning of NULL**: `amountPaid IS NULL` or `amountDue IS NULL` on historical sales indicates that the transaction was processed prior to the accounts receivable breakdown subsystem.
+2. **Never Treat as Zero**: Code, reporting queries, refund/cancellation paths, and receivable aggregations must **NEVER** interpret `amountPaid IS NULL` as `0.00` paid or compute `amountDue = total - COALESCE(amountPaid, 0.00)`.
+3. **No Automatic Rewrites**: Historical sales must never be backfilled with fabricated payment breakdown rows, and legacy `NULL` sales remain on the standard non-credit refund/cancel path.
 
-### The Historical NULL Invariant:
-1. **Meaning of NULL**: `amountPaid IS NULL` on historical sales indicates that the transaction was processed prior to the introduction of the accounts receivable breakdown subsystem.
-2. **Never Treat as Zero**: Code, reporting queries, and receivable aggregations must **NEVER** interpret `amountPaid IS NULL` as `0.00` paid or compute `amountDue = total - COALESCE(amountPaid, 0.00)`.
-3. **No Fabricated Debt**: Treating `amountPaid IS NULL` as zero would falsely mark all historical cash and M-Pesa sales (including 87 legacy demo/seed sales) as unpaid customer debt.
-4. **No Automatic Rewrites**: Historical sales must not be backfilled or rewritten with fabricated payment breakdown rows.
-5. **Receivables Classification**: A sale is classified as an accounts receivable credit sale **ONLY IF**:
-   - `sale.paymentMethod === 'credit'`, OR
-   - `sale.paymentStatus IN ('unpaid', 'partially_paid')`, OR
-   - `sale.amountDue IS NOT NULL AND sale.amountDue > 0`.
+### 3.2 Canonical Credit-Sale Eligibility (`buildCreditSaleBaseWhere`)
+A `Sale` is eligible as a customer credit invoice if and only if **all** of the following hold:
+- `shopId` is within the caller's authorized organization/branch scope.
+- `status != 'cancelled'` and `fulfillmentStatus` is `NULL` or `!= 'failed'`.
+- `saleStatus` is **not** in `('cancelled', 'refunded', 'failed')`; `saleStatus IN ('partially_refunded', 'partial_refund')` is **included when `amountDue > 0`** so remaining debt on partially refunded invoices stays visible, allocatable, and aged.
+- `amountDue IS NOT NULL` and `amountPaid IS NOT NULL`.
+- `paymentMethod IN ('credit', 'split')` **and** `creditApprovedBy` is non-null and non-empty (`creditDueDate` alone never classifies a sale as credit).
 
 ---
 
-## 4. Defense-in-Depth Security Model
+## 4. Credit & Split Sale Refund and Cancellation Integrity (D1)
+
+### 4.1 Receivable-First Split Formula (Integer Cents)
+Let `R` be the refund (or remaining unrefunded cancellation) amount in integer cents:
+1. **`Part 1` (Receivable Reduction):**
+   `Part 1 = min(R, sale.amountDue, max(0, account.currentBalance))` (never negative).
+   - Reduces `sale.amountDue` by `Part 1`.
+   - Posts an immutable `REFUND_CREDIT` ledger entry (`creditAmount = Part 1`, deterministic idempotency key derived from `organizationId + saleId + refundIdempotencyKey/refundIds`) and reduces `account.currentBalance` by `Part 1`.
+   - Creates **zero** `SalePayment` rows (never causes a cash drawer or M-Pesa outflow).
+2. **`Part 2` (Real Money Paid Reversal):**
+   `Part 2 = R - Part 1`.
+   - Funded strictly from verified money actually paid on the invoice in deterministic two-tier **LIFO** order:
+     1. Completed `CustomerCreditPaymentAllocation` rows (`payment.paidAt DESC, allocation.createdAt DESC, allocation.id DESC`), using the repayment's real method (`cash` or `mpesa`) and recording `refundReversals` + `totalRefundedFromPaymentCents` in `CustomerCreditPayment.metadata`.
+     2. Initial completed positive non-`'credit'` `SalePayment` legs (`paidAt DESC, id DESC`).
+   - Each `(sale, source)` is capped at `grossSourceCents - alreadyReversedCents`. If `Part 2` exceeds verified remaining paid sources, fails closed with `409 REFUND_EXCEEDS_PAID_AMOUNT`. Never falls back to `'cash'`.
+   - Creates negative `SalePayment` rows per original real method. Non-cash reversals (`mpesa`, `mobile_money`, `card`) are bookkeeping-only and flagged `manualPayoutRequired: true` (`manualPayoutStatus: 'pending'`) for operator verification and disbursement.
+
+### 4.2 Fail-Closed Preconditions & Lock Order
+- **Lock Order**: Unlocked pre-read of `Sale` (plus `Shop` and `SystemSettings` outside `t`) -> open transaction `t` -> lock `CustomerCreditAccount` (`FOR UPDATE`) -> lock `Sale` (`FOR UPDATE`) -> re-verify `customerId` and `organizationId` unchanged -> `LOCK.SHARE` current reads on ledger & allocations -> lock `Inventory` (`productId ASC`) -> lock `Customer`.
+- **Ledger Consistency Check**: Requires exactly one `CREDIT_SALE` entry (`409 CREDIT_LEDGER_ENTRY_MISSING` if absent) and verifies `sale.amountDue === CREDIT_SALE.debitAmount - sum(REFUND_CREDIT) - sum(allocations)` in integer cents (`409 CREDIT_LEDGER_SALE_DISCREPANCY` on mismatch).
+- **Unallocated Repayments Guard**: After locking `CustomerCreditAccount`, runs a plain aggregate (`COUNT`, `SUM(unallocatedAmount)`) on completed `CustomerCreditPayment` rows with **no payment row lock**. Rejects with `409 UNALLOCATED_REPAYMENTS_PRESENT` (telling the manager to allocate first) **only** when `unallocatedAmount > 0` **and** open credit invoices (`amountDue > 0`) exist. Prepaid customers with zero open invoices are not blocked.
+- **Account & Customer Statuses**: Debt-reducing refunds and cancellations are permitted across all account statuses (`active`, `suspended`, `closed`) and for deactivated customers (`customer.active === false`) without auto-changing `account.status`.
+
+### 4.3 Multi-Item Refund Storage & Non-Zeroing Cancellation
+- **`SaleRefund` & `CreditNote` Storage**: `SaleRefunds.refundMethod` includes `'credit'` (no `'split'`). A `SaleRefund` row sets `refundMethod = 'credit'` **only** when its entire line amount is credit-funded (`realPortionCents === 0`); otherwise it uses the dominant real method and stores `{ creditPortion, realPortion, method, realMethods, manualPayoutRequired }` in `SaleRefund.metadata`. Totals breakdown (`creditReduced`, `returnedToCustomer`, `manualPayoutRequired`, `manualPayoutAmount`) is stored in `CreditNote.metadata.breakdown`.
+- **Cancellation**: Cancelling or deleting a credit/split sale (`PUT /api/sales/:id`, `DELETE /api/sales/:id`, `reverseSaleFinancialsIfNeeded`) reverses open receivable via `REFUND_CREDIT`, reverses paid money via negative `SalePayment` rows **without zeroing `sale.amountPaid`**, sets `amountDue = 0`, `paymentStatus = 'completed'`, and `saleStatus = 'cancelled'`, and records `metadata.creditReceivableReversal`. Direct status mutation via `EnhancedSaleService.updateSaleStatus` is blocked (`409 CREDIT_SALE_DIRECT_STATUS_BYPASS_FORBIDDEN`).
+
+---
+
+## 5. Defense-in-Depth Security Model
 
 1. **Application Layer**:
    - `CustomerCreditPaymentAllocation.validateAllocationInvariants` validates relational consistency, customer identity, tenant bounds, and status before persistence.
    - `CustomerCreditLedgerEntry` hooks reject all instance and bulk updates and deletions.
-2. **Service Layer (Stage 2)**:
-   - Atomic transactions with pessimistic row locks guarantee isolation and concurrency safety.
+2. **Service Layer**:
+   - Atomic transactions with deterministic pessimistic row lock ordering guarantee isolation and deadlock-free concurrency.
 3. **Database Engine Layer**:
-   - Foreign key constraints ensure entity existence.
-   - Unique indexes on `idempotencyKey` prevent duplicate submissions.
-   - Production database administrators should enforce least-privilege permissions by granting only `SELECT` and `INSERT` (revoking `UPDATE` and `DELETE`) on `CustomerCreditLedgerEntries` for application service accounts.
+   - Foreign key constraints ensure entity existence; unique indexes on `idempotencyKey` prevent duplicate mutations.
+   - Production runtime database accounts are granted `SELECT, INSERT` only on `CustomerCreditLedgerEntries` (`UPDATE` and `DELETE` revoked).

@@ -55,7 +55,7 @@ const SaleRefund = sequelize.define('SaleRefund', {
     allowNull: true
   },
   refundMethod: {
-    type: DataTypes.ENUM('cash', 'card', 'mobile_money', 'store_credit'),
+    type: DataTypes.ENUM('cash', 'card', 'mobile_money', 'store_credit', 'credit'),
     allowNull: false,
     defaultValue: 'cash'
   },

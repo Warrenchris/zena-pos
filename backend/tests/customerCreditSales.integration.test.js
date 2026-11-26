@@ -2001,20 +2001,73 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
         shopId: shopA1.id
       });
 
+      // Fully refunded sales are permanently excluded from open receivables even if a stale
+      // amountDue value were present; partially refunded sales with remaining amountDue > 0
+      // remain open in receivables and ageing so outstanding debt never disappears.
       await Sale.create({
-        invoiceNumber: `G6-PARTIAL-REFUND-${ts}`,
+        invoiceNumber: `G6-FULL-REFUND-${ts}`,
         total: 999,
         amountPaid: 0,
         amountDue: 999,
         paymentMethod: 'credit',
         paymentAmount: 0,
         paymentStatus: 'unpaid',
-        saleStatus: 'partial_refund',
+        saleStatus: 'refunded',
         status: 'completed',
         creditDueDate: new Date('2026-10-01T12:00:00.000Z'),
         creditApprovedBy: String(managerA1.id),
         customerId: customerA1.id,
         shopId: shopA1.id
+      });
+
+      const partialRefundSale = await Sale.create({
+        invoiceNumber: `G6-PARTIAL-REFUND-${ts}`,
+        receiptNumber: `G6PR-${ts}`,
+        total: 100,
+        amountPaid: 0,
+        amountDue: 60,
+        paymentMethod: 'credit',
+        paymentAmount: 0,
+        paymentStatus: 'unpaid',
+        saleStatus: 'partial_refund',
+        status: 'completed',
+        creditDueDate: asOf,
+        creditApprovedBy: String(managerA1.id),
+        customerId: customerA1.id,
+        shopId: shopA1.id,
+        createdAt: new Date(asOf.getTime() - 3600000)
+      });
+      await CustomerCreditLedgerEntry.create({
+        organizationId: orgA.id,
+        shopId: shopA1.id,
+        creditAccountId: accountA1.id,
+        customerId: customerA1.id,
+        saleId: partialRefundSale.id,
+        entryType: 'CREDIT_SALE',
+        debitAmount: '100.00',
+        creditAmount: '0.00',
+        previousBalance: '0.00',
+        runningBalance: '100.00',
+        idempotencyKey: `${ts}_partial_cs`,
+        reference: partialRefundSale.invoiceNumber,
+        dueDate: asOf,
+        createdAt: new Date(asOf.getTime() - 3600000)
+      });
+      await CustomerCreditLedgerEntry.create({
+        organizationId: orgA.id,
+        shopId: shopA1.id,
+        creditAccountId: accountA1.id,
+        customerId: customerA1.id,
+        saleId: partialRefundSale.id,
+        entryType: 'REFUND_CREDIT',
+        debitAmount: '0.00',
+        creditAmount: '40.00',
+        previousBalance: '100.00',
+        runningBalance: '60.00',
+        idempotencyKey: `${ts}_partial_rc`,
+        reference: `CN-${partialRefundSale.invoiceNumber}`,
+        dueDate: null,
+        createdAt: new Date(asOf.getTime() - 1800000)
       });
       expect(missingLedgerSale.id).toBeTruthy();
     });
@@ -2029,7 +2082,7 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
       expect(response.body.report.timezone).toBe('Africa/Nairobi');
       expect(response.body.report.scope.type).toBe('organization');
       const buckets = Object.fromEntries(response.body.report.ageing.map(bucket => [bucket.key, bucket]));
-      expect(buckets.current.amount).toBe(100);
+      expect(buckets.current.amount).toBe(160);
       expect(buckets.days1To30.amount).toBe(200);
       expect(buckets.days31To60.amount).toBe(200);
       expect(buckets.days61To90.amount).toBe(200);
@@ -2038,7 +2091,7 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
       expect(response.body.report.exceptions.missingDueDateAmount).toBeGreaterThanOrEqual(50);
     });
 
-    it('excludes partial-refund sales and hides organization balances from branch-scoped users', async () => {
+    it('includes partial-refund sales with remaining amountDue, excludes fully refunded sales, and hides organization balances from branch-scoped users', async () => {
       const response = await request(app)
         .get('/api/customers/credit/overview')
         .set('Authorization', managerToken());
@@ -2048,7 +2101,10 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
       expect(response.body.report.reconciliation.accountBalance).toBeNull();
       expect(response.body.report.reconciliation.comparisonAvailable).toBe(false);
       expect(response.body.report.reconciliation.unallocatedRepayments).toBeGreaterThanOrEqual(0);
-      expect(response.body.report.summary.outstanding).toBeGreaterThanOrEqual(800);
+      expect(response.body.report.summary.outstanding).toBeGreaterThanOrEqual(860);
+      // Shop A1 open total = 1000 (sale1) + 500 (sale2) + 800 (8 ageing sales) + 50 (missingLedgerSale) + 60 (partialRefundSale) = 2410;
+      // the 999 fully refunded sale (G6-FULL-REFUND) is excluded (would make it 3409 if leaked).
+      expect(response.body.report.summary.outstanding).toBe(2410);
       expect(response.body.report.topCustomers[0].customerId).toBe(customerA1.id);
     });
 

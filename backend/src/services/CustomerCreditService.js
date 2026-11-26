@@ -26,9 +26,24 @@ const TIMEZONE_NAIROBI = 'Africa/Nairobi';
 function buildCreditSaleBaseWhere({ customerId, shopIds }) {
   const where = {
     shopId: { [Op.in]: shopIds },
-    saleStatus: { [Op.notIn]: ['cancelled', 'refunded', 'partially_refunded', 'partial_refund', 'failed'] },
     status: { [Op.ne]: 'cancelled' },
     [Op.and]: [
+      {
+        // Cancelled, fully refunded, and failed sales are excluded.
+        // Partially refunded sales remain eligible whenever amountDue > 0 so
+        // open debt never vanishes from lists, allocation, or ageing reports.
+        [Op.or]: [
+          {
+            saleStatus: {
+              [Op.notIn]: ['cancelled', 'refunded', 'partially_refunded', 'partial_refund', 'failed']
+            }
+          },
+          {
+            saleStatus: { [Op.in]: ['partially_refunded', 'partial_refund'] },
+            amountDue: { [Op.gt]: 0 }
+          }
+        ]
+      },
       {
         [Op.or]: [
           { fulfillmentStatus: { [Op.ne]: 'failed' } },
@@ -1115,6 +1130,418 @@ class CustomerCreditService {
       previousBalance: toCurrency(currentBalanceCents),
       newBalance: toCurrency(newBalanceCents),
       idempotent: false
+    };
+  }
+
+  /**
+   * Fails closed with UNALLOCATED_REPAYMENTS_PRESENT when the customer has
+   * completed repayments with unallocatedAmount > 0 AND open credit invoices
+   * (amountDue > 0) exist. Must be executed AFTER locking CustomerCreditAccount,
+   * using a plain aggregate with NO CustomerCreditPayment row lock so prepaid
+   * customers (unallocated funds, zero open invoices) are never blocked.
+   */
+  static async assertNoBlockingUnallocatedRepayments({
+    account,
+    organizationId,
+    hasOpenSaleAmountDue = false,
+    transaction
+  }) {
+    if (!transaction) {
+      const err = new Error('Transaction is required for assertNoBlockingUnallocatedRepayments');
+      err.statusCode = 500;
+      err.code = 'TRANSACTION_REQUIRED';
+      throw err;
+    }
+    CustomerCreditValidationService.validateAccountOwnership(account, organizationId, account?.customerId);
+
+    const aggregate = await CustomerCreditPayment.findOne({
+      where: {
+        organizationId,
+        customerId: account.customerId,
+        creditAccountId: account.id,
+        status: 'completed',
+        unallocatedAmount: { [Op.gt]: 0 }
+      },
+      attributes: [
+        [sequelize.fn('COUNT', sequelize.col('id')), 'paymentCount'],
+        [sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('unallocatedAmount')), 0), 'totalUnallocated']
+      ],
+      raw: true,
+      transaction
+    });
+
+    const unallocatedCents = parseMonetaryToCents(
+      aggregate?.totalUnallocated ?? 0,
+      'Unallocated repayments total'
+    );
+    if (unallocatedCents <= 0) {
+      return { unallocatedCents: 0, openInvoiceCount: 0 };
+    }
+
+    const openInvoiceCount = await CustomerCreditService.countOutstandingCreditSales({
+      customerId: account.customerId,
+      organizationId,
+      transaction
+    });
+
+    if (hasOpenSaleAmountDue || openInvoiceCount > 0) {
+      const err = new Error(
+        'Customer has unallocated credit repayments while open credit invoices exist. Please allocate existing repayments to open invoices first before refunding or cancelling a credit sale.'
+      );
+      err.statusCode = 409;
+      err.code = 'UNALLOCATED_REPAYMENTS_PRESENT';
+      err.details = {
+        unallocatedAmount: toCurrency(unallocatedCents),
+        unallocatedPaymentCount: Number(aggregate?.paymentCount || 0),
+        openInvoiceCount: Math.max(openInvoiceCount, hasOpenSaleAmountDue ? 1 : 0)
+      };
+      throw err;
+    }
+
+    return { unallocatedCents, openInvoiceCount: 0 };
+  }
+
+  /**
+   * Verifies exact ledger-to-invoice receivable consistency on a credit-backed sale:
+   *   sale.amountDue == CREDIT_SALE debit - sum(REFUND_CREDIT entries) - sum(allocations)
+   * Fails closed with CREDIT_LEDGER_ENTRY_MISSING if no CREDIT_SALE entry exists,
+   * or CREDIT_LEDGER_SALE_DISCREPANCY if any invariant disagrees.
+   */
+  static async verifySaleCreditLedgerConsistency({
+    sale,
+    account,
+    organizationId,
+    transaction
+  }) {
+    if (!transaction) {
+      const err = new Error('Transaction is required for verifySaleCreditLedgerConsistency');
+      err.statusCode = 500;
+      err.code = 'TRANSACTION_REQUIRED';
+      throw err;
+    }
+    if (!sale || !sale.id) {
+      const err = new Error('Valid sale instance is required for credit consistency check');
+      err.statusCode = 400;
+      err.code = 'INVALID_SALE_INSTANCE';
+      throw err;
+    }
+    CustomerCreditValidationService.validateAccountOwnership(account, organizationId, sale.customerId);
+
+    const ledgerEntries = await CustomerCreditLedgerEntry.findAll({
+      where: {
+        organizationId,
+        saleId: sale.id,
+        entryType: { [Op.in]: ['CREDIT_SALE', 'REFUND_CREDIT'] }
+      },
+      order: [['id', 'ASC']],
+      lock: transaction.LOCK.SHARE,
+      transaction
+    });
+
+    const creditSaleEntries = ledgerEntries.filter((entry) => entry.entryType === 'CREDIT_SALE');
+    if (creditSaleEntries.length === 0) {
+      const err = new Error(`Credit-backed sale ${sale.id} has no canonical CREDIT_SALE ledger entry; refund or cancellation is refused.`);
+      err.statusCode = 409;
+      err.code = 'CREDIT_LEDGER_ENTRY_MISSING';
+      throw err;
+    }
+    if (creditSaleEntries.length > 1) {
+      const err = new Error(`Credit-backed sale ${sale.id} has ${creditSaleEntries.length} CREDIT_SALE ledger entries; refund or cancellation is refused.`);
+      err.statusCode = 409;
+      err.code = 'CREDIT_LEDGER_SALE_DISCREPANCY';
+      throw err;
+    }
+
+    const canonicalEntry = creditSaleEntries[0];
+    if (
+      Number(canonicalEntry.creditAccountId) !== Number(account.id) ||
+      Number(canonicalEntry.customerId) !== Number(sale.customerId)
+    ) {
+      const err = new Error('Credit ledger entry customer or account attribution disagrees with the sale.');
+      err.statusCode = 409;
+      err.code = 'CREDIT_LEDGER_SALE_DISCREPANCY';
+      throw err;
+    }
+
+    if (
+      sale.amountDue === null ||
+      sale.amountDue === undefined ||
+      sale.amountPaid === null ||
+      sale.amountPaid === undefined
+    ) {
+      const err = new Error('Credit-backed sale is missing amountDue or amountPaid values.');
+      err.statusCode = 409;
+      err.code = 'CREDIT_LEDGER_SALE_DISCREPANCY';
+      throw err;
+    }
+
+    const creditSaleDebitCents = parseMonetaryToCents(canonicalEntry.debitAmount, 'CREDIT_SALE debitAmount');
+    const refundCreditEntries = ledgerEntries.filter((entry) => entry.entryType === 'REFUND_CREDIT');
+    for (const rEntry of refundCreditEntries) {
+      if (
+        Number(rEntry.creditAccountId) !== Number(account.id) ||
+        Number(rEntry.customerId) !== Number(sale.customerId)
+      ) {
+        const err = new Error('Existing REFUND_CREDIT ledger entry attribution disagrees with the sale.');
+        err.statusCode = 409;
+        err.code = 'CREDIT_LEDGER_SALE_DISCREPANCY';
+        throw err;
+      }
+    }
+    const priorRefundCreditCents = refundCreditEntries.reduce(
+      (sum, entry) => sum + parseMonetaryToCents(entry.creditAmount, 'REFUND_CREDIT creditAmount'),
+      0
+    );
+
+    const allocations = await CustomerCreditPaymentAllocation.findAll({
+      where: { saleId: sale.id },
+      order: [['id', 'ASC']],
+      lock: transaction.LOCK.SHARE,
+      transaction
+    });
+    for (const alloc of allocations) {
+      if (Number(alloc.creditAccountId) !== Number(account.id)) {
+        const err = new Error('Payment allocation account attribution disagrees with the sale credit account.');
+        err.statusCode = 409;
+        err.code = 'CREDIT_LEDGER_SALE_DISCREPANCY';
+        throw err;
+      }
+    }
+    const allocatedCents = allocations.reduce(
+      (sum, alloc) => sum + parseMonetaryToCents(alloc.allocatedAmount, 'Allocated amount'),
+      0
+    );
+
+    const saleAmountDueCents = parseMonetaryToCents(sale.amountDue, 'Sale amountDue');
+    const expectedAmountDueCents = creditSaleDebitCents - priorRefundCreditCents - allocatedCents;
+
+    if (saleAmountDueCents < 0 || saleAmountDueCents !== expectedAmountDueCents) {
+      const err = new Error(
+        `Credit ledger and sale receivable disagree for sale ${sale.id}: sale.amountDue=${toCurrency(saleAmountDueCents).toFixed(2)}, expected=${toCurrency(expectedAmountDueCents).toFixed(2)}.`
+      );
+      err.statusCode = 409;
+      err.code = 'CREDIT_LEDGER_SALE_DISCREPANCY';
+      err.details = {
+        saleId: sale.id,
+        saleAmountDue: toCurrency(saleAmountDueCents),
+        expectedAmountDue: toCurrency(expectedAmountDueCents),
+        creditSaleDebit: toCurrency(creditSaleDebitCents),
+        priorRefundCredit: toCurrency(priorRefundCreditCents),
+        allocatedRepayments: toCurrency(allocatedCents)
+      };
+      throw err;
+    }
+
+    return {
+      creditSaleEntry: canonicalEntry,
+      refundCreditEntries,
+      allocations,
+      creditSaleDebitCents,
+      priorRefundCreditCents,
+      allocatedCents,
+      saleAmountDueCents
+    };
+  }
+
+  /**
+   * Posts an immutable REFUND_CREDIT ledger entry (credit side) and lowers
+   * CustomerCreditAccount.currentBalance atomically inside the caller's transaction.
+   *
+   * Permits debt reduction across all account statuses ('active', 'suspended', 'closed')
+   * and for deactivated customers. Derives a deterministic idempotency key from
+   * organizationId + saleId + the refund's own idempotency key / refund IDs.
+   */
+  static async recordCreditRefund({
+    account,
+    sale,
+    creditRefundCents,
+    organizationId,
+    shopId,
+    refundIdempotencyKey = null,
+    refundIds = [],
+    creditNoteNumber = null,
+    reason = null,
+    isCancellation = false,
+    actor = null,
+    transaction
+  }) {
+    if (!transaction) {
+      const err = new Error('Transaction is required for recordCreditRefund');
+      err.statusCode = 500;
+      err.code = 'TRANSACTION_REQUIRED';
+      throw err;
+    }
+    if (!sale || !sale.id) {
+      const err = new Error('Valid sale instance is required for recordCreditRefund');
+      err.statusCode = 400;
+      err.code = 'INVALID_SALE_INSTANCE';
+      throw err;
+    }
+    if (!Number.isSafeInteger(creditRefundCents) || creditRefundCents <= 0) {
+      const err = new Error('Credit refund amount in cents must be a positive integer');
+      err.statusCode = 400;
+      err.code = 'INVALID_CREDIT_REFUND_AMOUNT';
+      throw err;
+    }
+
+    const opType = isCancellation ? 'cancel' : 'refund';
+    CustomerCreditValidationService.validateAccountOwnership(account, organizationId, sale.customerId);
+    CustomerCreditValidationService.validateAccountStatus(account, opType);
+
+    const customer = await Customer.findOne({
+      where: { id: sale.customerId, organizationId },
+      transaction
+    });
+    CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
+    CustomerCreditValidationService.validateCustomerEligibleForCredit(customer, { operation: opType });
+
+    const shop = await Shop.findOne({
+      where: { id: shopId, organizationId },
+      attributes: ['id'],
+      transaction
+    });
+    if (!shop || Number(sale.shopId) !== Number(shopId)) {
+      const err = new Error('Sale branch does not belong to the authorized organization');
+      err.statusCode = 404;
+      err.code = 'SALE_NOT_FOUND';
+      throw err;
+    }
+
+    const normalizedIds = Array.isArray(refundIds)
+      ? refundIds.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).sort((a, b) => a - b)
+      : [];
+    const refundDiscriminator = (typeof refundIdempotencyKey === 'string' && refundIdempotencyKey.trim() !== '')
+      ? `idem:${refundIdempotencyKey.trim()}`
+      : (normalizedIds.length > 0
+        ? `rfids:${normalizedIds.join(',')}`
+        : (isCancellation ? 'cancel' : null));
+
+    if (!refundDiscriminator) {
+      const err = new Error('A deterministic refund idempotency key or refund ID is required for REFUND_CREDIT ledger posting.');
+      err.statusCode = 400;
+      err.code = 'REFUND_IDEMPOTENCY_REQUIRED';
+      throw err;
+    }
+
+    const digest = crypto
+      .createHash('sha256')
+      .update(`credit_refund:${organizationId}:${sale.id}:${refundDiscriminator}`)
+      .digest('hex')
+      .slice(0, 50);
+    const ledgerKey = `cfr_${digest}`;
+
+    const existingLedger = await CustomerCreditLedgerEntry.findOne({
+      where: { idempotencyKey: ledgerKey },
+      transaction
+    });
+    if (existingLedger) {
+      const existingCreditCents = parseMonetaryToCents(existingLedger.creditAmount, 'Existing REFUND_CREDIT amount');
+      if (
+        existingLedger.entryType !== 'REFUND_CREDIT' ||
+        Number(existingLedger.organizationId) !== Number(organizationId) ||
+        Number(existingLedger.saleId) !== Number(sale.id) ||
+        Number(existingLedger.customerId) !== Number(sale.customerId) ||
+        existingCreditCents !== creditRefundCents
+      ) {
+        const err = new Error('Conflicting REFUND_CREDIT ledger entry already exists for this idempotency key.');
+        err.statusCode = 409;
+        err.code = 'CREDIT_REFUND_IDEMPOTENCY_CONFLICT';
+        throw err;
+      }
+
+      return {
+        idempotent: true,
+        ledgerEntry: existingLedger,
+        creditRefundCents,
+        creditRefundAmount: toCurrency(creditRefundCents),
+        previousBalance: toCurrency(parseMonetaryToCents(existingLedger.previousBalance, 'Previous balance')),
+        newBalance: toCurrency(parseMonetaryToCents(existingLedger.runningBalance, 'Running balance')),
+        account
+      };
+    }
+
+    const previousBalanceCents = parseMonetaryToCents(account.currentBalance, 'Current balance');
+    const maxReducibleCents = Math.max(0, previousBalanceCents);
+    if (creditRefundCents > maxReducibleCents) {
+      const err = new Error(
+        `Credit refund portion (${toCurrency(creditRefundCents).toFixed(2)}) exceeds reducible customer credit balance (${toCurrency(maxReducibleCents).toFixed(2)}).`
+      );
+      err.statusCode = 409;
+      err.code = 'CREDIT_REFUND_EXCEEDS_BALANCE';
+      throw err;
+    }
+
+    const newBalanceCents = previousBalanceCents - creditRefundCents;
+    account.currentBalance = toCurrency(newBalanceCents);
+    await account.save({ transaction });
+
+    const referenceStr = creditNoteNumber ||
+      (isCancellation
+        ? `CANCEL-${sale.invoiceNumber || sale.id}`
+        : `REFUND-${sale.invoiceNumber || sale.id}`);
+    const defaultNote = isCancellation
+      ? `Credit receivable reversed for cancelled sale ${sale.invoiceNumber || sale.id}`
+      : `Credit receivable reduced by refund ${creditNoteNumber || sale.invoiceNumber || sale.id}`;
+    const noteText = reason ? String(reason).trim() : defaultNote;
+
+    const actorIsEmp = Boolean(actor && actor.isEmployee);
+    const actorRawId = actor?.id;
+    const resolvedUserId = (!actorIsEmp && actorRawId !== null && actorRawId !== undefined && /^\d+$/.test(String(actorRawId)))
+      ? parseInt(String(actorRawId), 10)
+      : null;
+    const resolvedEmpId = (actorIsEmp && actorRawId) ? String(actorRawId) : null;
+
+    const ledgerEntry = await CustomerCreditLedgerEntry.create({
+      creditAccountId: account.id,
+      organizationId,
+      shopId,
+      customerId: sale.customerId,
+      saleId: sale.id,
+      paymentId: null,
+      entryType: 'REFUND_CREDIT',
+      debitAmount: 0.00,
+      creditAmount: toCurrency(creditRefundCents),
+      previousBalance: toCurrency(previousBalanceCents),
+      runningBalance: toCurrency(newBalanceCents),
+      idempotencyKey: ledgerKey,
+      reference: String(referenceStr).slice(0, 100),
+      dueDate: null,
+      notes: noteText,
+      metadata: {
+        saleId: sale.id,
+        invoiceNumber: sale.invoiceNumber || null,
+        creditNoteNumber: creditNoteNumber || null,
+        refundIds: normalizedIds,
+        isCancellation: Boolean(isCancellation),
+        creditRefundCents,
+        creditRefundAmount: toCurrency(creditRefundCents),
+        previousBalanceCents,
+        previousBalance: toCurrency(previousBalanceCents),
+        newBalanceCents,
+        newBalance: toCurrency(newBalanceCents)
+      },
+      recordedByUserId: resolvedUserId,
+      recordedByEmployeeId: resolvedEmpId
+    }, { transaction });
+
+    await ActivityLog.create({
+      shopId,
+      action: isCancellation ? 'CUSTOMER_CREDIT_SALE_CANCELLED' : 'CUSTOMER_CREDIT_REFUND_APPLIED',
+      entity: 'Sale',
+      entityId: String(sale.id),
+      details: `${isCancellation ? 'Cancelled credit sale' : 'Applied credit refund'} for sale ${sale.invoiceNumber || sale.id}: receivable reduced by ${toCurrency(creditRefundCents).toFixed(2)} (balance ${toCurrency(previousBalanceCents).toFixed(2)} -> ${toCurrency(newBalanceCents).toFixed(2)})`,
+      userId: resolvedUserId,
+      performedByEmployee: resolvedEmpId
+    }, { transaction });
+
+    return {
+      idempotent: false,
+      ledgerEntry,
+      creditRefundCents,
+      creditRefundAmount: toCurrency(creditRefundCents),
+      previousBalance: toCurrency(previousBalanceCents),
+      newBalance: toCurrency(newBalanceCents),
+      account
     };
   }
 
