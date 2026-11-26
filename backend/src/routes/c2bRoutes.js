@@ -3,25 +3,50 @@ const router = express.Router();
 const { Op } = require('sequelize');
 const sequelize = require('../config/database');
 const { auth, authzContext, authorize } = require('../middleware/auth');
-const { MpesaIncomingPayment, Sale, Shop } = require('../models');
+const { MpesaIncomingPayment } = require('../models');
 const mpesaService = require('../services/mpesaService');
 const logger = require('../utils/logger');
 
 // ---------------------------------------------------------------------------
 // /validation (POST, GET, HEAD)
 // Safaricom calls this BEFORE processing the payment or during handshake test.
-// Must respond within 5 seconds. We always accept (Completed mode).
+// Must respond within 5 seconds. Only uniquely configured branch shortcodes are accepted.
 // ---------------------------------------------------------------------------
 router.all('/validation', async (req, res) => {
   if (req.method === 'HEAD') return res.status(200).end();
+  if (req.method === 'GET') return res.json({ ResultCode: '0', ResultDesc: 'Accepted' });
   logger.info('[C2B] Validation request received', {
     method: req.method,
     transactionId: req.body?.TransID,
     amount: req.body?.TransAmount,
     msisdn: '[REDACTED]'
   });
-  // Always accept — real validation (amount, shop open) done at confirmation
-  res.json({ ResultCode: '0', ResultDesc: 'Accepted' });
+  try {
+    const shortcode = String(req.body?.BusinessShortCode || req.body?.ShortCode || '').trim();
+    if (!shortcode) {
+      return res.status(400).json({ ResultCode: '1', ResultDesc: 'Business shortcode is required' });
+    }
+    const { SystemSettings } = require('../models');
+    const settings = await SystemSettings.findAll({
+      where: {
+        [Op.or]: [
+          { paybillNumber: shortcode },
+          { tillNumber: shortcode }
+        ]
+      },
+      attributes: ['shopId'],
+      limit: 2
+    });
+    const shopIds = [...new Set(settings.map(setting => Number(setting.shopId)))];
+    if (shopIds.length !== 1) {
+      logger.warn('[C2B] Validation rejected unmatched or ambiguous shortcode', { shortcode });
+      return res.json({ ResultCode: '1', ResultDesc: 'Unrecognized business shortcode' });
+    }
+    return res.json({ ResultCode: '0', ResultDesc: 'Accepted' });
+  } catch (err) {
+    logger.error('[C2B] Validation lookup failed', { error: err.message });
+    return res.status(500).json({ ResultCode: '1', ResultDesc: 'Temporary validation failure' });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -49,63 +74,61 @@ router.post('/confirmation', async (req, res) => {
       BusinessShortCode
     } = body;
 
-    if (!TransID || !TransAmount) {
-      logger.warn('[C2B] Confirmation received with missing required fields', { body });
-      return res.json({ ResultCode: '0', ResultDesc: 'Accepted' });
+    const receipt = typeof TransID === 'string' ? TransID.trim().toUpperCase() : '';
+    const amountText = String(TransAmount ?? '').trim();
+    const amountCents = /^\d{1,8}(?:\.\d{1,2})?$/.test(amountText)
+      ? Math.round(Number(amountText) * 100)
+      : 0;
+    const incomingShortcode = String(BusinessShortCode || ShortCode || '').trim();
+
+    if (!receipt || receipt.length > 64 || amountCents <= 0 || !incomingShortcode) {
+      logger.warn('[C2B] Confirmation rejected: invalid receipt, amount, or shortcode', {
+        hasReceipt: Boolean(receipt),
+        amount: amountText,
+        hasShortcode: Boolean(incomingShortcode)
+      });
+      return res.status(400).json({ ResultCode: '1', ResultDesc: 'Invalid confirmation payload' });
     }
 
-    // Determine which shop this payment belongs to via shortcode match in SystemSettings
-    // Falls back to global env shortcode → default to shopId null but we still save it
-    let shopId = null;
-    try {
-      const { SystemSettings } = require('../models');
-      const envShortcode = process.env.MPESA_SHORTCODE;
-      const incomingShortcode = String(BusinessShortCode || ShortCode || '');
+    // Exact shortcode matching only. Unknown or ambiguous callbacks are quarantined
+    // with no branch attribution and therefore cannot be claimed by any tenant.
+    const { SystemSettings } = require('../models');
+    const settings = await SystemSettings.findAll({
+      where: {
+        [Op.or]: [
+          { paybillNumber: incomingShortcode },
+          { tillNumber: incomingShortcode }
+        ]
+      },
+      attributes: ['shopId'],
+      limit: 2
+    });
+    const distinctShopIds = [...new Set(settings.map(setting => Number(setting.shopId)))];
+    const shopId = distinctShopIds.length === 1 ? distinctShopIds[0] : null;
 
-      if (incomingShortcode) {
-        // Find the shop using this shortcode — check paybill or till
-        const { Op: OpInner } = require('sequelize');
-        const setting = await SystemSettings.findOne({
-          where: {
-            [OpInner.or]: [
-              { paybillNumber: incomingShortcode },
-              { tillNumber: incomingShortcode }
-            ]
-          }
-        }).catch(() => null);
-        if (setting) {
-          shopId = setting.shopId;
-        }
-      }
-
-      // If still null, try to find ANY shop configured with the env shortcode
-      if (!shopId && envShortcode) {
-        const setting = await SystemSettings.findOne({
-          where: {
-            [require('sequelize').Op.or]: [
-              { paybillNumber: envShortcode },
-              { tillNumber: envShortcode }
-            ]
-          }
-        }).catch(() => null);
-        if (setting) shopId = setting.shopId;
-      }
-
-      // Last resort: grab first shop with M-Pesa configured
-      if (!shopId) {
-        const anyShop = await Shop.findOne({ where: { id: { [Op.gt]: 0 } } }).catch(() => null);
-        if (anyShop) shopId = anyShop.id;
-      }
-    } catch (shopLookupErr) {
-      logger.warn('[C2B] Shop lookup failed, saving with null shopId', { error: shopLookupErr.message });
+    if (!shopId) {
+      logger.error('[C2B] Unmatched or ambiguous shortcode; quarantining incoming payment', {
+        transactionId: receipt,
+        shortcode: incomingShortcode
+      });
     }
 
-    // Upsert — if Safaricom retries we don't double-count
-    const [record, created] = await MpesaIncomingPayment.findOrCreate({
-      where: { transactionId: TransID },
-      defaults: {
-        transactionId: TransID,
-        amount: parseFloat(TransAmount),
+    const existing = await MpesaIncomingPayment.findOne({ where: { transactionId: receipt } });
+    if (existing) {
+      const existingCents = Math.round(Number(existing.amount) * 100);
+      if (existingCents !== amountCents) {
+        logger.error('[C2B] Duplicate receipt has conflicting amount; existing record preserved', {
+          transactionId: receipt,
+          existingAmount: existing.amount,
+          incomingAmount: amountText
+        });
+      } else {
+        logger.info('[C2B] Duplicate confirmation received; existing record preserved', { transactionId: receipt });
+      }
+    } else {
+      await MpesaIncomingPayment.create({
+        transactionId: receipt,
+        amount: (amountCents / 100).toFixed(2),
         msisdn: MSISDN || null,
         billRefNumber: BillRefNumber || '',
         firstName: FirstName || null,
@@ -113,27 +136,21 @@ router.post('/confirmation', async (req, res) => {
         middleName: MiddleName || null,
         transactionTime: TransTime || null,
         orgAccountBalance: OrgAccountBalance || null,
-        shopId: shopId,
+        shopId,
         status: 'unclaimed',
         rawPayload: body
-      }
-    });
-
-    if (!created) {
-      logger.info('[C2B] Duplicate confirmation received — already stored', { transactionId: TransID });
-    } else {
-      logger.info('[C2B] New payment stored', {
-        transactionId: TransID,
-        amount: TransAmount,
-        shopId,
-        billRefNumber: BillRefNumber || '(none)'
+      });
+      logger.info('[C2B] Confirmed incoming payment stored', {
+        transactionId: receipt,
+        amount: (amountCents / 100).toFixed(2),
+        shopId
       });
     }
 
-    res.json({ ResultCode: '0', ResultDesc: 'Accepted' });
+    return res.json({ ResultCode: '0', ResultDesc: 'Accepted' });
   } catch (err) {
-    logger.error('[C2B] Error processing confirmation', { error: err.message, stack: err.stack });
-    res.json({ ResultCode: '0', ResultDesc: 'Accepted' });
+    logger.error('[C2B] Error processing confirmation; Safaricom retry requested', { error: err.message, stack: err.stack });
+    return res.status(500).json({ ResultCode: '1', ResultDesc: 'Temporary processing failure' });
   }
 });
 

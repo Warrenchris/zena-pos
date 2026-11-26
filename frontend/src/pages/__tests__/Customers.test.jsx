@@ -12,7 +12,7 @@ import { ToastProvider } from '../../components/Toast';
 jest.mock('../../services/api', () => ({
   __esModule: true,
   default: { get: jest.fn() },
-  customersAPI: { getAll: jest.fn(), getStatistics: jest.fn() },
+  customersAPI: { getAll: jest.fn(), getStatistics: jest.fn(), getReceivablesOverview: jest.fn() },
 }));
 
 const row = {
@@ -28,7 +28,11 @@ const row = {
 
 function renderPage() {
   const store = configureStore({
-    reducer: { customers: customersReducer, settings: settingsReducer },
+    reducer: {
+      customers: customersReducer,
+      settings: settingsReducer,
+      auth: (state = { user: null }) => state,
+    },
   });
   return render(
     <Provider store={store}>
@@ -52,6 +56,19 @@ beforeEach(() => {
   });
   customersAPI.getStatistics.mockResolvedValue({
     data: { totalCustomers: 40, activeCustomers: 7, totalSpent: 1000 },
+  });
+  customersAPI.getReceivablesOverview.mockResolvedValue({
+    data: {
+      report: {
+        asOfDate: '2026-11-25',
+        scope: { type: 'organization' },
+        summary: { openInvoiceCount: 0, outstanding: 0, overdue: 0, current: 0, overdueInvoiceCount: 0 },
+        ageing: [],
+        exceptions: {},
+        reconciliation: { comparisonAvailable: true, accountBalance: 0, outstandingInvoices: 0, unallocatedRepayments: 0, residualVariance: 0 },
+        topCustomers: [],
+      },
+    },
   });
 });
 

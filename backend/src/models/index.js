@@ -44,6 +44,10 @@ const CreditNoteSequence = require('./CreditNoteSequence');
 const CreditNote = require('./CreditNote');
 const PlatformAuditLog = require('./PlatformAuditLog');
 const MpesaIncomingPayment = require('./MpesaIncomingPayment');
+const CustomerCreditAccount = require('./CustomerCreditAccount');
+const CustomerCreditLedgerEntry = require('./CustomerCreditLedgerEntry');
+const CustomerCreditPayment = require('./CustomerCreditPayment');
+const CustomerCreditPaymentAllocation = require('./CustomerCreditPaymentAllocation');
 const { DataTypes } = require('sequelize');
 const Brand = require('./brand')(sequelize, DataTypes);
 const Unit = require('./unit')(sequelize, DataTypes);
@@ -273,6 +277,8 @@ BillingNotificationLog.belongsTo(SubscriptionInvoice, { foreignKey: 'invoiceId' 
 
 // MpesaIncomingPayment associations
 MpesaIncomingPayment.belongsTo(Shop, { foreignKey: 'shopId' });
+MpesaIncomingPayment.belongsTo(CustomerCreditPayment, { foreignKey: 'claimedByCreditPaymentId', as: 'claimedByCreditPayment' });
+CustomerCreditPayment.hasOne(MpesaIncomingPayment, { foreignKey: 'claimedByCreditPaymentId', as: 'mpesaIncomingPayment' });
 Shop.hasMany(MpesaIncomingPayment, { foreignKey: 'shopId' });
 MpesaIncomingPayment.belongsTo(Sale, { foreignKey: 'claimedBySaleId', as: 'claimedBySale', constraints: false });
 
@@ -290,6 +296,61 @@ StockTransfer.belongsTo(Shop, { foreignKey: 'destinationShopId', as: 'destinatio
 StockTransfer.belongsTo(Product, { foreignKey: 'productId', as: 'product' });
 StockTransfer.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 StockTransfer.belongsTo(Employee, { foreignKey: 'employeeId', as: 'employee' });
+
+// Customer Credit & Accounts Receivable associations (Stage 1 Foundation)
+Customer.hasOne(CustomerCreditAccount, { foreignKey: 'customerId', as: 'creditAccount' });
+CustomerCreditAccount.belongsTo(Customer, { foreignKey: 'customerId', as: 'customer' });
+
+Organization.hasMany(CustomerCreditAccount, { foreignKey: 'organizationId', as: 'creditAccounts' });
+CustomerCreditAccount.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+Shop.hasMany(CustomerCreditAccount, { foreignKey: 'originatingShopId', as: 'originatedCreditAccounts' });
+CustomerCreditAccount.belongsTo(Shop, { foreignKey: 'originatingShopId', as: 'originatingShop' });
+
+CustomerCreditAccount.hasMany(CustomerCreditLedgerEntry, { foreignKey: 'creditAccountId', as: 'ledgerEntries' });
+CustomerCreditLedgerEntry.belongsTo(CustomerCreditAccount, { foreignKey: 'creditAccountId', as: 'account' });
+
+Customer.hasMany(CustomerCreditLedgerEntry, { foreignKey: 'customerId', as: 'creditLedgerEntries' });
+CustomerCreditLedgerEntry.belongsTo(Customer, { foreignKey: 'customerId', as: 'customer' });
+
+Organization.hasMany(CustomerCreditLedgerEntry, { foreignKey: 'organizationId', as: 'creditLedgerEntries' });
+CustomerCreditLedgerEntry.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+Shop.hasMany(CustomerCreditLedgerEntry, { foreignKey: 'shopId', as: 'creditLedgerEntries' });
+CustomerCreditLedgerEntry.belongsTo(Shop, { foreignKey: 'shopId', as: 'shop' });
+
+Sale.hasMany(CustomerCreditLedgerEntry, { foreignKey: 'saleId', as: 'creditLedgerEntries' });
+CustomerCreditLedgerEntry.belongsTo(Sale, { foreignKey: 'saleId', as: 'sale' });
+
+CustomerCreditPayment.hasOne(CustomerCreditLedgerEntry, { foreignKey: 'paymentId', as: 'ledgerEntry' });
+CustomerCreditLedgerEntry.belongsTo(CustomerCreditPayment, { foreignKey: 'paymentId', as: 'payment' });
+
+CustomerCreditAccount.hasMany(CustomerCreditPayment, { foreignKey: 'creditAccountId', as: 'payments' });
+CustomerCreditPayment.belongsTo(CustomerCreditAccount, { foreignKey: 'creditAccountId', as: 'account' });
+
+Customer.hasMany(CustomerCreditPayment, { foreignKey: 'customerId', as: 'creditPayments' });
+CustomerCreditPayment.belongsTo(Customer, { foreignKey: 'customerId', as: 'customer' });
+
+Organization.hasMany(CustomerCreditPayment, { foreignKey: 'organizationId', as: 'creditPayments' });
+CustomerCreditPayment.belongsTo(Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+Shop.hasMany(CustomerCreditPayment, { foreignKey: 'shopId', as: 'creditPayments' });
+CustomerCreditPayment.belongsTo(Shop, { foreignKey: 'shopId', as: 'shop' });
+
+CustomerCreditPayment.hasMany(CustomerCreditPaymentAllocation, { foreignKey: 'paymentId', as: 'allocations' });
+CustomerCreditPaymentAllocation.belongsTo(CustomerCreditPayment, { foreignKey: 'paymentId', as: 'payment' });
+
+Sale.hasMany(CustomerCreditPaymentAllocation, { foreignKey: 'saleId', as: 'creditAllocations' });
+CustomerCreditPaymentAllocation.belongsTo(Sale, { foreignKey: 'saleId', as: 'sale' });
+
+CustomerCreditAccount.hasMany(CustomerCreditPaymentAllocation, { foreignKey: 'creditAccountId', as: 'allocations' });
+CustomerCreditPaymentAllocation.belongsTo(CustomerCreditAccount, { foreignKey: 'creditAccountId', as: 'account' });
+
+// Authorizer/Processor associations
+CustomerCreditLedgerEntry.belongsTo(User, { foreignKey: 'recordedByUserId', as: 'recordedByUser' });
+CustomerCreditLedgerEntry.belongsTo(Employee, { foreignKey: 'recordedByEmployeeId', as: 'recordedByEmployee' });
+CustomerCreditPayment.belongsTo(User, { foreignKey: 'recordedByUserId', as: 'recordedByUser' });
+CustomerCreditPayment.belongsTo(Employee, { foreignKey: 'recordedByEmployeeId', as: 'recordedByEmployee' });
 
 // Export models and sequelize instance
 module.exports = {
@@ -337,6 +398,10 @@ module.exports = {
   BillingNotificationLog,
   PlatformAuditLog,
   MpesaIncomingPayment,
+  CustomerCreditAccount,
+  CustomerCreditLedgerEntry,
+  CustomerCreditPayment,
+  CustomerCreditPaymentAllocation,
   Brand,
   Unit
 };

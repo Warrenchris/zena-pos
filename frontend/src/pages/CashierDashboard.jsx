@@ -1071,6 +1071,21 @@ export default function CashierDashboard() {
       setPaymentError('Amount received must be greater than or equal to the total.');
       return;
     }
+    if (currentSale.paymentMethod === 'credit') {
+      const role = String(user?.role || '').toLowerCase();
+      if (!['admin', 'manager', 'org_admin'].includes(role)) {
+        setPaymentError('Your role is not authorized to create credit sales.');
+        return;
+      }
+      if (typeof navigator === 'undefined' || !navigator.onLine) {
+        setPaymentError('Credit sales require an internet connection and cannot be queued offline.');
+        return;
+      }
+      if (!currentSale.customerId) {
+        setPaymentError('Select a registered customer before using credit.');
+        return;
+      }
+    }
     setProcessingPayment(true);
     setPaymentError(null);
 
@@ -1085,7 +1100,8 @@ export default function CashierDashboard() {
       items: currentSale.items,
       total: currentSale.total,
       paymentMethod: currentSale.paymentMethod,
-      paymentAmount: currentSale.paymentAmount,
+      paymentAmount: currentSale.paymentMethod === 'credit' ? 0 : currentSale.paymentAmount,
+      creditDueDate: currentSale.creditDueDate || undefined,
       customer: currentSale.customer,
       customerId: currentSale.customerId,
       discount: cartManualDiscount ? cartManualDiscount.discountAmount : (appliedCoupon ? appliedCoupon.discountAmount : 0),
@@ -1143,7 +1159,7 @@ export default function CashierDashboard() {
         customer: { ...currentSale.customer },
         total: currentSale.total,
         paymentMethod: currentSale.paymentMethod,
-        paymentAmount: roundToTwoDecimals(currentSale.paymentAmount),
+        paymentAmount: roundToTwoDecimals(currentSale.paymentMethod === 'credit' ? 0 : currentSale.paymentAmount),
         change: changeAmount,
         notes: currentSale.notes,
         business: user?.shop || {},
@@ -1212,7 +1228,9 @@ export default function CashierDashboard() {
       customer: { ...currentSale.customer },
       total: currentSale.total,
       paymentMethod: currentSale.paymentMethod,
-      paymentAmount: parseFloat(currentSale.paymentAmount || currentSale.total),
+      paymentAmount: Number.isFinite(Number(completeSale?.amountPaid))
+        ? Number(completeSale.amountPaid)
+        : (currentSale.paymentMethod === 'credit' ? 0 : parseFloat(currentSale.paymentAmount || currentSale.total)),
       change: parseFloat(completeSale?.change || 0),
       notes: currentSale.notes,
       business: user?.shop || {},

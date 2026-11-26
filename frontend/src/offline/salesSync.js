@@ -57,7 +57,7 @@ async function doFlush({ cashierId, api }) {
 
   for (const entry of pending) {
     try {
-      const response = await api.post('/api/sales', entry.saleData);
+      const response = await api.post('/api/sales/sync', entry.saleData);
       const serverInvoiceNumber = response.data?.invoiceNumber || response.data?.sale?.invoiceNumber;
       const receiptNumber = entry.saleData?.receiptNumber || entry.receiptNumber;
 

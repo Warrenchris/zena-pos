@@ -21,7 +21,12 @@ const DEFAULT_PERMISSIONS = [
   { name: 'view_products', description: 'View Products' },
   { name: 'manage_coupons', description: 'Manage Coupons & Promo Codes' },
   { name: 'manage_discounts', description: 'Manage Store Discount Rules' },
-  { name: 'manage_held_carts', description: 'Branch-wide Held Cart Management' }
+  { name: 'manage_held_carts', description: 'Branch-wide Held Cart Management' },
+  { name: 'credit.view', description: 'View Customer Credit Accounts & Receivables' },
+  { name: 'credit.limit.manage', description: 'Manage Customer Credit Limits & Status' },
+  { name: 'credit.sale', description: 'Authorize & Issue Customer Credit Sales' },
+  { name: 'credit.repayment.collect', description: 'Collect Cash and Verified M-Pesa Repayments Against Customer Credit Accounts' },
+  { name: 'credit.payment.allocate', description: 'Allocate Customer Credit Repayments to Outstanding Invoices' }
 ];
 
 const managerPermNames = [
@@ -38,10 +43,21 @@ const managerPermNames = [
   'process_refunds',
   'manage_coupons',
   'manage_discounts',
-  'manage_held_carts'
+  'manage_held_carts',
+  'credit.view',
+  'credit.limit.manage',
+  'credit.sale',
+  'credit.repayment.collect',
+  'credit.payment.allocate'
 ];
 
-const cashierPermNames = ['access_pos', 'create_sales', 'view_products', 'view_own_sales'];
+const cashierPermNames = [
+  'access_pos',
+  'create_sales',
+  'view_products',
+  'view_own_sales',
+  'credit.view'
+];
 
 /**
  * Ensure default permissions exist globally and default role-permission mappings
@@ -65,28 +81,52 @@ async function ensureOrgRolePermissionsSeeded(organizationId) {
   }
 
   if (organizationId) {
-    const existingCount = await RolePermission.count({
-      where: { organizationId }
+    const existingMappings = await RolePermission.findAll({
+      where: { organizationId },
+      attributes: ['role', 'permissionId']
     });
 
-    if (existingCount === 0) {
-      const adminPerms = permissions.map(p => ({
-        organizationId,
-        role: 'admin',
-        permissionId: p.id
-      }));
+    const existingKeySet = new Set(
+      existingMappings.map(m => `${m.role}:${m.permissionId}`)
+    );
 
-      const managerPerms = permissions
-        .filter(p => managerPermNames.includes(p.name))
-        .map(p => ({ organizationId, role: 'manager', permissionId: p.id }));
+    const adminPerms = permissions.map(p => ({
+      organizationId,
+      role: 'admin',
+      permissionId: p.id
+    }));
 
-      const cashierPerms = permissions
-        .filter(p => cashierPermNames.includes(p.name))
-        .map(p => ({ organizationId, role: 'cashier', permissionId: p.id }));
+    const managerPerms = permissions
+      .filter(p => managerPermNames.includes(p.name))
+      .map(p => ({ organizationId, role: 'manager', permissionId: p.id }));
 
-      await RolePermission.bulkCreate([...adminPerms, ...managerPerms, ...cashierPerms], {
+    const cashierPerms = permissions
+      .filter(p => cashierPermNames.includes(p.name))
+      .map(p => ({ organizationId, role: 'cashier', permissionId: p.id }));
+
+    const allCandidatePerms = [...adminPerms, ...managerPerms, ...cashierPerms];
+    const missingPerms = allCandidatePerms.filter(
+      p => !existingKeySet.has(`${p.role}:${p.permissionId}`)
+    );
+
+    if (missingPerms.length > 0) {
+      await RolePermission.bulkCreate(missingPerms, {
         ignoreDuplicates: true
       });
+
+      // Invalidate cached role permissions in Redis for this organization so updates take effect immediately
+      try {
+        const permissionCache = require('./permissionCache');
+        await Promise.all([
+          permissionCache.invalidateRoleCache('admin', organizationId),
+          permissionCache.invalidateRoleCache('manager', organizationId),
+          permissionCache.invalidateRoleCache('cashier', organizationId),
+          permissionCache.invalidateRoleCache('employee', organizationId),
+          permissionCache.invalidateRoleCache('org_admin', organizationId)
+        ]);
+      } catch (cacheErr) {
+        // Log warning but do not block seeding
+      }
     }
   }
 

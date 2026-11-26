@@ -27,6 +27,7 @@ const { discountRequiresApproval, verifyDiscountApprovalIfNeeded } = require('..
 const { invalidateAnalyticsCache } = require('../utils/analyticsCache');
 const { invalidateShopProductCache } = require('../services/productCache');
 const { invalidateShopInsightsCache } = require('../services/insightsCacheService');
+const CustomerCreditService = require('../services/CustomerCreditService');
 const {
   normalizeIdempotencyKey,
   generateSaleFingerprint,
@@ -40,6 +41,41 @@ const { generateNextInvoiceNumber } = require('../utils/invoiceSequence');
 const { aggregateAndLockInventory, decrementAggregatedInventory } = require('../utils/inventoryHelpers');
 
 const round2 = (num) => Math.round((parseFloat(num || 0) + Number.EPSILON) * 100) / 100;
+
+// Helper to classify retryable MySQL concurrency errors (1213 deadlock & 1205 timeout)
+// Explicitly excludes duplicate-key collisions (handled via idempotency recovery, never retried)
+const isRetryableConcurrencyError = (err) => {
+  if (!err) return false;
+  if (isIdempotencyUniqueError(err)) return false;
+
+  const code = err.code || err.original?.code || err.parent?.code;
+  const errno = err.errno || err.original?.errno || err.parent?.errno;
+  const sqlState = err.sqlState || err.original?.sqlState || err.parent?.sqlState;
+
+  if (code === 'ER_LOCK_DEADLOCK' || errno === 1213 || sqlState === '40001') return true;
+  if (code === 'ER_LOCK_WAIT_TIMEOUT' || errno === 1205) return true;
+  if (err.name === 'SequelizeTimeoutError' || err.name === 'SequelizeConnectionTimedOutError') return true;
+
+  return false;
+};
+
+// Bounded retry wrapper for checkout-owned transactions
+const executeWithBoundedRetry = async (fn, maxAttempts = 3) => {
+  let attempt = 0;
+  while (attempt < maxAttempts) {
+    attempt += 1;
+    try {
+      return await sequelize.transaction(fn);
+    } catch (err) {
+      if (attempt < maxAttempts && isRetryableConcurrencyError(err)) {
+        const backoffMs = Math.min(50 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 50), 500);
+        await new Promise(resolve => setTimeout(resolve, backoffMs));
+        continue;
+      }
+      throw err;
+    }
+  }
+};
 
 const fetchCompleteSaleByIdempotencyKey = async (idempotencyKey, shopId) => {
   return Sale.findOne({
@@ -656,38 +692,111 @@ exports.createSale = async (req, res) => {
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const rawKey = req.header('Idempotency-Key') || req.header('idempotency-key') || req.body?.idempotencyKey;
-    const idempotencyKey = normalizeIdempotencyKey(rawKey);
+    if (req.isOfflineSync) {
+      const rawMethod = req.body?.paymentMethod;
+      const paymentMethod = typeof rawMethod === 'string' ? rawMethod.trim().toLowerCase() : null;
+      const payments = req.body?.payments;
 
-    const shopId = req.shopId || req.user?.shopId;
-    const organizationId = req.organizationId || req.user?.organizationId;
+      const isSingleCash = paymentMethod === 'cash' && (!payments || (Array.isArray(payments) && payments.length === 0));
 
-    const paymentMethod = req.body?.paymentMethod || 'cash';
-    let methodKey = null;
-    if (paymentMethod === 'cash') {
-      methodKey = 'cash';
-    } else if (paymentMethod === 'mobile' || paymentMethod === 'mobile_money') {
-      methodKey = 'mobile';
-    } else if (paymentMethod === 'card' || paymentMethod === 'bank') {
-      methodKey = 'bank';
+      if (!isSingleCash) {
+        return res.status(400).json({
+          error: 'Offline synchronization only supports cash sales. Non-cash and split payments are forbidden.',
+          code: 'OFFLINE_PAYMENT_METHOD_UNSUPPORTED'
+        });
+      }
+
+      req.body.paymentMethod = 'cash';
     }
 
-    if (shopId && methodKey) {
-      const settings = await SystemSettings.findOne({
-        where: { shopId },
-        attributes: ['enabledPaymentMethods']
-      });
-      const enabledPaymentMethods = settings?.enabledPaymentMethods;
-      if (enabledPaymentMethods && enabledPaymentMethods[methodKey] === false) {
+    const rawPaymentMethod = req.body?.paymentMethod;
+    const paymentMethod = typeof rawPaymentMethod === 'string' ? rawPaymentMethod.trim().toLowerCase() : 'cash';
+    const isCredit = paymentMethod === 'credit';
+
+    let idempotencyKey = null;
+    let shopId;
+    let organizationId;
+
+    if (isCredit) {
+      const rawHeaderKey = req.header('Idempotency-Key') || req.header('idempotency-key');
+      if (!rawHeaderKey || typeof rawHeaderKey !== 'string' || rawHeaderKey.trim().length === 0) {
         return res.status(400).json({
-          error: `Payment method '${paymentMethod}' is disabled for this shop`
+          error: 'Idempotency-Key header is required for credit sales.',
+          code: 'IDEMPOTENCY_KEY_REQUIRED_FOR_CREDIT'
         });
+      }
+      idempotencyKey = normalizeIdempotencyKey(rawHeaderKey);
+
+      organizationId = req.authz?.tenant?.organizationId;
+      shopId = req.authz?.scope?.activeShopId;
+
+      if (!organizationId || !shopId) {
+        return res.status(403).json({
+          error: 'Authoritative tenant authorization context is required for credit sales.',
+          code: 'AUTHZ_CONTEXT_REQUIRED'
+        });
+      }
+
+      if (!req.authz?.permissions?.has || !req.authz.permissions.has('credit.sale')) {
+        return res.status(403).json({
+          error: 'User lacks credit.sale permission to create credit sales.',
+          code: 'CREDIT_SALE_UNAUTHORIZED'
+        });
+      }
+
+      const reqCustomerId = req.body?.customerId;
+      if (!reqCustomerId || !isIntegerId(reqCustomerId)) {
+        return res.status(400).json({
+          error: 'A registered customer is required for credit sales.',
+          code: 'CUSTOMER_REQUIRED_FOR_CREDIT'
+        });
+      }
+
+      const dueDate = req.body?.dueDate;
+      const creditDueDate = req.body?.creditDueDate;
+      if (dueDate !== undefined && creditDueDate !== undefined && dueDate !== creditDueDate) {
+        return res.status(400).json({
+          error: 'Conflicting due date aliases: dueDate and creditDueDate must match if both are provided.',
+          code: 'CONFLICTING_DUE_DATE_ALIASES'
+        });
+      }
+    } else {
+      const rawKey = req.header('Idempotency-Key') || req.header('idempotency-key') || req.body?.idempotencyKey;
+      idempotencyKey = normalizeIdempotencyKey(rawKey);
+
+      shopId = req.shopId || req.user?.shopId;
+      organizationId = req.organizationId || req.user?.organizationId;
+
+      let methodKey = null;
+      if (paymentMethod === 'cash') {
+        methodKey = 'cash';
+      } else if (paymentMethod === 'mobile' || paymentMethod === 'mobile_money') {
+        methodKey = 'mobile';
+      } else if (paymentMethod === 'card' || paymentMethod === 'bank') {
+        methodKey = 'bank';
+      }
+
+      if (shopId && methodKey) {
+        const settings = await SystemSettings.findOne({
+          where: { shopId },
+          attributes: ['enabledPaymentMethods']
+        });
+        const enabledPaymentMethods = settings?.enabledPaymentMethods;
+        if (enabledPaymentMethods && enabledPaymentMethods[methodKey] === false) {
+          return res.status(400).json({
+            error: `Payment method '${paymentMethod}' is disabled for this shop`
+          });
+        }
       }
     }
 
     const salePayload = {
       ...req.body,
-      idempotencyKey
+      paymentMethod,
+      idempotencyKey,
+      organizationId,
+      shopId,
+      isCredit
     };
 
     const completeSale = await exports.createSaleInternal(salePayload, shopId, req.user, organizationId);
@@ -707,17 +816,41 @@ exports.createSale = async (req, res) => {
     console.error('Sale creation error:', error);
     const statusCode = error.statusCode || 500;
     res.status(statusCode).json({
-      error: statusCode === 500 ? 'Failed to create sale' : error.message
+      error: statusCode === 500 ? 'Failed to create sale' : error.message,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.details ? { details: error.details } : {})
     });
   }
 };
 
 exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existingTransaction = null) => {
-  let organizationId = orgId || user?.organizationId || saleData.organizationId;
-  if (!organizationId && shopId) {
-    const Shop = require('../models/Shop');
-    const shop = await Shop.findByPk(shopId, { attributes: ['organizationId'] });
-    organizationId = shop?.organizationId;
+  const rawMethod = saleData.paymentMethod;
+  const isCredit = (typeof rawMethod === 'string' && rawMethod.trim().toLowerCase() === 'credit') || Boolean(saleData.isCredit);
+
+  // Blocker 1: External-transaction guard placed FIRST, before early replay detection
+  if (isCredit && existingTransaction) {
+    const err = new Error('External transactions are forbidden for credit sales.');
+    err.statusCode = 400;
+    err.code = 'CREDIT_SALE_EXTERNAL_TRANSACTION_FORBIDDEN';
+    throw err;
+  }
+
+  let organizationId;
+  if (isCredit) {
+    organizationId = orgId || saleData.organizationId;
+    if (!organizationId || !shopId) {
+      const err = new Error('Authoritative tenant context is required for credit sales.');
+      err.statusCode = 403;
+      err.code = 'AUTHZ_CONTEXT_REQUIRED';
+      throw err;
+    }
+  } else {
+    organizationId = orgId || user?.organizationId || saleData.organizationId;
+    if (!organizationId && shopId) {
+      const Shop = require('../models/Shop');
+      const shop = await Shop.findByPk(shopId, { attributes: ['organizationId'] });
+      organizationId = shop?.organizationId;
+    }
   }
 
   const {
@@ -751,6 +884,32 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
     throw err;
   }
 
+  const cleanIdempotencyKey = normalizeIdempotencyKey(idempotencyKey);
+
+  if (isCredit) {
+    if (!cleanIdempotencyKey) {
+      const err = new Error('Idempotency-Key header is required for credit sales.');
+      err.statusCode = 400;
+      err.code = 'IDEMPOTENCY_KEY_REQUIRED_FOR_CREDIT';
+      throw err;
+    }
+    if (!customerId || !isIntegerId(customerId)) {
+      const err = new Error('A registered customer is required for credit sales.');
+      err.statusCode = 400;
+      err.code = 'CUSTOMER_REQUIRED_FOR_CREDIT';
+      throw err;
+    }
+    const dueDate = saleData.dueDate;
+    const creditDueDate = saleData.creditDueDate;
+    if (dueDate !== undefined && creditDueDate !== undefined && dueDate !== creditDueDate) {
+      const err = new Error('Conflicting due date aliases: dueDate and creditDueDate must match if both are provided.');
+      err.statusCode = 400;
+      err.code = 'CONFLICTING_DUE_DATE_ALIASES';
+      throw err;
+    }
+  }
+  const canonicalDueDate = isCredit ? (saleData.dueDate || saleData.creditDueDate || null) : null;
+
   // Server-side discount authorization check. The client (DiscountModal.jsx)
   // already gates this in the UI, but that is only a UX convenience — it does
   // not stop a request built by hand or a compromised client from submitting
@@ -767,7 +926,6 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
   });
   const cartDiscountNeedsApproval = discountRequiresApproval(discountType, discountValue);
 
-  const cleanIdempotencyKey = normalizeIdempotencyKey(idempotencyKey);
   const requestHash = generateSaleFingerprint(saleData, shopId);
 
   const RECEIPT_NUMBER_REGEX = /^R-[A-Za-z0-9]{4}-\d{6}$/;
@@ -781,7 +939,7 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
     if (existingByReceipt) {
       if (cleanIdempotencyKey && existingByReceipt.idempotencyKey === cleanIdempotencyKey) {
         const existingHash = existingByReceipt.metadata?.requestHash;
-        if (existingHash && existingHash !== requestHash) {
+        if (!existingHash || existingHash !== requestHash) {
           const err = new Error('The idempotency key was already used with a different request.');
           err.statusCode = 409;
           err.code = 'IDEMPOTENCY_KEY_REUSED';
@@ -809,7 +967,7 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
     if (existingByToken) {
       if (cleanIdempotencyKey && existingByToken.idempotencyKey === cleanIdempotencyKey) {
         const existingHash = existingByToken.metadata?.requestHash;
-        if (existingHash && existingHash !== requestHash) {
+        if (!existingHash || existingHash !== requestHash) {
           const err = new Error('The idempotency key was already used with a different request.');
           err.statusCode = 409;
           err.code = 'IDEMPOTENCY_KEY_REUSED';
@@ -830,7 +988,7 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
 
     if (existingSale) {
       const existingHash = existingSale.metadata?.requestHash;
-      if (existingHash && existingHash !== requestHash) {
+      if (!existingHash || existingHash !== requestHash) {
         const err = new Error('The idempotency key was already used with a different request.');
         err.statusCode = 409;
         err.code = 'IDEMPOTENCY_KEY_REUSED';
@@ -839,8 +997,6 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       return existingSale;
     }
   }
-
-  const round2 = (num) => Math.round((parseFloat(num || 0) + Number.EPSILON) * 100) / 100;
 
   // Retrieve shop settings for tax rate and tax-inclusive setting
   const shopSettings = await SystemSettings.findOne({ where: { shopId } });
@@ -958,14 +1114,14 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       throw err;
     }
 
-    if (paymentAmount !== undefined && parseFloat(paymentAmount) < serverTotal) {
+    if (!isCredit && paymentAmount !== undefined && parseFloat(paymentAmount) < serverTotal) {
       const err = new Error('Insufficient payment amount.');
       err.statusCode = 400;
       throw err;
     }
 
     const total = serverTotal;
-    const change = paymentAmount ? parseFloat(paymentAmount) - total : 0;
+    const change = (!isCredit && paymentAmount) ? parseFloat(paymentAmount) - total : 0;
 
     const invoiceNumber = await generateNextInvoiceNumber({
       shopId,
@@ -989,7 +1145,7 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       taxAmount: totalServerTax,
       taxInclusive: isTaxInclusive,
       changeAmount: change > 0 ? change : 0,
-      idempotencyKey: idempotencyKey || null,
+      idempotencyKey: cleanIdempotencyKey || null,
       subtotal: finalSaleSubtotal,
       tax: totalServerTax,
       taxRate: shopTaxRate,
@@ -997,10 +1153,14 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       discountType: discountType || null,
       discountValue: discountValue ? parseFloat(discountValue) : null,
       total,
-      paymentMethod,
-      paymentAmount: paymentAmount ? parseFloat(paymentAmount) : null,
+      paymentMethod: isCredit ? 'credit' : paymentMethod,
+      paymentAmount: isCredit ? 0.00 : (paymentAmount ? parseFloat(paymentAmount) : null),
       change: change > 0 ? change : 0,
-      paymentStatus: 'completed',
+      paymentStatus: isCredit ? 'unpaid' : 'completed',
+      amountPaid: isCredit ? 0.00 : total,
+      amountDue: isCredit ? total : 0.00,
+      creditApprovedBy: isCredit ? String(user?.id || '') : null,
+      creditDueDate: null,
       customerName: customer?.name || WALK_IN_CUSTOMER_NAME,
       customerLocation: customer?.location || null,
       customerPhone: customer?.phone || null,
@@ -1055,16 +1215,35 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       transaction: t
     });
 
-    const SalePayment = require('../models/SalePayment');
-    await SalePayment.create({
-      saleId:        sale.id,
-      shopId:        shopId,
-      paymentMethod: paymentMethod,
-      amount:        total,
-      gatewayRef:    saleData.gatewayRef || paymentReference || null,
-      paidAt:        new Date(),
-      processedBy:   user?.isEmployee ? user.id : null,
-    }, { transaction: t });
+    if (!isCredit) {
+      const SalePayment = require('../models/SalePayment');
+      await SalePayment.create({
+        saleId:        sale.id,
+        shopId:        shopId,
+        paymentMethod: paymentMethod,
+        amount:        total,
+        gatewayRef:    saleData.gatewayRef || paymentReference || null,
+        paidAt:        new Date(),
+        processedBy:   user?.isEmployee ? user.id : null,
+      }, { transaction: t });
+    }
+
+    if (isCredit) {
+      const creditResult = await CustomerCreditService.applyCreditSaleTransaction({
+        sale,
+        creditAmount: total,
+        customerId,
+        organizationId,
+        shopId,
+        actor: user,
+        dueDate: canonicalDueDate,
+        transaction: t
+      });
+
+      await sale.update({
+        creditDueDate: creditResult.creditDueDate
+      }, { transaction: t });
+    }
 
     const resolvedCustomerId = customerId || customer?.id || null;
     let finalCustomerId = resolvedCustomerId;
@@ -1135,14 +1314,18 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
   try {
     saleResult = existingTransaction
       ? await executeSaleCreation(existingTransaction)
-      : await sequelize.transaction(executeSaleCreation);
+      : await executeWithBoundedRetry(executeSaleCreation, 3);
   } catch (err) {
     // If unique constraint collision happened on (shopId, idempotencyKey) due to concurrent duplicate
     if (cleanIdempotencyKey && isIdempotencyUniqueError(err)) {
-      const concurrentSale = await fetchCompleteSaleByIdempotencyKey(cleanIdempotencyKey, shopId);
+      let concurrentSale = await fetchCompleteSaleByIdempotencyKey(cleanIdempotencyKey, shopId);
+      if (!concurrentSale) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        concurrentSale = await fetchCompleteSaleByIdempotencyKey(cleanIdempotencyKey, shopId);
+      }
       if (concurrentSale) {
         const existingHash = concurrentSale.metadata?.requestHash;
-        if (existingHash && existingHash !== requestHash) {
+        if (!existingHash || existingHash !== requestHash) {
           const conflictErr = new Error('The idempotency key was already used with a different request.');
           conflictErr.statusCode = 409;
           conflictErr.code = 'IDEMPOTENCY_KEY_REUSED';

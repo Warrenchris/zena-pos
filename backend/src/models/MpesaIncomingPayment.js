@@ -15,8 +15,7 @@ const MpesaIncomingPayment = sequelize.define('MpesaIncomingPayment', {
   transactionId: {
     // M-Pesa receipt number, e.g. "UKLIR32H5Q"
     type: DataTypes.STRING(64),
-    allowNull: false,
-    unique: true
+    allowNull: false
   },
   amount: {
     type: DataTypes.DECIMAL(10, 2),
@@ -61,7 +60,8 @@ const MpesaIncomingPayment = sequelize.define('MpesaIncomingPayment', {
   },
   shopId: {
     type: DataTypes.INTEGER,
-    allowNull: false,
+    // Null means the callback shortcode could not be mapped unambiguously; quarantined, never claimable.
+    allowNull: true,
     references: {
       model: 'Shops',
       key: 'id'
@@ -76,6 +76,15 @@ const MpesaIncomingPayment = sequelize.define('MpesaIncomingPayment', {
       key: 'id'
     }
   },
+  claimedByCreditPaymentId: {
+    // Set when an authorized manager claims this payment as a credit repayment
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: {
+      model: 'CustomerCreditPayments',
+      key: 'id'
+    }
+  },
   rawPayload: {
     // Full Safaricom confirmation body for audit
     type: DataTypes.JSON,
@@ -84,8 +93,9 @@ const MpesaIncomingPayment = sequelize.define('MpesaIncomingPayment', {
 }, {
   timestamps: true,
   indexes: [
-    { fields: ['shopId', 'status', 'createdAt'] },
-    { fields: ['transactionId'], unique: true }
+    { fields: ['shopId', 'status', 'createdAt'], name: 'idx_mpesa_incoming_shop_status_created' },
+    { fields: ['claimedBySaleId'], name: 'idx_mpesa_incoming_claimed_sale' },
+    { fields: ['transactionId'], unique: true, name: 'uq_mpesa_incoming_transaction_id' }
   ]
 });
 

@@ -14,6 +14,7 @@ import { fetchCustomers, deleteCustomer, createCustomer, updateCustomer } from '
 import { customersAPI } from '../services/api';
 import useCurrency from '../hooks/useCurrency';
 import CustomerDetailsCard from '../components/CustomerDetailsCard';
+import CustomerReceivablesOverview from '../components/CustomerReceivablesOverview';
 import CustomerModal from '../components/CustomerModal';
 import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
@@ -261,6 +262,8 @@ export default function Customers() {
               </p>
             </Card>
           </div>
+
+          <CustomerReceivablesOverview onSelectCustomer={setSelectedCustomer} />
 
           {/* Search Card */}
           <Card variant="default" className="p-4">

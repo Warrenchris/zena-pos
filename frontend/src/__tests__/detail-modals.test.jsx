@@ -6,6 +6,9 @@ import EmployeeDetailsCard from '../components/EmployeeDetailsCard';
 import CustomerDetailsCard from '../components/CustomerDetailsCard';
 
 jest.mock('../services/api', () => ({ __esModule: true, default: { get: jest.fn() } }));
+jest.mock('react-redux', () => ({
+  useSelector: (selector) => selector({ auth: {}, settings: {}, shop: {} })
+}));
 jest.mock('../hooks/useCurrency', () => ({
   __esModule: true,
   default: () => ({ format: (n) => `KES ${Number(n || 0).toLocaleString()}` }),

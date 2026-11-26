@@ -73,6 +73,10 @@ const DELETED_EPHEMERAL_MODELS = new Set([
   'StockTransfer',
   'BillingNotificationLog',
   'PlatformAuditLog',
+  'CustomerCreditAccount',
+  'CustomerCreditLedgerEntry',
+  'CustomerCreditPayment',
+  'CustomerCreditPaymentAllocation',
   'Brand',
   'Unit'
 ]);
@@ -178,12 +182,10 @@ async function resetDatabaseToBaselineSnapshot() {
   }
 }
 
-// Hook into Jest per-suite lifecycle
+// Hook into Jest per-suite lifecycle. Database schema is migration-owned;
+// tests must never create or alter MpesaIncomingPayments through model sync.
 beforeAll(async () => {
   await flushTestRedis();
-  if (models.MpesaIncomingPayment) {
-    await models.MpesaIncomingPayment.sync().catch(() => {});
-  }
 });
 
 afterAll(async () => {

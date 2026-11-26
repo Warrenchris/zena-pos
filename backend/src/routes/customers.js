@@ -140,5 +140,9 @@ router.patch('/:id/loyalty-points',
   customerController.adjustLoyaltyPoints
 );
 
+// Customer Credit & Accounts Receivable routes (Stage 2A)
+const customerCreditRoutes = require('./customerCreditRoutes');
+router.use('/', customerCreditRoutes);
+
 module.exports = router;
 

@@ -19,7 +19,12 @@ const ROLE_PERMISSIONS = {
     'process_refunds',
     'manage_coupons',
     'manage_discounts',
-    'manage_held_carts'
+    'manage_held_carts',
+    'credit.view',
+    'credit.limit.manage',
+    'credit.sale',
+    'credit.repayment.collect',
+    'credit.payment.allocate'
   ],
   // Delegated org admin: employee with orgRole='admin' on their
   // OrganizationMembership. Gets manager-equivalent shop-level permissions
@@ -39,19 +44,26 @@ const ROLE_PERMISSIONS = {
     'process_refunds',
     'manage_coupons',
     'manage_discounts',
-    'manage_held_carts'
+    'manage_held_carts',
+    'credit.view',
+    'credit.limit.manage',
+    'credit.sale',
+    'credit.repayment.collect',
+    'credit.payment.allocate'
   ],
   cashier: [
     'access_pos',
     'create_sales',
     'view_products',
-    'view_own_sales'
+    'view_own_sales',
+    'credit.view'
   ],
   employee: [
     'access_pos',
     'create_sales',
     'view_products',
-    'view_own_sales'
+    'view_own_sales',
+    'credit.view'
   ]
 };
 
