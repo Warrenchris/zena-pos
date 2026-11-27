@@ -22,9 +22,12 @@ Deploy the **backend service before the web frontend and mobile OTA updates** so
    ```bash
    cd backend
    # Pass --no-write-env whenever .env / secrets are managed externally (CI/CD, Docker, Vault, cloud dashboards)
-   DB_ADMIN_USER=... DB_ADMIN_PASS=... npm run db:provision-accounts -- --no-write-env
+   DB_ADMIN_USER=... DB_ADMIN_PASS=... DB_ACCOUNT_HOST=172.28.0.% npm run db:provision-accounts -- --no-write-env
    ```
    - Grants `SELECT, INSERT, UPDATE, DELETE` on all business tables (including any tables newly created by Step 1) and **only `SELECT, INSERT`** on `CustomerCreditLedgerEntries` (no `UPDATE` or `DELETE`).
+   - **Docker Production `DB_ACCOUNT_HOST` Guidance (Do NOT pin a single container IP):**
+     - In `docker-compose.prod.yml`, `backend`, `backend-migrate`, and `mysql` communicate over the `zana-internal-net` bridge network, where individual containers receive dynamic bridge IPs across rebuilds and restarts. Never pin `DB_ACCOUNT_HOST` to a single ephemeral container IP (such as `172.18.0.4`), and never open accounts to the global `'%'` wildcard.
+     - **Recommended Stable Value:** Assign an explicit IPAM subnet (e.g. `172.28.0.0/24`) to `zana-internal-net` and set `DB_ACCOUNT_HOST=172.28.0.%` (or `172.28.0.0/255.255.255.0`), or match your private bridge CIDR (e.g. `172.%.%.%` / `172.18.0.0/255.255.0.0`). This survives container recreations, covers both `backend` and `backend-migrate`, and works even when MySQL `skip-name-resolve` is enabled.
    - **Idempotent Credential Behaviour:** Re-running `npm run db:provision-accounts` **preserves existing passwords** for existing MySQL users so live `.env` / secrets-manager credentials are not invalidated. Always pass `--no-write-env` (`PROVISION_NO_WRITE_ENV=true`) when environment variables are managed externally; pass `--rotate-passwords` (`ROTATE_DB_PASSWORDS=true`) only when intentionally rotating database passwords.
 3. **Start Backend Application (`DB_USER` / `DB_PASS`):**
    - Deploy and start the updated backend before publishing web or mobile OTA updates.
@@ -83,20 +86,24 @@ The receipt/credit-note migrations executed in sequence:
 ## 2. Required Environment Variables
 
 ### Backend (`backend/.env` / `.env.prod`)
+- `DB_ACCOUNT_HOST`: MySQL client host/subnet mask used by `npm run db:provision-accounts`. Set to `127.0.0.1` for local host deployments, or the internal Docker bridge subnet (e.g. `172.28.0.%` / `172.28.0.0/255.255.255.0` matching `zana-internal-net`) in production Docker Compose. Never pin a single ephemeral container IP or use `'%'`.
 - `DB_USER`, `DB_PASS`: Least-privilege runtime MySQL account (`SELECT, INSERT` only on `CustomerCreditLedgerEntries`).
 - `CREDIT_LEDGER_GRANT_CHECK_MODE`: `'warn'` (default in this release) or `'enforce'`. Set to `'enforce'` after running `npm run db:provision-accounts` so startup fails fast if `DB_USER` holds `UPDATE`/`DELETE` or schema-wide write grants.
 - `DB_MIGRATION_USER`, `DB_MIGRATION_PASS`: Schema migration MySQL account used by `backend-migrate` (`sequelize-cli db:migrate` under `NODE_ENV=production`).
 - `TEST_DB_NAME`, `TEST_DB_USER`, `TEST_DB_PASS`: Dedicated test database and credentials (never point tests at `DB_NAME`).
-- `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`: Redis connection for distributed rate limiting (`30 req/min/IP` on `/api/public/receipts/:token`, `120 req/min/IP` on C2B webhooks).
+- `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`: Redis connection for distributed rate limiting (`30 req/min/IP` on `/api/public/receipts/:token`, `1000 req/min/IP` valid-secret vs `60 req/min/IP` failed-auth on C2B webhooks).
 - **Safaricom Daraja C2B Webhook Security & Zero-Downtime Cutover:**
   - `MPESA_C2B_WEBHOOK_SECRET`: Generate a 64-character hex secret (`openssl rand -hex 32`).
+  - `MPESA_C2B_BASE_URL` *(optional)*: Explicit HTTPS origin (e.g. `https://api.example.com`) used by `POST /api/c2b/register` (and `/api/mpesa/c2b/register`). If omitted, `POST /api/c2b/register` derives the base URL from `MPESA_CALLBACK_URL` (requiring one of those env vars and never falling back to `req.hostname`).
   - `MPESA_C2B_IP_ALLOWLIST` *(optional)*: Comma-separated Safaricom Daraja callback egress IPs/CIDRs (e.g. `196.201.214.200,196.201.214.206,196.201.213.114,196.201.214.207,196.201.214.208,196.201.213.44,196.201.212.127/25`).
+  - `MPESA_C2B_VALID_RATE_LIMIT_PER_MIN`: Configurable per-IP limit for callbacks presenting a valid `MPESA_C2B_WEBHOOK_SECRET` (default `1000` req/min/IP so valid callbacks are never dropped).
+  - `MPESA_C2B_FAILED_AUTH_RATE_LIMIT_PER_MIN` / `MPESA_C2B_RATE_LIMIT_PER_MIN`: Strict per-IP limit for failed-auth / unauthenticated attempts (default `60` req/min/IP) in an isolated bucket so failed attempts never exhaust valid-callback quota.
   - `MPESA_C2B_VERIFY_TRANSACTION_STATUS`: Defaults to `false`. Set to `true` (alongside `MPESA_INITIATOR_NAME`, `MPESA_SECURITY_CREDENTIAL`, `MPESA_TRANSACTION_STATUS_RESULT_URL`) to verify receipts via Daraja Transaction Status API before claim.
   - **Safaricom Daraja C2B Callback URL Registration & Secret Rotation:**
     - **Keyword Restriction (Avoid `"mpesa"` / `"safaricom"`):** Safaricom Daraja callback registration may reject URLs containing keywords such as `"mpesa"` or `"safaricom"`. Always register the `/api/c2b/...` endpoints mounted by the backend:
       - `ValidationURL`: `https://<API_DOMAIN>/api/c2b/validation/<MPESA_C2B_WEBHOOK_SECRET>`
       - `ConfirmationURL`: `https://<API_DOMAIN>/api/c2b/confirmation/<MPESA_C2B_WEBHOOK_SECRET>`
-    - **Note on `POST /api/mpesa/c2b/register`:** While `POST /api/mpesa/c2b/register` (also mounted at `/api/c2b/register`) exists in `c2bRoutes.js` and embeds `MPESA_C2B_WEBHOOK_SECRET`, it currently registers `/api/mpesa/c2b/validation/<secret>` and `/api/mpesa/c2b/confirmation/<secret>` (which include `"mpesa"`). Do **not** rely on that endpoint for production registration until updated; register the `/api/c2b/validation/<secret>` and `/api/c2b/confirmation/<secret>` URLs directly via the Daraja portal (or a direct Daraja C2B `registerurl` request) for each shortcode.
+    - **Using `POST /api/c2b/register` (or `POST /api/mpesa/c2b/register`):** This admin-only endpoint requires `MPESA_C2B_WEBHOOK_SECRET` (>= 32 chars) and `MPESA_C2B_BASE_URL` (or `MPESA_CALLBACK_URL`), never trusts `req.hostname`, and submits `/api/c2b/validation/<secret>` and `/api/c2b/confirmation/<secret>` (no `"mpesa"` in the callback path) to Daraja.
     - **Single-Registration Constraint in Production Daraja:** Production Daraja may allow a `ValidationURL`/`ConfirmationURL` pair to be registered **only once per shortcode**; modifying it afterward can require **Safaricom support / Daraja portal intervention**. Preserve `MPESA_C2B_WEBHOOK_SECRET` stably in external secret management (do not regenerate it on routine deploys).
     - **Zero-Downtime Legacy Cutover (from unauthenticated paths):**
       1. Deploy backend with `MPESA_C2B_WEBHOOK_SECRET=<secret>`, `MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS=true`, and `MPESA_C2B_LEGACY_DEPRECATION_DATE=<YYYY-MM-DD>` (UTC cutoff) while Daraja points to `/api/c2b/validation/<secret>` and `/api/c2b/confirmation/<secret>`.

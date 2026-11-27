@@ -53,7 +53,7 @@ if (!appDatabase || !testDatabase) {
 
 // Database server connection host (where MySQL daemon listens)
 const serverHost = getConfig('DB_HOST', '127.0.0.1');
-// Pin MySQL accounts to the observed application source address; production must set this to its app host.
+// MySQL client host/mask: use localhost/127.0.0.1 locally or a stable internal subnet mask (e.g. 172.28.0.%) in Docker — never pin an ephemeral container IP or use '%'.
 const accountHost = getConfig('DB_ACCOUNT_HOST', serverHost);
 const port = Number(getConfig('DB_PORT', '3306'));
 

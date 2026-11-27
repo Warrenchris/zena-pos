@@ -75,11 +75,13 @@ function isClientIpAllowed(req) {
 function isLegacyUnauthenticatedPathAllowed() {
   const configuredSecret = String(process.env.MPESA_C2B_WEBHOOK_SECRET || '').trim();
   const explicitFlag = String(process.env.MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS || '').trim().toLowerCase();
-  const isProd = process.env.NODE_ENV === 'production';
+  const nodeEnv = String(process.env.NODE_ENV || '').trim();
+  const isDevOrTest = nodeEnv === 'development' || nodeEnv === 'test';
 
-  // In non-production without a configured secret, allow legacy unparameterized path unless explicitly disabled
-  if (!isProd && !configuredSecret && explicitFlag !== 'false') {
-    return { allowed: true, mode: 'non_prod_default' };
+  // Only allow the no-secret default in explicit development or test environments.
+  // Production, staging, and unset NODE_ENV fail closed unless an explicit migration window is active.
+  if (isDevOrTest && !configuredSecret && explicitFlag !== 'false') {
+    return { allowed: true, mode: 'dev_test_default' };
   }
 
   if (explicitFlag !== 'true') {
@@ -99,12 +101,16 @@ function isLegacyUnauthenticatedPathAllowed() {
   return { allowed: true, mode: 'legacy_migration_window', deprecationDate: deprecationRaw };
 }
 
-const c2bWebhookRateLimiter = (req, res, next) => {
-  const customLimit = Number(process.env.MPESA_C2B_RATE_LIMIT_PER_MIN);
-  const effectiveMax = Number.isFinite(customLimit) && customLimit > 0 ? Math.floor(customLimit) : 120;
-  const skipInTest = process.env.NODE_ENV === 'test' && !process.env.MPESA_C2B_RATE_LIMIT_PER_MIN;
+function parsePositiveIntEnv(rawValue, fallback) {
+  const parsed = Number(rawValue);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
+
+const c2bValidSecretRateLimiter = (req, res, next) => {
+  const effectiveMax = parsePositiveIntEnv(process.env.MPESA_C2B_VALID_RATE_LIMIT_PER_MIN, 1000);
+  const skipInTest = process.env.NODE_ENV === 'test' && !process.env.MPESA_C2B_VALID_RATE_LIMIT_PER_MIN;
   const limiter = createDistributedRateLimiter({
-    namespace: 'c2b_webhook',
+    namespace: 'c2b_webhook_valid',
     windowMs: 60 * 1000,
     max: effectiveMax,
     skip: () => skipInTest,
@@ -114,14 +120,55 @@ const c2bWebhookRateLimiter = (req, res, next) => {
   return limiter(req, res, next);
 };
 
-function verifyC2bWebhookAuth(requirePathSecret) {
+const c2bFailedAuthRateLimiter = (req, res, next) => {
+  const customStrict = process.env.MPESA_C2B_FAILED_AUTH_RATE_LIMIT_PER_MIN ?? process.env.MPESA_C2B_RATE_LIMIT_PER_MIN;
+  const effectiveMax = parsePositiveIntEnv(customStrict, 60);
+  const skipInTest = process.env.NODE_ENV === 'test' &&
+    !process.env.MPESA_C2B_FAILED_AUTH_RATE_LIMIT_PER_MIN &&
+    !process.env.MPESA_C2B_RATE_LIMIT_PER_MIN;
+  const limiter = createDistributedRateLimiter({
+    namespace: 'c2b_webhook_failed_auth',
+    windowMs: 60 * 1000,
+    max: effectiveMax,
+    skip: () => skipInTest,
+    keyGenerator: (r) => normalizeIpAddress(getClientIp(r)) || 'unknown',
+    message: { ResultCode: '1', ResultDesc: 'Too many failed callback attempts' }
+  });
+  return limiter(req, res, next);
+};
+
+const c2bLegacyAllowedRateLimiter = (req, res, next) => {
+  const effectiveMax = parsePositiveIntEnv(process.env.MPESA_C2B_RATE_LIMIT_PER_MIN, 120);
+  const skipInTest = process.env.NODE_ENV === 'test' && !process.env.MPESA_C2B_RATE_LIMIT_PER_MIN;
+  const limiter = createDistributedRateLimiter({
+    namespace: 'c2b_webhook_legacy',
+    windowMs: 60 * 1000,
+    max: effectiveMax,
+    skip: () => skipInTest,
+    keyGenerator: (r) => normalizeIpAddress(getClientIp(r)) || 'unknown',
+    message: { ResultCode: '1', ResultDesc: 'Too many callback requests' }
+  });
+  return limiter(req, res, next);
+};
+
+function verifyC2bWebhookAuthAndRateLimit(requirePathSecret) {
   return (req, res, next) => {
+    const rejectWithStrictLimit = (status, desc, logFn, logMsg, logMeta) => {
+      return c2bFailedAuthRateLimiter(req, res, () => {
+        logFn(logMsg, logMeta);
+        return res.status(status).json({ ResultCode: '1', ResultDesc: desc });
+      });
+    };
+
     // 1. Optional configurable IP/CIDR allowlist
     if (!isClientIpAllowed(req)) {
-      logger.warn('[C2B] Callback rejected: source IP not in MPESA_C2B_IP_ALLOWLIST', {
-        method: req.method
-      });
-      return res.status(403).json({ ResultCode: '1', ResultDesc: 'Forbidden callback source' });
+      return rejectWithStrictLimit(
+        403,
+        'Forbidden callback source',
+        logger.warn.bind(logger),
+        '[C2B] Callback rejected: source IP not in MPESA_C2B_IP_ALLOWLIST',
+        { method: req.method }
+      );
     }
 
     const configuredSecret = String(process.env.MPESA_C2B_WEBHOOK_SECRET || '').trim();
@@ -129,33 +176,44 @@ function verifyC2bWebhookAuth(requirePathSecret) {
     if (requirePathSecret) {
       const providedSecret = typeof req.params?.secret === 'string' ? req.params.secret.trim() : '';
       if (!configuredSecret || configuredSecret.length < 16) {
-        logger.error('[C2B] Callback rejected: MPESA_C2B_WEBHOOK_SECRET is missing or shorter than 16 characters');
-        return res.status(401).json({ ResultCode: '1', ResultDesc: 'Webhook authentication not configured' });
+        return rejectWithStrictLimit(
+          401,
+          'Webhook authentication not configured',
+          logger.error.bind(logger),
+          '[C2B] Callback rejected: MPESA_C2B_WEBHOOK_SECRET is missing or shorter than 16 characters',
+          { method: req.method }
+        );
       }
       if (!mpesaService.timingSafeStringEqual(providedSecret, configuredSecret)) {
-        logger.warn('[C2B] Callback rejected: invalid webhook path secret', {
-          method: req.method
-        });
-        return res.status(401).json({ ResultCode: '1', ResultDesc: 'Unauthorized webhook callback' });
+        return rejectWithStrictLimit(
+          401,
+          'Unauthorized webhook callback',
+          logger.warn.bind(logger),
+          '[C2B] Callback rejected: invalid webhook path secret',
+          { method: req.method }
+        );
       }
-      return next();
+      // Valid secret: isolate in high-throughput valid callback bucket (default 1000/min/IP)
+      return c2bValidSecretRateLimiter(req, res, next);
     }
 
     // Legacy path (/validation or /confirmation without :secret)
     const legacyDecision = isLegacyUnauthenticatedPathAllowed();
     if (!legacyDecision.allowed) {
-      logger.warn('[C2B] Unauthenticated legacy C2B path rejected', {
-        method: req.method,
-        reason: legacyDecision.reason
-      });
-      return res.status(401).json({ ResultCode: '1', ResultDesc: 'Unauthorized webhook callback' });
+      return rejectWithStrictLimit(
+        401,
+        'Unauthorized webhook callback',
+        logger.warn.bind(logger),
+        '[C2B] Unauthenticated legacy C2B path rejected',
+        { method: req.method, reason: legacyDecision.reason }
+      );
     }
     if (legacyDecision.mode === 'legacy_migration_window') {
       logger.warn('[C2B] Legacy unauthenticated C2B webhook path accepted during migration window', {
         deprecationDate: legacyDecision.deprecationDate
       });
     }
-    return next();
+    return c2bLegacyAllowedRateLimiter(req, res, next);
   };
 }
 
@@ -307,11 +365,11 @@ async function handleC2bConfirmation(req, res) {
   }
 }
 
-router.all('/validation/:secret', c2bWebhookRateLimiter, verifyC2bWebhookAuth(true), handleC2bValidation);
-router.all('/validation', c2bWebhookRateLimiter, verifyC2bWebhookAuth(false), handleC2bValidation);
+router.all('/validation/:secret', verifyC2bWebhookAuthAndRateLimit(true), handleC2bValidation);
+router.all('/validation', verifyC2bWebhookAuthAndRateLimit(false), handleC2bValidation);
 
-router.all('/confirmation/:secret', c2bWebhookRateLimiter, verifyC2bWebhookAuth(true), handleC2bConfirmation);
-router.all('/confirmation', c2bWebhookRateLimiter, verifyC2bWebhookAuth(false), handleC2bConfirmation);
+router.all('/confirmation/:secret', verifyC2bWebhookAuthAndRateLimit(true), handleC2bConfirmation);
+router.all('/confirmation', verifyC2bWebhookAuthAndRateLimit(false), handleC2bConfirmation);
 
 // ---------------------------------------------------------------------------
 // GET /api/mpesa/c2b/payments/unclaimed
@@ -574,9 +632,46 @@ router.post('/payments/:transactionId/claim',
   }
 );
 
+function resolveC2bRegistrationBaseUrl() {
+  const dedicatedBase = String(process.env.MPESA_C2B_BASE_URL || '').trim();
+  const rawCallbackUrl = String(process.env.MPESA_CALLBACK_URL || '').trim();
+  const candidate = dedicatedBase || (rawCallbackUrl
+    ? rawCallbackUrl.replace(/\/api\/mpesa\/callback.*$/i, '')
+    : '');
+
+  if (!candidate) {
+    const err = new Error(
+      'MPESA_C2B_BASE_URL or MPESA_CALLBACK_URL must be configured before registering C2B URLs.'
+    );
+    err.statusCode = 400;
+    err.code = 'MPESA_C2B_BASE_URL_REQUIRED';
+    throw err;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    const err = new Error('MPESA_C2B_BASE_URL / MPESA_CALLBACK_URL must be a valid URL.');
+    err.statusCode = 400;
+    err.code = 'INVALID_MPESA_C2B_BASE_URL';
+    throw err;
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    const err = new Error('MPESA_C2B_BASE_URL / MPESA_CALLBACK_URL must use http or https.');
+    err.statusCode = 400;
+    err.code = 'INVALID_MPESA_C2B_BASE_URL';
+    throw err;
+  }
+
+  return candidate.replace(/\/+$/, '');
+}
+
 // ---------------------------------------------------------------------------
-// POST /api/mpesa/c2b/register
+// POST /api/c2b/register (and /api/mpesa/c2b/register)
 // Admin-only: register authenticated C2B confirmation/validation URLs with Safaricom Daraja.
+// Uses /api/c2b/* paths (avoiding "mpesa" in callback URLs per Daraja keyword restrictions).
 // ---------------------------------------------------------------------------
 router.post('/register',
   auth,
@@ -595,21 +690,27 @@ router.post('/register',
         });
       }
 
+      let baseUrl;
+      try {
+        baseUrl = resolveC2bRegistrationBaseUrl();
+      } catch (urlErr) {
+        return res.status(urlErr.statusCode || 400).json({
+          error: urlErr.message,
+          code: urlErr.code || 'MPESA_C2B_BASE_URL_REQUIRED'
+        });
+      }
+
       const shopId = req.authz?.scope?.activeShopId || req.shopId || req.user?.shopId;
       const token = await mpesaService.getOAuthToken(shopId);
       const config = await mpesaService.getMpesaConfig(shopId);
       const shortcode = config.shortcode || process.env.MPESA_SHORTCODE;
       const env = process.env.MPESA_ENV === 'production' ? 'api' : 'sandbox';
 
-      const baseUrl = process.env.MPESA_CALLBACK_URL
-        ? process.env.MPESA_CALLBACK_URL.replace(/\/api\/mpesa\/callback.*$/, '')
-        : `https://${req.hostname}`;
-
       const payload = {
         ShortCode: shortcode,
         ResponseType: 'Completed',
-        ConfirmationURL: `${baseUrl}/api/mpesa/c2b/confirmation/${c2bSecret}`,
-        ValidationURL: `${baseUrl}/api/mpesa/c2b/validation/${c2bSecret}`
+        ConfirmationURL: `${baseUrl}/api/c2b/confirmation/${c2bSecret}`,
+        ValidationURL: `${baseUrl}/api/c2b/validation/${c2bSecret}`
       };
 
       const axios = require('axios');
@@ -621,8 +722,8 @@ router.post('/register',
 
       logger.info('[C2B] URL registration completed', {
         shortcode,
-        confirmationUrl: `${baseUrl}/api/mpesa/c2b/confirmation/[REDACTED]`,
-        validationUrl: `${baseUrl}/api/mpesa/c2b/validation/[REDACTED]`
+        confirmationUrl: `${baseUrl}/api/c2b/confirmation/[REDACTED]`,
+        validationUrl: `${baseUrl}/api/c2b/validation/[REDACTED]`
       });
       res.json({
         success: true,
@@ -630,8 +731,8 @@ router.post('/register',
         registeredUrls: {
           ShortCode: shortcode,
           ResponseType: 'Completed',
-          ConfirmationURL: `${baseUrl}/api/mpesa/c2b/confirmation/[REDACTED]`,
-          ValidationURL: `${baseUrl}/api/mpesa/c2b/validation/[REDACTED]`
+          ConfirmationURL: `${baseUrl}/api/c2b/confirmation/[REDACTED]`,
+          ValidationURL: `${baseUrl}/api/c2b/validation/[REDACTED]`
         }
       });
     } catch (err) {
@@ -643,5 +744,8 @@ router.post('/register',
     }
   }
 );
+
+router.isLegacyUnauthenticatedPathAllowed = isLegacyUnauthenticatedPathAllowed;
+router.resolveC2bRegistrationBaseUrl = resolveC2bRegistrationBaseUrl;
 
 module.exports = router;

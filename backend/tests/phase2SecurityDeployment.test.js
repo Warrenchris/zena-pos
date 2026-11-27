@@ -28,6 +28,9 @@ const mpesaService = require('../src/services/mpesaService');
 const { ensureOrgRolePermissionsSeeded } = require('../src/services/rolePermissionSeeder');
 const { invalidateOrgEntitlements } = require('../src/services/entitlementService');
 const { verifyRuntimeLedgerImmutabilityGrants } = require('../src/utils/startupValidation');
+const { resetRateLimitKey } = require('../src/utils/distributedRateLimiter');
+const c2bRoutes = require('../src/routes/c2bRoutes');
+const axios = require('axios');
 const logger = require('../src/utils/logger');
 
 function tokenFor(payload) {
@@ -49,8 +52,12 @@ describe('Phase 2: C2B Webhook Auth, Claim Hardening & Startup Grant Verificatio
   const ENV_KEYS = [
     'NODE_ENV',
     'MPESA_C2B_WEBHOOK_SECRET',
+    'MPESA_C2B_BASE_URL',
+    'MPESA_CALLBACK_URL',
     'MPESA_C2B_IP_ALLOWLIST',
     'MPESA_C2B_RATE_LIMIT_PER_MIN',
+    'MPESA_C2B_FAILED_AUTH_RATE_LIMIT_PER_MIN',
+    'MPESA_C2B_VALID_RATE_LIMIT_PER_MIN',
     'MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS',
     'MPESA_C2B_LEGACY_DEPRECATION_DATE',
     'MPESA_C2B_VERIFY_TRANSACTION_STATUS',
@@ -271,26 +278,146 @@ describe('Phase 2: C2B Webhook Auth, Claim Hardening & Startup Grant Verificatio
       expect(expiredLegacy.status).toBe(401);
     });
 
-    it('enforces configurable IP/CIDR allowlist and rate limit on C2B webhook endpoints', async () => {
+    it('allows no-secret legacy C2B paths ONLY when NODE_ENV is development or test and fails closed for production, staging, empty, and unset', async () => {
+      delete process.env.MPESA_C2B_WEBHOOK_SECRET;
+      delete process.env.MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS;
+      delete process.env.MPESA_C2B_LEGACY_DEPRECATION_DATE;
+
+      for (const allowedEnv of ['development', 'test']) {
+        process.env.NODE_ENV = allowedEnv;
+        expect(c2bRoutes.isLegacyUnauthenticatedPathAllowed()).toEqual({
+          allowed: true,
+          mode: 'dev_test_default'
+        });
+
+        const res = await request(app)
+          .post('/api/c2b/validation')
+          .send({ TransID: `LEG_${allowedEnv}`, TransAmount: '100.00', BusinessShortCode: shortcode });
+        expect(res.status).toBe(200);
+        expect(res.body.ResultCode).toBe('0');
+      }
+
+      for (const blockedEnv of ['production', 'staging', '', undefined]) {
+        if (blockedEnv === undefined) {
+          delete process.env.NODE_ENV;
+        } else {
+          process.env.NODE_ENV = blockedEnv;
+        }
+        expect(c2bRoutes.isLegacyUnauthenticatedPathAllowed()).toEqual({
+          allowed: false,
+          reason: 'legacy_paths_disabled'
+        });
+
+        const res = await request(app)
+          .post('/api/c2b/validation')
+          .send({ TransID: `LEG_BLK_${String(blockedEnv)}`, TransAmount: '100.00', BusinessShortCode: shortcode });
+        expect(res.status).toBe(401);
+      }
+    });
+
+    it('enforces configurable IP/CIDR allowlist and isolates strict failed-auth rate limits from high-throughput valid-secret callbacks', async () => {
+      await resetRateLimitKey('ratelimit:c2b_webhook_failed_auth:127.0.0.1');
+      await resetRateLimitKey('ratelimit:c2b_webhook_valid:127.0.0.1');
+      await resetRateLimitKey('ratelimit:c2b_webhook_failed_auth:::1');
+      await resetRateLimitKey('ratelimit:c2b_webhook_valid:::1');
+
       process.env.MPESA_C2B_WEBHOOK_SECRET = validSecret;
       process.env.MPESA_C2B_IP_ALLOWLIST = '196.201.214.0/24,10.99.88.77';
 
       // Supertest local socket IP (127.0.0.1 / ::1) is NOT in 196.201.214.0/24 -> 403 Forbidden
       const blockedIp = await request(app)
-        .post(`/api/mpesa/c2b/validation/${validSecret}`)
+        .post(`/api/c2b/validation/${validSecret}`)
         .send({ TransID: 'IP_BLK', TransAmount: '100.00', BusinessShortCode: shortcode });
       expect(blockedIp.status).toBe(403);
 
-      // Allow 127.0.0.0/8 and ::1, and set strict rate limit of 2 req/min
+      // Allow 127.0.0.0/8 and ::1; set strict failed-auth limit to 2/min while leaving valid limit at default (1000/min)
       process.env.MPESA_C2B_IP_ALLOWLIST = '127.0.0.0/8,::1';
       process.env.MPESA_C2B_RATE_LIMIT_PER_MIN = '2';
+      delete process.env.MPESA_C2B_VALID_RATE_LIMIT_PER_MIN;
 
-      const r1 = await request(app).get(`/api/mpesa/c2b/validation/${validSecret}`);
-      const r2 = await request(app).get(`/api/mpesa/c2b/validation/${validSecret}`);
-      const r3 = await request(app).get(`/api/mpesa/c2b/validation/${validSecret}`);
-      expect(r1.status).toBe(200);
-      expect(r2.status).toBe(200);
-      expect(r3.status).toBe(429);
+      // Default valid-secret RateLimit-Limit header is 1000/min when forced active via MPESA_C2B_VALID_RATE_LIMIT_PER_MIN or verify 2 failed attempts do not drop valid callback
+      const bad1 = await request(app).get(`/api/c2b/validation/${'b'.repeat(64)}`);
+      const bad2 = await request(app).get(`/api/c2b/validation/${'b'.repeat(64)}`);
+      const bad3 = await request(app).get(`/api/c2b/validation/${'b'.repeat(64)}`);
+      expect(bad1.status).toBe(401);
+      expect(bad2.status).toBe(401);
+      expect(bad3.status).toBe(429);
+
+      // Valid callbacks from the SAME IP are NOT dropped by the failed-auth limit!
+      const validDuringAttack = await request(app).get(`/api/c2b/validation/${validSecret}`);
+      expect(validDuringAttack.status).toBe(200);
+      expect(validDuringAttack.body.ResultCode).toBe('0');
+
+      // In production (or non-test), valid-secret limiter defaults to 1000 req/min/IP
+      process.env.NODE_ENV = 'production';
+      const defaultValidHeaderRes = await request(app).get(`/api/c2b/validation/${validSecret}`);
+      expect(defaultValidHeaderRes.status).toBe(200);
+      expect(defaultValidHeaderRes.headers['ratelimit-limit']).toBe('1000');
+
+      // Configurable high-throughput limit on valid secret can be overridden
+      process.env.NODE_ENV = 'test';
+      process.env.MPESA_C2B_VALID_RATE_LIMIT_PER_MIN = '3';
+      // 1 request already counted under c2b_webhook_valid above -> 2 more allowed, then 429
+      const ok2 = await request(app).get(`/api/c2b/validation/${validSecret}`);
+      const ok3 = await request(app).get(`/api/c2b/validation/${validSecret}`);
+      const overValid = await request(app).get(`/api/c2b/validation/${validSecret}`);
+      expect(ok2.status).toBe(200);
+      expect(ok3.status).toBe(200);
+      expect(overValid.status).toBe(429);
+    });
+
+    it('registers /api/c2b/validation/<secret> and /api/c2b/confirmation/<secret> without "mpesa" in path and rejects missing base URL instead of trusting req.hostname', async () => {
+      process.env.MPESA_C2B_WEBHOOK_SECRET = validSecret;
+      delete process.env.MPESA_C2B_BASE_URL;
+      delete process.env.MPESA_CALLBACK_URL;
+
+      jest.spyOn(mpesaService, 'getOAuthToken').mockResolvedValue('mock-daraja-token');
+      jest.spyOn(mpesaService, 'getMpesaConfig').mockResolvedValue({ shortcode });
+      const postSpy = jest.spyOn(axios, 'post').mockResolvedValue({
+        data: { ResponseCode: '0', ResponseDescription: 'Success' }
+      });
+
+      // Missing both MPESA_C2B_BASE_URL and MPESA_CALLBACK_URL -> 400 (never trusts Host / req.hostname)
+      const missingBaseRes = await request(app)
+        .post('/api/c2b/register')
+        .set('Authorization', ownerToken())
+        .set('Host', 'evil.attacker.example')
+        .send({});
+      expect(missingBaseRes.status).toBe(400);
+      expect(missingBaseRes.body.code).toBe('MPESA_C2B_BASE_URL_REQUIRED');
+      expect(postSpy).not.toHaveBeenCalled();
+
+      // With MPESA_CALLBACK_URL -> derives base URL and registers /api/c2b/* (no "mpesa" in callback paths)
+      process.env.MPESA_CALLBACK_URL = 'https://api.example.com/api/mpesa/callback';
+      const regViaCallback = await request(app)
+        .post('/api/c2b/register')
+        .set('Authorization', ownerToken())
+        .send({});
+      expect(regViaCallback.status).toBe(200);
+      expect(regViaCallback.body.registeredUrls).toEqual({
+        ShortCode: shortcode,
+        ResponseType: 'Completed',
+        ConfirmationURL: 'https://api.example.com/api/c2b/confirmation/[REDACTED]',
+        ValidationURL: 'https://api.example.com/api/c2b/validation/[REDACTED]'
+      });
+      const firstPayload = postSpy.mock.calls[0][1];
+      expect(firstPayload.ConfirmationURL).toBe(`https://api.example.com/api/c2b/confirmation/${validSecret}`);
+      expect(firstPayload.ValidationURL).toBe(`https://api.example.com/api/c2b/validation/${validSecret}`);
+      expect(firstPayload.ConfirmationURL.toLowerCase()).not.toContain('mpesa');
+      expect(firstPayload.ValidationURL.toLowerCase()).not.toContain('mpesa');
+
+      // Dedicated MPESA_C2B_BASE_URL also works via /api/mpesa/c2b/register alias
+      process.env.MPESA_C2B_BASE_URL = 'https://callbacks.example.com/';
+      const regViaDedicated = await request(app)
+        .post('/api/mpesa/c2b/register')
+        .set('Authorization', ownerToken())
+        .send({});
+      expect(regViaDedicated.status).toBe(200);
+      const secondPayload = postSpy.mock.calls[1][1];
+      expect(secondPayload.ConfirmationURL).toBe(`https://callbacks.example.com/api/c2b/confirmation/${validSecret}`);
+      expect(secondPayload.ValidationURL).toBe(`https://callbacks.example.com/api/c2b/validation/${validSecret}`);
+      expect(secondPayload.ConfirmationURL.toLowerCase()).not.toContain('mpesa');
+      expect(secondPayload.ValidationURL.toLowerCase()).not.toContain('mpesa');
     });
   });
 
