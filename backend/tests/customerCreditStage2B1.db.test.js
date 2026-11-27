@@ -1459,7 +1459,7 @@ describe('Stage 2B.1: CustomerCreditService Credit Sales Transaction Engine (Dat
 
       const repaymentPerm = await Permission.findOne({ where: { name: 'credit.repayment.collect' } });
       expect(repaymentPerm).not.toBeNull();
-      expect(repaymentPerm.description).toBe('Record Cash Repayments Against Customer Credit Accounts');
+      expect(repaymentPerm.description).toBe('Collect Cash and Verified M-Pesa Repayments Against Customer Credit Accounts');
       expect(await RolePermission.findOne({ where: { organizationId: org1.id, role: 'manager', permissionId: repaymentPerm.id } })).not.toBeNull();
       expect(await RolePermission.findOne({ where: { organizationId: org1.id, role: 'cashier', permissionId: repaymentPerm.id } })).toBeNull();
       expect((await getRolePermissions('manager', org1.id)).includes('credit.repayment.collect')).toBe(true);
