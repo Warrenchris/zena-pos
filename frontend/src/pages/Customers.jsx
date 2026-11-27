@@ -47,10 +47,18 @@ export default function Customers() {
   
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [activeTab, setActiveTab] = useState('directory');
   const [showModal, setShowModal] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [detailInitialTab, setDetailInitialTab] = useState('overview');
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [summary, setSummary] = useState(null);
+
+  useEffect(() => {
+    if (!canViewCreditReport && activeTab !== 'directory') {
+      setActiveTab('directory');
+    }
+  }, [canViewCreditReport, activeTab]);
 
   const loadSummary = useCallback(async () => {
     try {
@@ -132,7 +140,10 @@ export default function Customers() {
         const initial = (val || 'C').trim().charAt(0).toUpperCase() || 'C';
         return (
           <button
-            onClick={() => setSelectedCustomer(row)}
+            onClick={() => {
+              setDetailInitialTab('overview');
+              setSelectedCustomer(row);
+            }}
             className="flex items-center gap-3 text-left font-semibold text-text-primary text-body hover:text-brand-yellow transition-colors focus:outline-none"
           >
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-primary">
@@ -195,7 +206,10 @@ export default function Customers() {
       render: (_, row) => (
         <div className="flex items-center gap-1.5">
           <button
-            onClick={() => setSelectedCustomer(row)}
+            onClick={() => {
+              setDetailInitialTab('overview');
+              setSelectedCustomer(row);
+            }}
             className="touch-target inline-flex items-center justify-center p-2.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-2 transition-colors"
             title="View Customer Profile"
           >
@@ -245,57 +259,99 @@ export default function Customers() {
             }}
           />
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Card className="p-4">
-              <p className="text-caption text-text-secondary">Customers</p>
-              <p className="text-h3 font-bold text-text-primary">
-                {summary?.totalCustomers ?? pagination?.totalItems ?? pagination?.total ?? customers.length}
-              </p>
-            </Card>
-            <Card className="p-4">
-              <p className="text-caption text-text-secondary">Total spent</p>
-              <p className="text-h3 font-bold text-primary">
-                {summary ? formatCurrency(summary.totalSpent || 0) : '—'}
-              </p>
-            </Card>
-            <Card className="p-4">
-              <p className="text-caption text-text-secondary">Bought in 30 days</p>
-              <p className="text-h3 font-bold text-text-primary">
-                {summary ? (summary.activeCustomers ?? 0) : '—'}
-              </p>
-            </Card>
-          </div>
-
           {canViewCreditReport && (
-            <CustomerReceivablesOverview onSelectCustomer={setSelectedCustomer} />
+            <div
+              role="tablist"
+              aria-label="Customer views"
+              className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border-default bg-surface-2/70 p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'directory'}
+                onClick={() => setActiveTab('directory')}
+                className={`min-h-10 rounded-lg px-4 py-2 text-small font-semibold transition-colors ${
+                  activeTab === 'directory'
+                    ? 'bg-primary text-white shadow-2xs'
+                    : 'text-text-secondary hover:bg-surface-2 hover:text-text-primary'
+                }`}
+              >
+                Directory
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'receivables'}
+                onClick={() => setActiveTab('receivables')}
+                className={`min-h-10 rounded-lg px-4 py-2 text-small font-semibold transition-colors ${
+                  activeTab === 'receivables'
+                    ? 'bg-primary text-white shadow-2xs'
+                    : 'text-text-secondary hover:bg-surface-2 hover:text-text-primary'
+                }`}
+              >
+                Receivables &amp; Ageing
+              </button>
+            </div>
           )}
 
-          {/* Search Card */}
-          <Card variant="default" className="p-4">
-            <Input
-              type="search"
-              placeholder="Search customers by name, phone, or email..."
-              value={searchTerm}
-              onChange={handleSearch}
-              leftIcon={MagnifyingGlassIcon}
+          {activeTab === 'receivables' && canViewCreditReport ? (
+            <CustomerReceivablesOverview
+              onSelectCustomer={(customerRow) => {
+                setDetailInitialTab('credit');
+                setSelectedCustomer(customerRow);
+              }}
             />
-          </Card>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Card className="p-4">
+                  <p className="text-caption text-text-secondary">Customers</p>
+                  <p className="text-h3 font-bold text-text-primary">
+                    {summary?.totalCustomers ?? pagination?.totalItems ?? pagination?.total ?? customers.length}
+                  </p>
+                </Card>
+                <Card className="p-4">
+                  <p className="text-caption text-text-secondary">Total spent</p>
+                  <p className="text-h3 font-bold text-primary">
+                    {summary ? formatCurrency(summary.totalSpent || 0) : '—'}
+                  </p>
+                </Card>
+                <Card className="p-4">
+                  <p className="text-caption text-text-secondary">Bought in 30 days</p>
+                  <p className="text-h3 font-bold text-text-primary">
+                    {summary ? (summary.activeCustomers ?? 0) : '—'}
+                  </p>
+                </Card>
+              </div>
 
-          {/* Notion-Style Table */}
-          <Table
-            columns={columns}
-            data={customers}
-            loading={loading}
-            emptyTitle="No Customers Found"
-            emptyDescription="Add new customer accounts to track purchases and issue loyalty rewards."
-            pagination={{
-              currentPage,
-              totalPages: pagination?.totalPages || 1,
-              totalItems: pagination?.totalItems ?? pagination?.total ?? customers.length,
-              pageSize: 10,
-              onPageChange: (p) => setCurrentPage(p)
-            }}
-          />
+              {/* Search Card */}
+              <Card variant="default" className="p-4">
+                <Input
+                  type="search"
+                  placeholder="Search customers by name, phone, or email..."
+                  value={searchTerm}
+                  onChange={handleSearch}
+                  leftIcon={MagnifyingGlassIcon}
+                />
+              </Card>
+
+              {/* Notion-Style Table */}
+              <Table
+                columns={columns}
+                data={customers}
+                loading={loading}
+                emptyTitle="No Customers Found"
+                emptyDescription="Add new customer accounts to track purchases and issue loyalty rewards."
+                pagination={{
+                  currentPage,
+                  totalPages: pagination?.totalPages || 1,
+                  totalItems: pagination?.totalItems ?? pagination?.total ?? customers.length,
+                  pageSize: 10,
+                  onPageChange: (p) => setCurrentPage(p)
+                }}
+              />
+            </>
+          )}
         </div>
 
         {/* Modals */}
@@ -337,7 +393,11 @@ export default function Customers() {
             }}
           />
         )}
-        <CustomerDetailsCard customer={selectedCustomer} onClose={() => setSelectedCustomer(null)} />
+        <CustomerDetailsCard
+          customer={selectedCustomer}
+          initialTab={detailInitialTab}
+          onClose={() => setSelectedCustomer(null)}
+        />
       </LoadingOverlay>
     </div>
   );

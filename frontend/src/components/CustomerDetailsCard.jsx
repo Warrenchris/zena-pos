@@ -80,6 +80,10 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
   const [creditRepaymentsError, setCreditRepaymentsError] = useState(null);
 
   useEffect(() => {
+    setActiveTab(initialTab || 'overview');
+  }, [customer?.id, initialTab]);
+
+  useEffect(() => {
     const onEsc = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);

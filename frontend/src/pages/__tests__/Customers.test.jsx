@@ -12,7 +12,14 @@ import { ToastProvider } from '../../components/Toast';
 jest.mock('../../services/api', () => ({
   __esModule: true,
   default: { get: jest.fn() },
-  customersAPI: { getAll: jest.fn(), getStatistics: jest.fn(), getReceivablesOverview: jest.fn() },
+  customersAPI: {
+    getAll: jest.fn(),
+    getStatistics: jest.fn(),
+    getReceivablesOverview: jest.fn(),
+    getCreditAccount: jest.fn(),
+    getCreditSales: jest.fn(),
+    getCreditRepayments: jest.fn(),
+  },
 }));
 
 const row = {
@@ -26,12 +33,12 @@ const row = {
   lastVisit: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000 - 60 * 60 * 1000).toISOString(),
 };
 
-function renderPage() {
+function renderPage(user = null) {
   const store = configureStore({
     reducer: {
       customers: customersReducer,
       settings: settingsReducer,
-      auth: (state = { user: null }) => state,
+      auth: (state = { user }) => state,
     },
   });
   return render(
@@ -46,6 +53,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  jest.clearAllMocks();
   customersAPI.getAll.mockResolvedValue({
     data: {
       customers: [row],
@@ -62,14 +70,28 @@ beforeEach(() => {
       report: {
         asOfDate: '2026-11-25',
         scope: { type: 'organization' },
-        summary: { openInvoiceCount: 0, outstanding: 0, overdue: 0, current: 0, overdueInvoiceCount: 0 },
+        summary: { openInvoiceCount: 1, outstanding: 5000, overdue: 2000, current: 3000, overdueInvoiceCount: 1 },
         ageing: [],
         exceptions: {},
-        reconciliation: { comparisonAvailable: true, accountBalance: 0, outstandingInvoices: 0, unallocatedRepayments: 0, residualVariance: 0 },
-        topCustomers: [],
+        reconciliation: { comparisonAvailable: true, accountBalance: 5000, outstandingInvoices: 5000, unallocatedRepayments: 0, residualVariance: 0 },
+        topCustomers: [{ customerId: 1, name: 'aggy', phone: '0877343434', invoiceCount: 1, outstanding: 5000, overdue: 2000, oldestDaysOverdue: 12 }],
       },
     },
   });
+  customersAPI.getCreditAccount.mockResolvedValue({
+    data: {
+      account: {
+        id: 10,
+        status: 'active',
+        creditLimit: 20000,
+        currentBalance: 5000,
+        availableCredit: 15000,
+        paymentTermsDays: 30,
+      },
+    },
+  });
+  customersAPI.getCreditSales.mockResolvedValue({ data: { sales: [], pagination: { page: 1, totalPages: 1, total: 0 }, summary: { totalOutstanding: 5000, totalSalesCount: 1 } } });
+  customersAPI.getCreditRepayments.mockResolvedValue({ data: { payments: [] } });
 });
 
 test('reads flat pagination and opens add and edit dialogs with the customer', async () => {
@@ -117,4 +139,29 @@ test('keeps the customer profile and order history usable in a narrow viewport',
 
   const closeButton = screen.getByRole('button', { name: 'Close' });
   expect(closeButton).toHaveClass('w-full', 'min-h-[44px]');
+});
+
+test('defaults to Directory tab for managers and switches to Receivables & Ageing on click', async () => {
+  renderPage({ id: 9, role: 'manager', shopId: 1 });
+
+  expect(await screen.findByText('aggy')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Directory' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tab', { name: 'Receivables & Ageing' })).toHaveAttribute('aria-selected', 'false');
+  expect(screen.getByPlaceholderText('Search customers by name, phone, or email...')).toBeInTheDocument();
+  expect(customersAPI.getReceivablesOverview).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Receivables & Ageing' }));
+  expect(await screen.findByRole('heading', { name: 'Receivables' })).toBeInTheDocument();
+  expect(customersAPI.getReceivablesOverview).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'aggy' }));
+  expect(await screen.findByText('Customer Credit Account')).toBeInTheDocument();
+});
+
+test('hides Receivables & Ageing tab for cashiers without credit.report.view', async () => {
+  renderPage({ id: 12, role: 'cashier', shopId: 1 });
+
+  expect(await screen.findByText('aggy')).toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'Receivables & Ageing' })).not.toBeInTheDocument();
+  expect(customersAPI.getReceivablesOverview).not.toHaveBeenCalled();
 });
