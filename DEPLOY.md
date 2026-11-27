@@ -9,6 +9,8 @@ This guide describes production deployment requirements for the receipt redesign
 Production enforces strict separation between the schema-migration MySQL account (`DB_MIGRATION_USER`) and the runtime application MySQL account (`DB_USER`).
 
 ### Required Execution Order (Every Release)
+Deploy the **backend service before the web frontend and mobile OTA updates** so new API routes, enum values, and additive schema columns are live before clients consume them.
+
 1. **Run Database Migrations (`DB_MIGRATION_USER` / `DB_MIGRATION_PASS`):**
    ```bash
    cd backend
@@ -19,11 +21,13 @@ Production enforces strict separation between the schema-migration MySQL account
 2. **Grant Least-Privilege Runtime Permissions on New Tables (`npm run db:provision-accounts`):**
    ```bash
    cd backend
-   DB_ADMIN_USER=... DB_ADMIN_PASS=... npm run db:provision-accounts
+   # Pass --no-write-env whenever .env / secrets are managed externally (CI/CD, Docker, Vault, cloud dashboards)
+   DB_ADMIN_USER=... DB_ADMIN_PASS=... npm run db:provision-accounts -- --no-write-env
    ```
    - Grants `SELECT, INSERT, UPDATE, DELETE` on all business tables (including any tables newly created by Step 1) and **only `SELECT, INSERT`** on `CustomerCreditLedgerEntries` (no `UPDATE` or `DELETE`).
-   - **Idempotent Credential Behaviour:** Re-running `npm run db:provision-accounts` **preserves existing passwords** for existing MySQL users so live `.env` / secrets-manager credentials are not invalidated. Pass `--rotate-passwords` (or `ROTATE_DB_PASSWORDS=true`) only when intentionally rotating database passwords, and pass `--no-write-env` when secrets are managed externally.
+   - **Idempotent Credential Behaviour:** Re-running `npm run db:provision-accounts` **preserves existing passwords** for existing MySQL users so live `.env` / secrets-manager credentials are not invalidated. Always pass `--no-write-env` (`PROVISION_NO_WRITE_ENV=true`) when environment variables are managed externally; pass `--rotate-passwords` (`ROTATE_DB_PASSWORDS=true`) only when intentionally rotating database passwords.
 3. **Start Backend Application (`DB_USER` / `DB_PASS`):**
+   - Deploy and start the updated backend before publishing web or mobile OTA updates.
    - On boot (`NODE_ENV=production`), `verifyRuntimeLedgerImmutabilityGrants` inspects `SHOW GRANTS FOR CURRENT_USER()` controlled by `CREDIT_LEDGER_GRANT_CHECK_MODE` (`'warn'` default in this release, or `'enforce'`):
      - In **`warn`** mode (default), each violation (e.g., default `zana_app` Docker account still holding `ALL PRIVILEGES ON <DB_NAME>.*` before provisioning) is logged at `error` level on startup and boot continues so existing deployments are not broken unexpectedly.
      - **Moving Production to `enforce`:**
@@ -88,12 +92,18 @@ The receipt/credit-note migrations executed in sequence:
   - `MPESA_C2B_WEBHOOK_SECRET`: Generate a 64-character hex secret (`openssl rand -hex 32`).
   - `MPESA_C2B_IP_ALLOWLIST` *(optional)*: Comma-separated Safaricom Daraja callback egress IPs/CIDRs (e.g. `196.201.214.200,196.201.214.206,196.201.213.114,196.201.214.207,196.201.214.208,196.201.213.44,196.201.212.127/25`).
   - `MPESA_C2B_VERIFY_TRANSACTION_STATUS`: Defaults to `false`. Set to `true` (alongside `MPESA_INITIATOR_NAME`, `MPESA_SECURITY_CREDENTIAL`, `MPESA_TRANSACTION_STATUS_RESULT_URL`) to verify receipts via Daraja Transaction Status API before claim.
-  - **Zero-Downtime Safaricom Cutover Procedure:**
-    1. Deploy with `MPESA_C2B_WEBHOOK_SECRET=<new_secret>`, `MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS=true`, and `MPESA_C2B_LEGACY_DEPRECATION_DATE=<YYYY-MM-DD>` (e.g. 7 days ahead) so in-flight callbacks to old URLs continue succeeding.
-    2. Call `POST /api/mpesa/c2b/register` as an authenticated store admin (or register via Daraja portal) to update Safaricom's `ConfirmationURL` and `ValidationURL` to:
-       - `https://<API_DOMAIN>/api/mpesa/c2b/confirmation/<MPESA_C2B_WEBHOOK_SECRET>`
-       - `https://<API_DOMAIN>/api/mpesa/c2b/validation/<MPESA_C2B_WEBHOOK_SECRET>`
-    3. Confirm callbacks arrive on the new secret path, then set `MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS=false` (even if left `true`, legacy paths automatically close after `MPESA_C2B_LEGACY_DEPRECATION_DATE`).
+  - **Safaricom Daraja C2B Callback URL Registration & Secret Rotation:**
+    - **Keyword Restriction (Avoid `"mpesa"` / `"safaricom"`):** Safaricom Daraja callback registration may reject URLs containing keywords such as `"mpesa"` or `"safaricom"`. Always register the `/api/c2b/...` endpoints mounted by the backend:
+      - `ValidationURL`: `https://<API_DOMAIN>/api/c2b/validation/<MPESA_C2B_WEBHOOK_SECRET>`
+      - `ConfirmationURL`: `https://<API_DOMAIN>/api/c2b/confirmation/<MPESA_C2B_WEBHOOK_SECRET>`
+    - **Note on `POST /api/mpesa/c2b/register`:** While `POST /api/mpesa/c2b/register` (also mounted at `/api/c2b/register`) exists in `c2bRoutes.js` and embeds `MPESA_C2B_WEBHOOK_SECRET`, it currently registers `/api/mpesa/c2b/validation/<secret>` and `/api/mpesa/c2b/confirmation/<secret>` (which include `"mpesa"`). Do **not** rely on that endpoint for production registration until updated; register the `/api/c2b/validation/<secret>` and `/api/c2b/confirmation/<secret>` URLs directly via the Daraja portal (or a direct Daraja C2B `registerurl` request) for each shortcode.
+    - **Single-Registration Constraint in Production Daraja:** Production Daraja may allow a `ValidationURL`/`ConfirmationURL` pair to be registered **only once per shortcode**; modifying it afterward can require **Safaricom support / Daraja portal intervention**. Preserve `MPESA_C2B_WEBHOOK_SECRET` stably in external secret management (do not regenerate it on routine deploys).
+    - **Zero-Downtime Legacy Cutover (from unauthenticated paths):**
+      1. Deploy backend with `MPESA_C2B_WEBHOOK_SECRET=<secret>`, `MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS=true`, and `MPESA_C2B_LEGACY_DEPRECATION_DATE=<YYYY-MM-DD>` (UTC cutoff) while Daraja points to `/api/c2b/validation/<secret>` and `/api/c2b/confirmation/<secret>`.
+      2. Confirm live C2B callbacks arrive on `/api/c2b/validation/<secret>` and `/api/c2b/confirmation/<secret>`, then set `MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS=false` (legacy paths also close automatically after `MPESA_C2B_LEGACY_DEPRECATION_DATE`).
+    - **Secret-Rotation Procedure (once locked on secret paths):**
+      1. Generate `<NEW_SECRET>` (`openssl rand -hex 32`) and schedule the `ValidationURL` / `ConfirmationURL` change in the Safaricom Daraja portal (or Safaricom support ticket) for the affected shortcode(s).
+      2. Because the backend validates against a single `MPESA_C2B_WEBHOOK_SECRET` value (`verifyC2bWebhookAuth`), coordinate the cutover window when Safaricom switches to `<NEW_SECRET>` — either switch `MPESA_C2B_WEBHOOK_SECRET=<NEW_SECRET>` and restart the backend in lockstep with Safaricom's update, or place a temporary reverse-proxy rewrite mapping `/api/c2b/(validation|confirmation)/<NEW_SECRET>` (or `<OLD_SECRET>`) during switchover before retiring the old secret.
   
 > [!NOTE]
 > **In-Memory Rate Limiter Caveat**: If Redis is temporarily unreachable or offline, the endpoint automatically fails closed using a local in-memory Map fallback enforcing 30 req/min/IP. In multi-instance or load-balanced environments with multiple Node.js worker processes, each worker enforces this limit independently while Redis is disconnected. Once Redis reconnects, rate tracking resumes globally across all cluster nodes.
