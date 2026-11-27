@@ -17,6 +17,8 @@ const CustomerCreditValidationService = require('./CustomerCreditValidationServi
 const logger = require('../utils/logger');
 
 const TIMEZONE_NAIROBI = 'Africa/Nairobi';
+// Maximum magnitude representable in MySQL DECIMAL(10, 2) columns
+const MAX_DECIMAL_10_2_CENTS = 9999999999;
 
 /**
  * Shared eligibility contract for credit-sale invoices. Both account-level
@@ -1787,6 +1789,12 @@ class CustomerCreditService {
       err.code = 'INVALID_REPAYMENT_AMOUNT';
       throw err;
     }
+    if (amountCents > MAX_DECIMAL_10_2_CENTS) {
+      const err = new Error('Repayment amount cannot exceed 99,999,999.99.');
+      err.statusCode = 400;
+      err.code = 'INVALID_REPAYMENT_AMOUNT';
+      throw err;
+    }
 
     const rawIdempotencyKey = typeof idempotencyKey === 'string'
       ? idempotencyKey.trim()
@@ -1939,6 +1947,18 @@ class CustomerCreditService {
       const debtClearedCents = Math.min(amountCents, Math.max(0, previousBalanceCents));
       const prepaymentCents = amountCents - debtClearedCents;
       const newBalanceCents = previousBalanceCents - amountCents;
+      if (Math.abs(newBalanceCents) > MAX_DECIMAL_10_2_CENTS) {
+        const err = new Error('Repayment would exceed the maximum supported account balance magnitude of 99,999,999.99.');
+        err.statusCode = 400;
+        err.code = 'REPAYMENT_EXCEEDS_BALANCE_LIMIT';
+        throw err;
+      }
+      if (Math.abs(newBalanceCents) > MAX_DECIMAL_10_2_CENTS) {
+        const err = new Error('Repayment would exceed the maximum supported account balance magnitude of 99,999,999.99.');
+        err.statusCode = 400;
+        err.code = 'REPAYMENT_EXCEEDS_BALANCE_LIMIT';
+        throw err;
+      }
 
       const payment = await CustomerCreditPayment.create({
         organizationId,
@@ -2314,7 +2334,7 @@ class CustomerCreditService {
       CustomerCreditValidationService.validateShopBelongsToOrganization(shop, organizationId);
 
       const amountCents = parseMonetaryToCents(incoming.amount, 'Confirmed M-Pesa amount');
-      if (amountCents <= 0) {
+      if (amountCents <= 0 || amountCents > MAX_DECIMAL_10_2_CENTS) {
         const err = new Error('Confirmed M-Pesa amount is invalid.');
         err.statusCode = 409;
         err.code = 'INVALID_CONFIRMED_MPESA_AMOUNT';
@@ -2429,6 +2449,12 @@ class CustomerCreditService {
       const debtClearedCents = Math.min(amountCents, Math.max(0, previousBalanceCents));
       const prepaymentCents = amountCents - debtClearedCents;
       const newBalanceCents = previousBalanceCents - amountCents;
+      if (Math.abs(newBalanceCents) > MAX_DECIMAL_10_2_CENTS) {
+        const err = new Error('Repayment would exceed the maximum supported account balance magnitude of 99,999,999.99.');
+        err.statusCode = 400;
+        err.code = 'REPAYMENT_EXCEEDS_BALANCE_LIMIT';
+        throw err;
+      }
       const payment = await CustomerCreditPayment.create({
         organizationId,
         shopId,

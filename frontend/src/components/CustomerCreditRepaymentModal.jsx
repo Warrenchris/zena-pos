@@ -35,6 +35,7 @@ export default function CustomerCreditRepaymentModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState(null);
+  const [awaitingOverpaymentConfirm, setAwaitingOverpaymentConfirm] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -43,6 +44,7 @@ export default function CustomerCreditRepaymentModal({
       setNotes('');
       setError('');
       setReceipt(null);
+      setAwaitingOverpaymentConfirm(false);
       setIdempotencyKey(createIdempotencyKey());
     }
   }, [isOpen]);
@@ -58,13 +60,24 @@ export default function CustomerCreditRepaymentModal({
     numericAmount <= 99999999.99;
   const projectedBalance = amountIsValid ? Math.round((currentBalanceNum - numericAmount) * 100) / 100 : currentBalanceNum;
   const projectedPrepaidAmount = amountIsValid && projectedBalance < 0 ? Math.abs(projectedBalance) : 0;
+  const exceedsOutstandingBalance = amountIsValid && numericAmount > outstandingDebt;
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');
 
+    if (Number.isFinite(numericAmount) && numericAmount > 99999999.99) {
+      setError('Repayment amount cannot exceed 99,999,999.99.');
+      return;
+    }
+
     if (!amountIsValid) {
       setError('Enter a valid amount greater than zero.');
+      return;
+    }
+
+    if (exceedsOutstandingBalance && !awaitingOverpaymentConfirm) {
+      setAwaitingOverpaymentConfirm(true);
       return;
     }
 
@@ -119,16 +132,39 @@ export default function CustomerCreditRepaymentModal({
   ) : (
     <div className="flex flex-wrap justify-end gap-2 w-full">
       <Button variant="outline" onClick={onClose} disabled={isSubmitting}>Cancel</Button>
-      <Button
-        type="submit"
-        form="customer-credit-repayment-form"
-        variant="primary"
-        leftIcon={BanknotesIcon}
-        loading={isSubmitting}
-        disabled={!amountIsValid || isSubmitting}
-      >
-        Record Cash Payment
-      </Button>
+      {awaitingOverpaymentConfirm ? (
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setAwaitingOverpaymentConfirm(false)}
+            disabled={isSubmitting}
+          >
+            Edit Amount
+          </Button>
+          <Button
+            type="submit"
+            form="customer-credit-repayment-form"
+            variant="primary"
+            leftIcon={BanknotesIcon}
+            loading={isSubmitting}
+            disabled={!amountIsValid || isSubmitting}
+          >
+            Confirm Overpayment & Record
+          </Button>
+        </>
+      ) : (
+        <Button
+          type="submit"
+          form="customer-credit-repayment-form"
+          variant="primary"
+          leftIcon={BanknotesIcon}
+          loading={isSubmitting}
+          disabled={!amountIsValid || isSubmitting}
+        >
+          Record Cash Payment
+        </Button>
+      )}
     </div>
   );
 
@@ -229,17 +265,41 @@ export default function CustomerCreditRepaymentModal({
               max="99999999.99"
               step="0.01"
               value={amount}
-              onChange={(event) => setAmount(event.target.value)}
+              onChange={(event) => {
+                setAmount(event.target.value);
+                setAwaitingOverpaymentConfirm(false);
+                setError('');
+              }}
               placeholder="0.00"
               required
               className="w-full rounded-xl border border-border-default bg-surface px-3 py-3 text-lg font-semibold text-text-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
-            <p className="mt-1 text-xs text-text-secondary">
-              {projectedPrepaidAmount > 0
-                ? `${formatCurrency(outstandingDebt)} clears debt and ${formatCurrency(projectedPrepaidAmount)} will be held as Prepaid credit.`
-                : 'Payments above the outstanding balance are held as customer Prepaid credit.'}
-            </p>
+            {Number.isFinite(numericAmount) && numericAmount > 99999999.99 ? (
+              <p role="alert" className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+                Repayment amount cannot exceed 99,999,999.99.
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-text-secondary">
+                {projectedPrepaidAmount > 0
+                  ? `${formatCurrency(outstandingDebt)} clears debt and ${formatCurrency(projectedPrepaidAmount)} will be held as Prepaid credit.`
+                  : 'Payments above the outstanding balance are held as customer Prepaid credit.'}
+              </p>
+            )}
           </div>
+
+          {awaitingOverpaymentConfirm && exceedsOutstandingBalance && (
+            <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm space-y-1">
+              <p className="font-semibold text-amber-900 dark:text-amber-200">
+                Confirm overpayment as Prepaid credit
+              </p>
+              <p className="text-xs text-amber-800 dark:text-amber-300">
+                You entered <strong>{formatCurrency(numericAmount)}</strong>, which exceeds the current outstanding balance of{' '}
+                <strong>{formatCurrency(outstandingDebt)}</strong>.{' '}
+                <strong>{formatCurrency(projectedPrepaidAmount)}</strong> will be held as Prepaid credit. Click{' '}
+                <strong>Confirm Overpayment & Record</strong> below to proceed.
+              </p>
+            </div>
+          )}
 
           <div>
             <label htmlFor="credit-repayment-reference" className="mb-1.5 block text-sm font-medium text-text-primary">Cash receipt reference <span className="font-normal text-text-secondary">(optional)</span></label>

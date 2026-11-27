@@ -690,7 +690,50 @@ describe('CustomerDetailsCard: Credit Account Overview & Invoices (Gate 1)', () 
     expect(submitBtn).toBeEnabled();
     fireEvent.click(submitBtn);
 
+    // Explicit confirmation is required before submitting an overpayment
+    expect(customersAPI.recordCreditRepayment).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Confirm overpayment as Prepaid credit/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Overpayment & Record/i }));
+
     expect(await screen.findByText('CRP-9099')).toBeInTheDocument();
     expect(screen.getByText(/KES 300\.00 \(Prepaid credit\)/i)).toBeInTheDocument();
+  });
+
+  it('submits immediately without overpayment prompt when amount <= outstanding balance and rejects amounts above upper bound', async () => {
+    customersAPI.recordCreditRepayment.mockResolvedValueOnce({
+      data: {
+        success: true,
+        receipt: {
+          receiptNumber: 'CRP-9100',
+          paymentId: 9100,
+          customerId: 42,
+          customerName: 'Grace Muthoni',
+          amount: 1000,
+          paymentMethod: 'cash',
+          paidAt: '2026-11-26T10:00:00.000Z',
+          status: 'completed'
+        },
+        previousBalance: 3200,
+        newBalance: 2200
+      }
+    });
+
+    render(<CustomerDetailsCard customer={mockCustomer} onClose={jest.fn()} initialTab="credit" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Record Cash Repayment/i }));
+
+    const amountInput = screen.getByLabelText(/Amount received/i);
+    fireEvent.change(amountInput, { target: { value: '100000000.00' } });
+    expect(screen.getByText(/Repayment amount cannot exceed 99,999,999\.99\./i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Record Cash Payment/i })).toBeDisabled();
+
+    fireEvent.change(amountInput, { target: { value: '1000.00' } });
+    fireEvent.click(screen.getByRole('button', { name: /Record Cash Payment/i }));
+
+    await waitFor(() => {
+      expect(customersAPI.recordCreditRepayment).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByText(/Confirm overpayment as Prepaid credit/i)).not.toBeInTheDocument();
+    expect(await screen.findByText('CRP-9100')).toBeInTheDocument();
   });
 });

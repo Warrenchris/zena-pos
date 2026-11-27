@@ -514,5 +514,29 @@ describe('Phase 3: Prepayments (D2), Suspended/Closed/Deactivated Repayments (D3
       expect(stmtRes.body.statement.summary.closingPrepaidCredit).toBe(200);
       expect(stmtRes.body.statement.summary.closingBalanceLabel).toBe('Prepaid credit');
     });
+
+    it('rejects oversized repayment amounts and balance overflows with clean 400 errors instead of DB 500s', async () => {
+      const { customer, account } = await makeCustomerAndAccount({ currentBalance: '500.00' });
+
+      for (const oversized of ['100000000.00', '999999999999.00']) {
+        const res = await request(app)
+          .post(`/api/customers/${customer.id}/credit-account/repayments`)
+          .set('Authorization', ownerToken())
+          .set('Idempotency-Key', `p3-oversize-${Date.now()}-${Math.random()}`)
+          .send({ amount: oversized });
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe('INVALID_REPAYMENT_AMOUNT');
+      }
+
+      // Valid single payment amount (20M) against existing -90M prepaid balance would overflow DECIMAL(10,2) (-110M) -> 400
+      await account.update({ currentBalance: '-90000000.00' });
+      const balOverflow = await request(app)
+        .post(`/api/customers/${customer.id}/credit-account/repayments`)
+        .set('Authorization', ownerToken())
+        .set('Idempotency-Key', `p3-bal-overflow-${Date.now()}`)
+        .send({ amount: '20000000.00' });
+      expect(balOverflow.status).toBe(400);
+      expect(balOverflow.body.code).toBe('REPAYMENT_EXCEEDS_BALANCE_LIMIT');
+    });
   });
 });
