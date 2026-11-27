@@ -183,10 +183,17 @@ jobs:
           openssl genrsa -out /tmp/smoke_jwt_priv.pem 2048
           openssl rsa -in /tmp/smoke_jwt_priv.pem -pubout -out /tmp/smoke_jwt_pub.pem
 
+          echo "=== Detect observed MySQL client source host from container network ==="
+          OBSERVED_DB_ACCOUNT_HOST=$(docker run --rm --network host \
+            --entrypoint node \
+            zana-backend-prod-ci \
+            -e "const m=require('mysql2/promise'); (async()=>{const c=await m.createConnection({host:'127.0.0.1',port:3306,user:'root',password:'root'}); const [r]=await c.query('SELECT SUBSTRING_INDEX(USER(), \"@\", -1) AS h'); console.log(r[0].h); await c.end();})().catch(e=>{console.error(e);process.exit(1);});")
+          echo "Observed DB client source host: $OBSERVED_DB_ACCOUNT_HOST"
+
           echo "=== Provision least-privilege runtime account on zana_pos_smoke ==="
           docker run --rm --network host \
             -e DB_HOST=127.0.0.1 \
-            -e DB_ACCOUNT_HOST=127.0.0.1 \
+            -e DB_ACCOUNT_HOST="$OBSERVED_DB_ACCOUNT_HOST" \
             -e DB_PORT=3306 \
             -e DB_NAME=zana_pos_smoke \
             -e TEST_DB_NAME=zana_pos_test \
