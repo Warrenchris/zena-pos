@@ -281,6 +281,10 @@ const Sale = sequelize.define('Sale', {
     {
       fields: ['shopId', 'paymentStatus'],
       name: 'idx_sales_shop_payment_status'
+    },
+    {
+      fields: ['shopId', 'customerId', 'paymentStatus'],
+      name: 'idx_sales_shop_customer_payment'
     }
   ]
 });

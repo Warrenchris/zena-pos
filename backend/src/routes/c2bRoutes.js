@@ -53,6 +53,15 @@ function ipMatchesAllowlistEntry(clientIp, entry) {
   return false;
 }
 
+function formatC2bPaymentForCashier(payment) {
+  const plain = typeof payment?.toJSON === 'function' ? payment.toJSON() : { ...payment };
+  const rawMsisdn = mpesaService.extractIncomingMsisdn(plain) || plain.msisdn;
+  return {
+    ...plain,
+    msisdn: mpesaService.maskMsisdn(rawMsisdn)
+  };
+}
+
 function isClientIpAllowed(req) {
   const rawAllowlist = String(process.env.MPESA_C2B_IP_ALLOWLIST || '').trim();
   if (!rawAllowlist) return true;
@@ -337,7 +346,7 @@ router.get('/payments/unclaimed',
         ]
       });
 
-      res.json({ payments });
+      res.json({ payments: payments.map(formatC2bPaymentForCashier) });
     } catch (err) {
       logger.error('[C2B] Error fetching unclaimed payments', { error: err.message });
       res.status(500).json({ error: 'Failed to fetch unclaimed payments.' });
@@ -382,7 +391,7 @@ router.get('/payments/lookup/:code',
         return res.status(409).json({ error: 'This payment has already been used to settle a sale.' });
       }
 
-      res.json({ payment });
+      res.json({ payment: formatC2bPaymentForCashier(payment) });
     } catch (err) {
       logger.error('[C2B] Error looking up payment code', { error: err.message });
       res.status(500).json({ error: 'Lookup failed.' });

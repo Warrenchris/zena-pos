@@ -2179,18 +2179,28 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
       expect(typeof response.body.report.reconciliation.residualVariance).toBe('number');
     });
 
-    it('rejects malformed report dates and keeps cashier access branch-scoped', async () => {
+    it('rejects malformed report dates and restricts portfolio overview/ageing away from cashiers while keeping POS lookup accessible', async () => {
       const invalidDate = await request(app)
         .get('/api/customers/credit/ageing?asOf=2026-02-30')
         .set('Authorization', ownerToken());
       expect(invalidDate.status).toBe(400);
 
-      const cashierResponse = await request(app)
+      const cToken = tokenFor({ id: cashierA1.id, isEmployee: true, shopId: shopA1.id, authzVersion: 1 });
+      const cashierOverview = await request(app)
         .get('/api/customers/credit/overview')
-        .set('Authorization', tokenFor({ id: cashierA1.id, isEmployee: true, shopId: shopA1.id, authzVersion: 1 }));
-      expect(cashierResponse.status).toBe(200);
-      expect(cashierResponse.body.report.scope.type).toBe('branch');
-      expect(cashierResponse.body.report.reconciliation.accountBalance).toBeNull();
+        .set('Authorization', cToken);
+      expect(cashierOverview.status).toBe(403);
+
+      const cashierAgeing = await request(app)
+        .get('/api/customers/credit/ageing')
+        .set('Authorization', cToken);
+      expect(cashierAgeing.status).toBe(403);
+
+      // Cashier retains credit.view for POS customer balance lookup
+      const cashierAccountLookup = await request(app)
+        .get(`/api/customers/${customerA1.id}/credit-account`)
+        .set('Authorization', cToken);
+      expect(cashierAccountLookup.status).toBe(200);
     });
   });
 

@@ -13,6 +13,7 @@ import {
 import { fetchCustomers, deleteCustomer, createCustomer, updateCustomer } from '../store/slices/customersSlice';
 import { customersAPI } from '../services/api';
 import useCurrency from '../hooks/useCurrency';
+import { usePermissions } from '../hooks/usePermissions';
 import CustomerDetailsCard from '../components/CustomerDetailsCard';
 import CustomerReceivablesOverview from '../components/CustomerReceivablesOverview';
 import CustomerModal from '../components/CustomerModal';
@@ -38,6 +39,8 @@ function visitLabel(value) {
 export default function Customers() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const { hasPermission } = usePermissions();
+  const canViewCreditReport = hasPermission('credit.report.view');
   const { showToast } = useToast();
   const { customers, loading, pagination } = useSelector((state) => state.customers);
   const { format: formatCurrency } = useCurrency();
@@ -263,7 +266,9 @@ export default function Customers() {
             </Card>
           </div>
 
-          <CustomerReceivablesOverview onSelectCustomer={setSelectedCustomer} />
+          {canViewCreditReport && (
+            <CustomerReceivablesOverview onSelectCustomer={setSelectedCustomer} />
+          )}
 
           {/* Search Card */}
           <Card variant="default" className="p-4">

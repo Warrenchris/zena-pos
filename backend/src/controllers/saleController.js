@@ -43,6 +43,7 @@ const {
 } = require('../utils/idempotencyUtils');
 const { isIntegerId } = require('../utils/idKind');
 const { REALIZED_SALE_FILTER, withSaleFilter } = require('../constants/saleFilters');
+const { summarizeSalesAndCredit, fetchCreditRepayments } = require('../utils/salesCashCreditSummary');
 const { generateNextInvoiceNumber } = require('../utils/invoiceSequence');
 const { aggregateAndLockInventory, decrementAggregatedInventory } = require('../utils/inventoryHelpers');
 
@@ -2227,6 +2228,7 @@ exports.getCashierStats = async (req, res) => {
       attributes: [
         'id',
         'total',
+        'paymentMethod',
         'createdAt',
         'employeeId',
         'userId'
@@ -2297,21 +2299,64 @@ exports.getCashierStats = async (req, res) => {
     const weekTotal = weekSales.reduce((sum, sale) => sum + getNetSaleTotal(sale), 0);
     const weekCount = weekSales.length;
 
+    const actorScopeId = (req.user.role === 'cashier' || req.user.role === 'employee')
+      ? req.user.id
+      : (employeeId || null);
+    const repaymentStart = start < weekStart ? start : weekStart;
+    const repaymentEnd = end > todayEnd ? end : todayEnd;
+    const allRepayments = await fetchCreditRepayments({
+      shopId: req.user.shopId,
+      startDate: repaymentStart,
+      endDate: repaymentEnd,
+      actorId: actorScopeId
+    });
+    const filterRepayments = (winStart, winEnd) => allRepayments.filter((r) => {
+      const paidAt = new Date(r.paidAt);
+      return paidAt >= winStart && paidAt <= winEnd;
+    });
+
+    const [periodSplit, todaySplit, weekSplit] = await Promise.all([
+      summarizeSalesAndCredit({ sales, repayments: filterRepayments(start, end) }),
+      summarizeSalesAndCredit({ sales: todaySales, repayments: filterRepayments(todayStart, todayEnd) }),
+      summarizeSalesAndCredit({ sales: weekSales, repayments: filterRepayments(weekStart, weekEnd) })
+    ]);
+
     res.json({
       today: {
         totalSales: todayTotal,
         orderCount: todayCount,
-        itemCount: todayItemCount
+        itemCount: todayItemCount,
+        salesIssued: todaySplit.salesIssued,
+        creditIssued: todaySplit.creditIssued,
+        cashCollectedFromSales: todaySplit.cashCollectedFromSales,
+        collectedFromSales: todaySplit.collectedFromSales,
+        creditRepaymentsCollected: todaySplit.creditRepaymentsCollected,
+        totalCashCollected: todaySplit.totalCashCollected,
+        totalCollected: todaySplit.totalCollected
       },
       week: {
         totalSales: weekTotal,
-        orderCount: weekCount
+        orderCount: weekCount,
+        salesIssued: weekSplit.salesIssued,
+        creditIssued: weekSplit.creditIssued,
+        cashCollectedFromSales: weekSplit.cashCollectedFromSales,
+        collectedFromSales: weekSplit.collectedFromSales,
+        creditRepaymentsCollected: weekSplit.creditRepaymentsCollected,
+        totalCashCollected: weekSplit.totalCashCollected,
+        totalCollected: weekSplit.totalCollected
       },
       period: {
         totalSales,
         orderCount,
         startDate: start,
-        endDate: end
+        endDate: end,
+        salesIssued: periodSplit.salesIssued,
+        creditIssued: periodSplit.creditIssued,
+        cashCollectedFromSales: periodSplit.cashCollectedFromSales,
+        collectedFromSales: periodSplit.collectedFromSales,
+        creditRepaymentsCollected: periodSplit.creditRepaymentsCollected,
+        totalCashCollected: periodSplit.totalCashCollected,
+        totalCollected: periodSplit.totalCollected
       },
       sales: sales.slice(0, 10)
     });
@@ -2341,7 +2386,7 @@ exports.getCashierStats = async (req, res) => {
 // Get sales statistics
 exports.getSalesStatistics = async (req, res) => {
   try {
-    const { startDate, endDate, cashierId, paymentStatus, paymentMethod, search, includePaymentBreakdown } = req.query;
+    const { startDate, endDate, cashierId, paymentStatus, paymentMethod, search, includePaymentBreakdown, includeCreditSplit } = req.query;
 
     const baseWhere = {
       shopId: req.user.shopId
@@ -2451,6 +2496,7 @@ exports.getSalesStatistics = async (req, res) => {
     });
 
     const shouldIncludeBreakdown = includePaymentBreakdown === 'true' || includePaymentBreakdown === true;
+    const shouldIncludeCreditSplit = shouldIncludeBreakdown || includeCreditSplit === 'true' || includeCreditSplit === true;
 
     let statsResult;
     let totalOrders;
@@ -2486,12 +2532,44 @@ exports.getSalesStatistics = async (req, res) => {
       averageTicket
     };
 
+    if (shouldIncludeCreditSplit) {
+      const [realizedSalesForSplit, statsRepayments] = await Promise.all([
+        Sale.findAll({
+          where: whereClause,
+          attributes: ['id', 'total', 'paymentMethod'],
+          raw: true
+        }),
+        fetchCreditRepayments({
+          shopId: req.user.shopId,
+          startDate: baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[0] : null,
+          endDate: baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[1] : null,
+          actorId: cashierId || null
+        })
+      ]);
+      const creditSplitSummary = await summarizeSalesAndCredit({
+        sales: realizedSalesForSplit,
+        repayments: statsRepayments
+      });
+
+      response.salesIssued = creditSplitSummary.salesIssued;
+      response.creditIssued = creditSplitSummary.creditIssued;
+      response.cashCollectedFromSales = creditSplitSummary.cashCollectedFromSales;
+      response.collectedFromSales = creditSplitSummary.collectedFromSales;
+      response.collectedRevenue = creditSplitSummary.collectedRevenue;
+      response.collectedSalesByMethod = creditSplitSummary.collectedSalesByMethod;
+      response.creditRepaymentsCollected = creditSplitSummary.creditRepaymentsCollected;
+      response.totalCashCollected = creditSplitSummary.totalCashCollected;
+      response.totalCollected = creditSplitSummary.totalCollected;
+    }
+
     if (shouldIncludeBreakdown) {
       response.totalOrders = totalOrders;
       const paymentBreakdown = {
         cash: 0,
         mobile: 0,
         card: 0,
+        credit: 0,
+        split: 0,
         completed: 0,
         pending: 0,
         refunded: 0
@@ -2504,7 +2582,11 @@ exports.getSalesStatistics = async (req, res) => {
           const saleStatus = (row.saleStatus || '').toLowerCase();
           const status = (row.status || '').toLowerCase();
 
-          if (method.includes('CASH')) {
+          if (method === 'CREDIT') {
+            paymentBreakdown.credit += count;
+          } else if (method === 'SPLIT') {
+            paymentBreakdown.split += count;
+          } else if (method.includes('CASH')) {
             paymentBreakdown.cash += count;
           } else if (method.includes('CARD')) {
             paymentBreakdown.card += count;

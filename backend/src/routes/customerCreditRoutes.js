@@ -5,6 +5,27 @@ const router = express.Router();
 const customerCreditController = require('../controllers/customerCreditController');
 const { auth, authzContext, authorize } = require('../middleware/auth');
 const { requireActiveSubscription } = require('../middleware/subscriptionEnforcement');
+const { createDistributedRateLimiter } = require('../utils/distributedRateLimiter');
+const getClientIp = require('../utils/getClientIp');
+
+// Configurable rate limiter for read-heavy credit portfolio & statement endpoints
+const creditReportRateLimiter = (req, res, next) => {
+  const customLimit = Number(process.env.CREDIT_REPORT_RATE_LIMIT_PER_MIN);
+  const effectiveMax = Number.isFinite(customLimit) && customLimit > 0 ? Math.floor(customLimit) : 60;
+  const skipInTest = process.env.NODE_ENV === 'test' && !process.env.CREDIT_REPORT_RATE_LIMIT_PER_MIN;
+  const limiter = createDistributedRateLimiter({
+    namespace: 'credit_reports',
+    windowMs: 60 * 1000,
+    max: effectiveMax,
+    skip: () => skipInTest,
+    keyGenerator: (r) => `${r.authz?.organizationId || r.user?.organizationId || 'anon'}:${r.authz?.principalId || r.user?.id || getClientIp(r) || 'unknown'}`,
+    message: {
+      error: 'Too many credit report requests. Please try again shortly.',
+      code: 'CREDIT_REPORT_RATE_LIMITED'
+    }
+  });
+  return limiter(req, res, next);
+};
 
 // All credit routes require authentication, canonical authorization context, and active subscription
 router.use(auth);
@@ -17,7 +38,8 @@ router.use(requireActiveSubscription());
  */
 router.get(
   '/credit/overview',
-  authorize({ permission: 'credit.view', shopScope: 'current' }),
+  creditReportRateLimiter,
+  authorize({ permission: 'credit.report.view', shopScope: 'current' }),
   customerCreditController.getReceivablesOverview
 );
 
@@ -27,7 +49,8 @@ router.get(
  */
 router.get(
   '/credit/ageing',
-  authorize({ permission: 'credit.view', shopScope: 'current' }),
+  creditReportRateLimiter,
+  authorize({ permission: 'credit.report.view', shopScope: 'current' }),
   customerCreditController.getReceivablesAgeing
 );
 
@@ -65,6 +88,7 @@ router.get(
  */
 router.get(
   '/:customerId/credit-account/statement',
+  creditReportRateLimiter,
   authorize({ permission: 'credit.view', shopScope: 'current' }),
   customerCreditController.getCustomerCreditStatement
 );

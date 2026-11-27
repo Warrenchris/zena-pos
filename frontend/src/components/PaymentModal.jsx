@@ -16,6 +16,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { withTrustedClick } from '../utils/securityUtils';
 import useCurrency from '../hooks/useCurrency';
+import { usePermissions } from '../hooks/usePermissions';
 import api from '../services/api';
 import { generateUUID } from '../utils/uuid';
 import Button from './ui/Button';
@@ -37,6 +38,7 @@ export default function PaymentModal({
   const authUser = useSelector((state) => state.auth?.user);
   const reduxSettings = useSelector((state) => state.settings?.settings || {});
   const { format: formatCurrency, getCode: getMetadata } = useCurrency();
+  const { hasPermission } = usePermissions();
   
   const [paymentStatus, setPaymentStatus] = useState('idle'); // idle, initiating, polling, redirected, failed
   const [mpesaPhone, setMpesaPhone] = useState(currentSale.customer?.phone || '');
@@ -472,8 +474,7 @@ export default function PaymentModal({
   const isCredit = currentSale.paymentMethod === 'credit';
   const hasCreditSplitLeg = isSplit && splitLegs.some(leg => leg.paymentMethod === 'credit');
   const requiresCreditAccount = isCredit || hasCreditSplitLeg;
-  const normalizedRole = String(authUser?.role || '').toLowerCase();
-  const canSellOnCredit = ['admin', 'manager', 'org_admin'].includes(normalizedRole);
+  const canSellOnCredit = hasPermission('credit.sale');
   const creditAmount = isCredit
     ? Number(currentSale.total || 0)
     : splitLegs.filter(leg => leg.paymentMethod === 'credit').reduce((sum, leg) => sum + (Number(leg.amount) || 0), 0);

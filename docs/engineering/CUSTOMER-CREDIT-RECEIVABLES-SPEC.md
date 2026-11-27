@@ -129,3 +129,26 @@ Let `R` be the refund (or remaining unrefunded cancellation) amount in integer c
    - Foreign key constraints ensure entity existence; unique indexes on `idempotencyKey` prevent duplicate mutations.
    - `scripts/provisionDatabaseAccounts.js` grants runtime accounts `SELECT, INSERT` only on `CustomerCreditLedgerEntries` (`UPDATE` and `DELETE` revoked) and preserves existing passwords on re-runs unless `--rotate-passwords` / `ROTATE_DB_PASSWORDS=true` is passed.
    - In production (`NODE_ENV=production`), `verifyRuntimeLedgerImmutabilityGrants` runs `SHOW GRANTS FOR CURRENT_USER()` on startup and fails fast before listening if the runtime DB user holds global, schema-wide, or ledger `UPDATE`/`DELETE` privileges.
+
+---
+
+## 7. Reporting Separation, Portfolio Permissions & Performance Controls (Phase 4)
+
+### 7.1 Cashier, Sales & Z-Report Cash vs Credit Separation
+- `backend/src/utils/salesCashCreditSummary.js` aggregates realized sales and repayments using integer-cent math so `GET /api/sales/cashier-stats`, `GET /api/sales/statistics`, and `GET /api/reports/sales-summary` (`kpis` and `zReport`) cleanly separate:
+  - `salesIssued`: net invoiced revenue after processed refunds
+  - `creditIssued`: net receivable portion issued (`CREDIT_SALE` less credit-portion refunds)
+  - `collectedFromSales` / `cashCollectedFromSales`: actual real money collected at checkout (`Sale` initial real payments less real-money refunds; never inflated by unpaid credit and never double-counted by later allocated debt repayments)
+  - `creditRepaymentsCollected` (`{ cash, mpesa, other, total }`): completed `CustomerCreditPayment` collections within the period/shop/actor scope
+  - `totalCashCollected` and `totalCollected`: actual till & M-Pesa money received (`collectedFromSales + creditRepaymentsCollected`)
+
+### 7.2 Least-Privilege Receivables Reporting (`credit.report.view`)
+- Portfolio receivables reports (`GET /api/customers/credit/overview` and `GET /api/customers/credit/ageing`) require **`credit.report.view`** (seeded & migrated for `admin`, `manager`, and `org_admin`; withheld from `cashier` and `employee`).
+- Cashiers retain `credit.view` for single-customer POS balance lookups (`GET /api/customers/:customerId/credit-account`).
+- Frontend `Customers` page gates `CustomerReceivablesOverview` with `usePermissions().hasPermission('credit.report.view')`, and `PaymentModal` / `CashierDashboard` check `hasPermission('credit.sale')` instead of hardcoded role strings.
+
+### 7.3 Query Performance, Indexing & PII Protection
+- `CustomerCreditService.getReceivablesOverview` computes org-wide latest ledger running balances using grouped SQL `MAX(id) GROUP BY creditAccountId` instead of loading historical ledger entries into Node memory.
+- Added composite index `idx_sales_shop_customer_payment` on `Sales(shopId, customerId, paymentStatus)` (`20261127090500-add-sales-shop-customer-payment-index.js`).
+- Added configurable distributed rate limiting (`CREDIT_REPORT_RATE_LIMIT_PER_MIN`, default `60/min`) on `/credit/overview`, `/credit/ageing`, and `/:customerId/credit-account/statement`.
+- C2B cashier lookup endpoints (`GET /api/mpesa/c2b/payments/unclaimed` and `/lookup/:code`) mask `msisdn` via `mpesaService.maskMsisdn` before returning responses.

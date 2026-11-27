@@ -3309,19 +3309,32 @@ class CustomerCreditService {
         }, 0);
 
         const accountIds = accounts.map(account => account.id);
-        const ledgerRows = accountIds.length
-          ? await CustomerCreditLedgerEntry.findAll({
+        const latestLedgerByAccount = new Map();
+        if (accountIds.length) {
+          const latestEntryIds = await CustomerCreditLedgerEntry.findAll({
             where: { organizationId, creditAccountId: { [Op.in]: accountIds } },
-            attributes: ['creditAccountId', 'runningBalance'],
-            order: [['id', 'DESC']],
+            attributes: [
+              'creditAccountId',
+              [sequelize.fn('MAX', sequelize.col('id')), 'maxId']
+            ],
+            group: ['creditAccountId'],
             raw: true,
             transaction
-          })
-          : [];
-        const latestLedgerByAccount = new Map();
-        for (const entry of ledgerRows) {
-          const key = Number(entry.creditAccountId);
-          if (!latestLedgerByAccount.has(key)) latestLedgerByAccount.set(key, entry);
+          });
+          const maxIds = latestEntryIds
+            .map(row => Number(row.maxId))
+            .filter(id => Number.isInteger(id) && id > 0);
+          if (maxIds.length) {
+            const latestRows = await CustomerCreditLedgerEntry.findAll({
+              where: { organizationId, id: { [Op.in]: maxIds } },
+              attributes: ['id', 'creditAccountId', 'runningBalance'],
+              raw: true,
+              transaction
+            });
+            for (const entry of latestRows) {
+              latestLedgerByAccount.set(Number(entry.creditAccountId), entry);
+            }
+          }
         }
         ledgerBalanceCents = accounts.reduce((sum, account) => {
           const latestEntry = latestLedgerByAccount.get(Number(account.id));

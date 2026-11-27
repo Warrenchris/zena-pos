@@ -3,6 +3,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { fetchProducts } from '../store/slices/productsSlice';
 import useCurrency from '../hooks/useCurrency';
+import { usePermissions } from '../hooks/usePermissions';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import Fuse from 'fuse.js';
 import {
@@ -62,6 +63,7 @@ import Badge from '../components/ui/Badge';
 
 export default function CashierDashboard() {
   const { format: formatCurrency } = useCurrency();
+  const { hasPermission } = usePermissions();
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
@@ -1072,8 +1074,7 @@ export default function CashierDashboard() {
       return;
     }
     if (currentSale.paymentMethod === 'credit') {
-      const role = String(user?.role || '').toLowerCase();
-      if (!['admin', 'manager', 'org_admin'].includes(role)) {
+      if (!hasPermission('credit.sale')) {
         setPaymentError('Your role is not authorized to create credit sales.');
         return;
       }
@@ -1435,7 +1436,11 @@ export default function CashierDashboard() {
                       icon={CurrencyDollarIcon}
                       label="Today's Revenue"
                       value={formatCurrency(cashierStats.today.totalSales)}
-                      subtext={`From ${cashierStats.today.orderCount} sales`}
+                      subtext={
+                        (cashierStats.today.creditIssued || 0) > 0 || (cashierStats.today.creditRepaymentsCollected?.total || 0) > 0
+                          ? `Collected ${formatCurrency(cashierStats.today.collectedFromSales || 0)} · Credit ${formatCurrency(cashierStats.today.creditIssued || 0)} · Repaid ${formatCurrency(cashierStats.today.creditRepaymentsCollected?.total || 0)}`
+                          : `From ${cashierStats.today.orderCount} sales`
+                      }
                       gradient="bg-success text-white"
                       animated
                     />
@@ -1453,7 +1458,11 @@ export default function CashierDashboard() {
                       icon={ChartBarIcon}
                       label="This Week's Revenue"
                       value={formatCurrency(cashierStats.week.totalSales)}
-                      subtext={`${cashierStats.week.orderCount} transactions`}
+                      subtext={
+                        (cashierStats.week.creditIssued || 0) > 0 || (cashierStats.week.creditRepaymentsCollected?.total || 0) > 0
+                          ? `Collected ${formatCurrency(cashierStats.week.collectedFromSales || 0)} · Credit ${formatCurrency(cashierStats.week.creditIssued || 0)} · Repaid ${formatCurrency(cashierStats.week.creditRepaymentsCollected?.total || 0)}`
+                          : `${cashierStats.week.orderCount} transactions`
+                      }
                       gradient="bg-secondary text-white"
                       animated
                     />
@@ -2324,6 +2333,11 @@ export default function CashierDashboard() {
                       <p className="text-xs text-success-text uppercase tracking-wide font-semibold mb-1">Today's Revenue</p>
                       <p className="text-3xl font-black text-text-primary mb-1">{formatCurrency(cashierStats?.today?.totalSales || 0)}</p>
                       <p className="text-sm text-success-text">{cashierStats?.today?.orderCount || 0} completed transactions</p>
+                      {((cashierStats?.today?.creditIssued || 0) > 0 || (cashierStats?.today?.creditRepaymentsCollected?.total || 0) > 0) && (
+                        <p className="text-xs text-text-secondary mt-1">
+                          Cash collected: {formatCurrency(cashierStats?.today?.totalCashCollected || 0)} · Credit issued: {formatCurrency(cashierStats?.today?.creditIssued || 0)} · Repaid: {formatCurrency(cashierStats?.today?.creditRepaymentsCollected?.total || 0)}
+                        </p>
+                      )}
                     </div>
                     <div className="w-12 h-12 rounded-xl bg-brand-green/20 flex items-center justify-center">
                       <ArrowTrendingUpIcon className="h-6 w-6 text-success-text" />

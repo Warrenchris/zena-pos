@@ -509,6 +509,7 @@ describe('Stage 1: Customer Credit & Accounts Receivable (Database Integration T
     it('should verify migration down and up cycles on credit tables', async () => {
       const qi = sequelize.getQueryInterface();
 
+      const migration7 = require('../migrations/20261127090500-add-sales-shop-customer-payment-index');
       const migration6 = require('../migrations/20261125120000-harden-customer-credit-ledger-references');
       const migration5 = require('../migrations/20261125100000-enable-mpesa-credit-repayment-claims');
       const migration4 = require('../migrations/20261123163300-add-credit-and-payment-status-to-sales');
@@ -519,7 +520,9 @@ describe('Stage 1: Customer Credit & Accounts Receivable (Database Integration T
       // Roll back every dependent migration first. Gate 4 adds a foreign key
       // from MpesaIncomingPayments to CustomerCreditPayments, so it must be
       // removed before Stage 1 attempts to drop the referenced payment table.
-      // The ledger hardening migration is newest and must be rolled back first.
+      // Phase 4 adds idx_sales_shop_customer_payment referencing Sales.paymentStatus.
+      // The newest dependent migrations must be rolled back first.
+      await migration7.down(qi, sequelize.Sequelize);
       await migration6.down(qi, sequelize.Sequelize);
       await migration5.down(qi, sequelize.Sequelize);
       await migration4.down(qi, sequelize.Sequelize);
@@ -538,6 +541,7 @@ describe('Stage 1: Customer Credit & Accounts Receivable (Database Integration T
       await migration4.up(qi, sequelize.Sequelize);
       await migration5.up(qi, sequelize.Sequelize);
       await migration6.up(qi, sequelize.Sequelize);
+      await migration7.up(qi, sequelize.Sequelize);
 
       // Verify Stage 1 tables, M-Pesa claim dependency, and hardened ledger references are restored.
       [tables] = await sequelize.query("SHOW TABLES LIKE 'CustomerCredit%'");

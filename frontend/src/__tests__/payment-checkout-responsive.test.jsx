@@ -85,7 +85,7 @@ describe('POS checkout responsive layout', () => {
   it('uses a two-column mobile payment-method selector and accessible selected states', () => {
     const { container } = renderPaymentModal();
 
-    const selector = container.querySelector('.grid-cols-2.sm\\:grid-cols-4');
+    const selector = container.querySelector('.grid-cols-2.sm\\:grid-cols-5');
     expect(selector).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cash' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'M-PESA' })).toHaveAttribute('aria-pressed', 'false');
