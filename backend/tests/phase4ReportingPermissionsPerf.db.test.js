@@ -510,4 +510,156 @@ describe('Phase 4: Reporting Separation, credit.report.view RBAC, MAX(id) Ledger
     expect(cashierStatsRes.body.today.totalCashCollected).toBe(650);
     expect(cashierStatsRes.body.today.totalCollected).toBe(1100);
   });
+
+  test('6. Revoked default permission stays revoked across GET /api/permissions/matrix and permissionCache miss', async () => {
+    const permissionCache = require('../src/services/permissionCache');
+
+    const revokeRes = await request(app)
+      .put('/api/permissions/matrix')
+      .set('Authorization', ownerToken())
+      .send({
+        updates: [
+          { role: 'manager', permissionName: 'manage_settings', enabled: false }
+        ]
+      });
+    expect(revokeRes.status).toBe(200);
+    expect(revokeRes.body.matrix.manager.manage_settings).toBe(false);
+
+    const matrixAfterGet = await request(app)
+      .get('/api/permissions/matrix')
+      .set('Authorization', ownerToken());
+    expect(matrixAfterGet.status).toBe(200);
+    expect(matrixAfterGet.body.matrix.manager.manage_settings).toBe(false);
+
+    await permissionCache.clearAllCaches();
+
+    const deniedRes = await request(app)
+      .put('/api/settings')
+      .set('Authorization', managerToken())
+      .send({ taxRate: 16 });
+    expect(deniedRes.status).toBe(403);
+
+    const matrixAfterCacheMiss = await request(app)
+      .get('/api/permissions/matrix')
+      .set('Authorization', ownerToken());
+    expect(matrixAfterCacheMiss.status).toBe(200);
+    expect(matrixAfterCacheMiss.body.matrix.manager.manage_settings).toBe(false);
+  });
+
+  test('7. Credit backfill migration grants all 6 credit.* permissions for existing orgs, stays idempotent, preserves revocations, and down() removes only credit.* mappings', async () => {
+    const migration = require('../migrations/20261127090000-add-credit-report-view-permission');
+    const qi = sequelize.getQueryInterface();
+    const ts = `${Date.now()}_mig`;
+
+    const existingOrg = await Organization.create({
+      name: `P4 Existing Org ${ts}`,
+      slug: `p4-existing-org-${ts}`,
+      status: 'active',
+      currency: 'KES'
+    });
+
+    // Seed pre-credit permissions for existingOrg, intentionally omitting manage_settings for manager
+    const basePerms = await Permission.findAll({
+      where: { name: ['access_pos', 'create_sales', 'view_customers'] }
+    });
+    for (const p of basePerms) {
+      await RolePermission.create({ organizationId: existingOrg.id, role: 'admin', permissionId: p.id });
+      await RolePermission.create({ organizationId: existingOrg.id, role: 'manager', permissionId: p.id });
+    }
+    await RolePermission.create({
+      organizationId: existingOrg.id,
+      role: 'cashier',
+      permissionId: basePerms.find(p => p.name === 'access_pos').id
+    });
+
+    const creditPermNames = [
+      'credit.view',
+      'credit.report.view',
+      'credit.limit.manage',
+      'credit.sale',
+      'credit.repayment.collect',
+      'credit.payment.allocate'
+    ];
+
+    try {
+      await migration.up(qi);
+
+      const creditPerms = await Permission.findAll({ where: { name: creditPermNames } });
+      expect(creditPerms.length).toBe(6);
+
+      const orgMappingsAfterFirstUp = await RolePermission.findAll({
+        where: { organizationId: existingOrg.id },
+        raw: true
+      });
+      const permIdToName = new Map(
+        (await Permission.findAll({ raw: true })).map(p => [p.id, p.name])
+      );
+      const rolePerms = (role) => orgMappingsAfterFirstUp
+        .filter(m => m.role === role)
+        .map(m => permIdToName.get(m.permissionId));
+
+      expect(rolePerms('admin')).toEqual(expect.arrayContaining(creditPermNames));
+      expect(rolePerms('manager')).toEqual(expect.arrayContaining(creditPermNames));
+      expect(rolePerms('manager')).not.toContain('manage_settings');
+      expect(rolePerms('cashier')).toContain('credit.view');
+      for (const restricted of creditPermNames.filter(n => n !== 'credit.view')) {
+        expect(rolePerms('cashier')).not.toContain(restricted);
+      }
+
+      // Idempotent second run
+      const countBefore = await RolePermission.count({ where: { organizationId: existingOrg.id } });
+      await migration.up(qi);
+      const countAfter = await RolePermission.count({ where: { organizationId: existingOrg.id } });
+      expect(countAfter).toBe(countBefore);
+
+      // down() removes ONLY credit.* mappings
+      await migration.down(qi);
+      const orgMappingsAfterDown = await RolePermission.findAll({
+        where: { organizationId: existingOrg.id },
+        raw: true
+      });
+      const remainingNames = orgMappingsAfterDown.map(m => permIdToName.get(m.permissionId));
+      expect(remainingNames).toContain('access_pos');
+      expect(remainingNames).toContain('create_sales');
+      for (const cp of creditPermNames) {
+        expect(remainingNames).not.toContain(cp);
+      }
+    } finally {
+      await migration.up(qi);
+    }
+  });
+
+  test('8. Fresh org with zero RolePermission rows receives all 6 credit.* defaults via normal seeding', async () => {
+    const ts = `${Date.now()}_fresh`;
+    const freshOrg = await Organization.create({
+      name: `P4 Fresh Org ${ts}`,
+      slug: `p4-fresh-org-${ts}`,
+      status: 'active',
+      currency: 'KES'
+    });
+
+    expect(await RolePermission.count({ where: { organizationId: freshOrg.id } })).toBe(0);
+    await ensureOrgRolePermissionsSeeded(freshOrg.id);
+
+    const rows = await RolePermission.findAll({
+      where: { organizationId: freshOrg.id },
+      raw: true
+    });
+    const permIdToName = new Map((await Permission.findAll({ raw: true })).map(p => [p.id, p.name]));
+    const namesFor = (role) => rows.filter(r => r.role === role).map(r => permIdToName.get(r.permissionId));
+
+    const expectedAll = [
+      'credit.view',
+      'credit.report.view',
+      'credit.limit.manage',
+      'credit.sale',
+      'credit.repayment.collect',
+      'credit.payment.allocate'
+    ];
+    expect(namesFor('admin')).toEqual(expect.arrayContaining(expectedAll));
+    expect(namesFor('manager')).toEqual(expect.arrayContaining(expectedAll));
+    expect(namesFor('cashier')).toContain('credit.view');
+    expect(namesFor('cashier')).not.toContain('credit.report.view');
+    expect(namesFor('cashier')).not.toContain('credit.sale');
+  });
 });

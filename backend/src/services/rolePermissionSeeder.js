@@ -83,52 +83,28 @@ async function ensureOrgRolePermissionsSeeded(organizationId) {
   }
 
   if (organizationId) {
-    const existingMappings = await RolePermission.findAll({
-      where: { organizationId },
-      attributes: ['role', 'permissionId']
+    const existingCount = await RolePermission.count({
+      where: { organizationId }
     });
 
-    const existingKeySet = new Set(
-      existingMappings.map(m => `${m.role}:${m.permissionId}`)
-    );
+    if (existingCount === 0) {
+      const adminPerms = permissions.map(p => ({
+        organizationId,
+        role: 'admin',
+        permissionId: p.id
+      }));
 
-    const adminPerms = permissions.map(p => ({
-      organizationId,
-      role: 'admin',
-      permissionId: p.id
-    }));
+      const managerPerms = permissions
+        .filter(p => managerPermNames.includes(p.name))
+        .map(p => ({ organizationId, role: 'manager', permissionId: p.id }));
 
-    const managerPerms = permissions
-      .filter(p => managerPermNames.includes(p.name))
-      .map(p => ({ organizationId, role: 'manager', permissionId: p.id }));
+      const cashierPerms = permissions
+        .filter(p => cashierPermNames.includes(p.name))
+        .map(p => ({ organizationId, role: 'cashier', permissionId: p.id }));
 
-    const cashierPerms = permissions
-      .filter(p => cashierPermNames.includes(p.name))
-      .map(p => ({ organizationId, role: 'cashier', permissionId: p.id }));
-
-    const allCandidatePerms = [...adminPerms, ...managerPerms, ...cashierPerms];
-    const missingPerms = allCandidatePerms.filter(
-      p => !existingKeySet.has(`${p.role}:${p.permissionId}`)
-    );
-
-    if (missingPerms.length > 0) {
-      await RolePermission.bulkCreate(missingPerms, {
+      await RolePermission.bulkCreate([...adminPerms, ...managerPerms, ...cashierPerms], {
         ignoreDuplicates: true
       });
-
-      // Invalidate cached role permissions in Redis for this organization so updates take effect immediately
-      try {
-        const permissionCache = require('./permissionCache');
-        await Promise.all([
-          permissionCache.invalidateRoleCache('admin', organizationId),
-          permissionCache.invalidateRoleCache('manager', organizationId),
-          permissionCache.invalidateRoleCache('cashier', organizationId),
-          permissionCache.invalidateRoleCache('employee', organizationId),
-          permissionCache.invalidateRoleCache('org_admin', organizationId)
-        ]);
-      } catch (cacheErr) {
-        // Log warning but do not block seeding
-      }
     }
   }
 
