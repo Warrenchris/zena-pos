@@ -64,6 +64,14 @@ export default function CustomerCreditStatementModal({
     return () => { active = false; };
   }, [isOpen, customer?.id, from, to]);
 
+  const formatSignedBalance = (value) => {
+    if (value === null || value === undefined || value === '') return '—';
+    const num = Number(value);
+    if (!Number.isFinite(num)) return '—';
+    if (num < 0) return `${formatCurrency(Math.abs(num))} (Prepaid credit)`;
+    return formatCurrency(num);
+  };
+
   const isOrgWide = statement?.scope?.isOrgWide === true;
   const rows = useMemo(() => (statement?.transactions || []).map((entry) => ({
     date: formatStatementDate(entry.date),
@@ -74,7 +82,8 @@ export default function CustomerCreditStatementModal({
     branch: entry.shop?.name || '—',
     debit: money(entry.debitAmount),
     credit: money(entry.creditAmount),
-    balance: isOrgWide ? money(entry.runningBalance) : ''
+    balance: isOrgWide ? money(entry.runningBalance) : '',
+    balanceLabel: isOrgWide && money(entry.runningBalance) < 0 ? 'Prepaid credit' : ''
   })), [statement, isOrgWide]);
 
   if (!isOpen) return null;
@@ -262,14 +271,17 @@ export default function CustomerCreditStatementModal({
               {isOrgWide ? (
                 <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
                   {[
-                    ['Opening balance', statement.summary.openingBalance],
-                    ['Total debits', statement.summary.totalDebits],
-                    ['Total credits', statement.summary.totalCredits],
-                    ['Closing balance', statement.summary.closingBalance]
-                  ].map(([label, value]) => (
+                    ['Opening balance', formatSignedBalance(statement.summary.openingBalance)],
+                    ['Total debits', formatCurrency(statement.summary.totalDebits)],
+                    ['Total credits', formatCurrency(statement.summary.totalCredits)],
+                    [
+                      Number(statement.summary.closingBalance) < 0 ? 'Closing (Prepaid credit)' : 'Closing balance',
+                      formatSignedBalance(statement.summary.closingBalance)
+                    ]
+                  ].map(([label, formattedValue]) => (
                     <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                       <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{label}</div>
-                      <div className="mt-1 text-sm font-bold text-slate-900">{formatCurrency(value)}</div>
+                      <div className="mt-1 text-sm font-bold text-slate-900">{formattedValue}</div>
                     </div>
                   ))}
                 </div>
@@ -296,7 +308,11 @@ export default function CustomerCreditStatementModal({
                         <td className="border-b border-slate-200 px-2 py-2">{row.branch}</td>
                         <td className="border-b border-slate-200 px-2 py-2 text-right">{formatCurrency(row.debit)}</td>
                         <td className="border-b border-slate-200 px-2 py-2 text-right">{formatCurrency(row.credit)}</td>
-                        {isOrgWide && <td className="border-b border-slate-200 px-2 py-2 text-right">{formatCurrency(row.balance)}</td>}
+                        {isOrgWide && (
+                          <td className={`border-b border-slate-200 px-2 py-2 text-right ${row.balance < 0 ? 'font-semibold text-emerald-700' : ''}`}>
+                            {formatSignedBalance(row.balance)}
+                          </td>
+                        )}
                       </tr>
                     )) : (
                       <tr><td colSpan={isOrgWide ? 9 : 8} className="border-b border-slate-200 px-3 py-8 text-center text-slate-500">No credit ledger transactions were recorded in this period.</td></tr>

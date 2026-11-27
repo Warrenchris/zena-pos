@@ -44,20 +44,24 @@ describe('Stage 2A: Customer Credit Validation & Service Unit Tests', () => {
         }).toThrow(/Walk-in customers are not eligible for credit accounts/);
       });
 
-      it('should reject deactivated customer profile', () => {
+      it('should reject deactivated customer profile for credit account creation/sales but allow debt-reducing repayments', () => {
         const inactive = { id: 50, name: 'Inactive User', active: false };
         expect(() => {
           CustomerCreditValidationService.validateCustomerEligibleForCredit(inactive);
         }).toThrow(/Deactivated customer accounts are not eligible/);
+        expect(CustomerCreditValidationService.validateCustomerEligibleForCredit(inactive, 'repayment')).toBe(true);
+        expect(CustomerCreditValidationService.validateCustomerEligibleForCredit(inactive, 'refund')).toBe(true);
+        expect(CustomerCreditValidationService.validateCustomerEligibleForCredit(inactive, 'cancel')).toBe(true);
       });
     });
 
     describe('validateCreditLimitAmount', () => {
-      it('should accept valid positive decimals and zeros', () => {
+      it('should accept valid positive decimals and zeros up to 99999999.99', () => {
         expect(CustomerCreditValidationService.validateCreditLimitAmount(0)).toBe(0.00);
         expect(CustomerCreditValidationService.validateCreditLimitAmount('0.00')).toBe(0.00);
         expect(CustomerCreditValidationService.validateCreditLimitAmount(5000)).toBe(5000.00);
         expect(CustomerCreditValidationService.validateCreditLimitAmount('15000.50')).toBe(15000.50);
+        expect(CustomerCreditValidationService.validateCreditLimitAmount('99999999.99')).toBe(99999999.99);
       });
 
       it('should reject negative credit limit', () => {
@@ -66,10 +70,16 @@ describe('Stage 2A: Customer Credit Validation & Service Unit Tests', () => {
         }).toThrow(/positive decimal number or zero/);
       });
 
-      it('should reject non-numeric limit inputs', () => {
+      it('should reject non-numeric, scientific/hex, boolean, and over-max limit inputs', () => {
+        for (const bad of ['invalid', '1e3', '0x10', true, false, {}, []]) {
+          expect(() => {
+            CustomerCreditValidationService.validateCreditLimitAmount(bad);
+          }).toThrow(/positive decimal number or zero/);
+        }
+
         expect(() => {
-          CustomerCreditValidationService.validateCreditLimitAmount('invalid');
-        }).toThrow(/positive decimal number or zero/);
+          CustomerCreditValidationService.validateCreditLimitAmount('100000000.00');
+        }).toThrow(/99,999,999\.99/);
 
         expect(() => {
           CustomerCreditValidationService.validateCreditLimitAmount(null);
@@ -80,6 +90,22 @@ describe('Stage 2A: Customer Credit Validation & Service Unit Tests', () => {
         expect(() => {
           CustomerCreditValidationService.validateCreditLimitAmount(100.555);
         }).toThrow(/more than 2 decimal places/);
+      });
+    });
+
+    describe('validatePaymentTermsDays', () => {
+      it('should accept integers between 1 and 365 inclusive', () => {
+        expect(CustomerCreditValidationService.validatePaymentTermsDays(1)).toBe(1);
+        expect(CustomerCreditValidationService.validatePaymentTermsDays('30')).toBe(30);
+        expect(CustomerCreditValidationService.validatePaymentTermsDays(365)).toBe(365);
+      });
+
+      it('should reject out-of-range, fractional, boolean, and malformed paymentTermsDays', () => {
+        for (const bad of [0, -1, 366, '0', '366', '30.5', 30.5, 'abc', '', null, undefined, true, false]) {
+          expect(() => {
+            CustomerCreditValidationService.validatePaymentTermsDays(bad);
+          }).toThrow(/integer between 1 and 365/);
+        }
       });
     });
 

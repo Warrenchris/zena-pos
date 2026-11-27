@@ -57,7 +57,7 @@ class CustomerCreditValidationService {
       throw error;
     }
 
-    if (operation === 'refund' || operation === 'cancel') {
+    if (operation === 'refund' || operation === 'cancel' || operation === 'repayment') {
       return true;
     }
 
@@ -72,20 +72,51 @@ class CustomerCreditValidationService {
   }
 
   /**
-   * Validates that the credit limit amount is valid, non-negative, and decimal-safe.
+   * Validates that the credit limit amount is valid, non-negative, decimal-safe,
+   * and bounded within DECIMAL(10,2) (<= 99,999,999.99).
    *
    * @param {number|string} limit - Credit limit value to validate
    */
   static validateCreditLimitAmount(limit) {
-    if (limit === undefined || limit === null || String(limit).trim() === '') {
+    if (limit === undefined || limit === null || (typeof limit === 'string' && limit.trim() === '')) {
       const error = new Error('Credit limit is required.');
       error.statusCode = 400;
       error.code = 'INVALID_CREDIT_LIMIT';
       throw error;
     }
 
+    if (typeof limit !== 'number' && typeof limit !== 'string') {
+      const error = new Error('Credit limit must be a positive decimal number or zero (0.00 or higher).');
+      error.statusCode = 400;
+      error.code = 'INVALID_CREDIT_LIMIT';
+      throw error;
+    }
+
+    if (typeof limit === 'string') {
+      const trimmed = limit.trim();
+      if (!/^-?\d+(\.\d+)?$/.test(trimmed)) {
+        const error = new Error('Credit limit must be a positive decimal number or zero (0.00 or higher).');
+        error.statusCode = 400;
+        error.code = 'INVALID_CREDIT_LIMIT';
+        throw error;
+      }
+      if (trimmed.startsWith('-')) {
+        const error = new Error('Credit limit must be a positive decimal number or zero (0.00 or higher).');
+        error.statusCode = 400;
+        error.code = 'INVALID_CREDIT_LIMIT';
+        throw error;
+      }
+      const parts = trimmed.split('.');
+      if (parts[1] && parts[1].length > 2) {
+        const error = new Error('Credit limit cannot specify more than 2 decimal places.');
+        error.statusCode = 400;
+        error.code = 'INVALID_CREDIT_LIMIT_PRECISION';
+        throw error;
+      }
+    }
+
     const parsed = Number(limit);
-    if (!Number.isFinite(parsed) || isNaN(parsed) || parsed < 0) {
+    if (!Number.isFinite(parsed) || Number.isNaN(parsed) || parsed < 0) {
       const error = new Error('Credit limit must be a positive decimal number or zero (0.00 or higher).');
       error.statusCode = 400;
       error.code = 'INVALID_CREDIT_LIMIT';
@@ -101,7 +132,70 @@ class CustomerCreditValidationService {
       throw error;
     }
 
+    if (rounded > 99999999.99) {
+      const error = new Error('Credit limit cannot exceed 99,999,999.99.');
+      error.statusCode = 400;
+      error.code = 'INVALID_CREDIT_LIMIT';
+      throw error;
+    }
+
     return rounded;
+  }
+
+  /**
+   * Validates that paymentTermsDays is an integer between 1 and 365 inclusive.
+   *
+   * @param {number|string} paymentTermsDays
+   * @returns {number}
+   */
+  static validatePaymentTermsDays(paymentTermsDays) {
+    if (paymentTermsDays === undefined || paymentTermsDays === null || paymentTermsDays === '') {
+      const error = new Error('Payment terms must be an integer between 1 and 365 days.');
+      error.statusCode = 400;
+      error.code = 'INVALID_PAYMENT_TERMS_DAYS';
+      throw error;
+    }
+
+    if (typeof paymentTermsDays === 'boolean' || typeof paymentTermsDays === 'object') {
+      const error = new Error('Payment terms must be an integer between 1 and 365 days.');
+      error.statusCode = 400;
+      error.code = 'INVALID_PAYMENT_TERMS_DAYS';
+      throw error;
+    }
+
+    let parsed;
+    if (typeof paymentTermsDays === 'string') {
+      const trimmed = paymentTermsDays.trim();
+      if (!/^-?\d+$/.test(trimmed)) {
+        const error = new Error('Payment terms must be an integer between 1 and 365 days.');
+        error.statusCode = 400;
+        error.code = 'INVALID_PAYMENT_TERMS_DAYS';
+        throw error;
+      }
+      parsed = Number(trimmed);
+    } else if (typeof paymentTermsDays === 'number') {
+      if (!Number.isSafeInteger(paymentTermsDays)) {
+        const error = new Error('Payment terms must be an integer between 1 and 365 days.');
+        error.statusCode = 400;
+        error.code = 'INVALID_PAYMENT_TERMS_DAYS';
+        throw error;
+      }
+      parsed = paymentTermsDays;
+    } else {
+      const error = new Error('Payment terms must be an integer between 1 and 365 days.');
+      error.statusCode = 400;
+      error.code = 'INVALID_PAYMENT_TERMS_DAYS';
+      throw error;
+    }
+
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 365) {
+      const error = new Error('Payment terms must be an integer between 1 and 365 days.');
+      error.statusCode = 400;
+      error.code = 'INVALID_PAYMENT_TERMS_DAYS';
+      throw error;
+    }
+
+    return parsed;
   }
 
   /**
@@ -142,9 +236,9 @@ class CustomerCreditValidationService {
       throw error;
     }
 
-    // Debt-reducing refunds and cancellations are permitted for all account statuses
-    // ('active', 'suspended', 'closed').
-    if (operation === 'refund' || operation === 'cancel') {
+    // Debt-reducing refunds, cancellations, and repayments are permitted for all
+    // account statuses ('active', 'suspended', 'closed').
+    if (operation === 'refund' || operation === 'cancel' || operation === 'repayment') {
       return true;
     }
 

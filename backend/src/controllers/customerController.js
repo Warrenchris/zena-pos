@@ -276,12 +276,37 @@ exports.updateCustomer = async (req, res) => {
       }
     }
 
+    if (req.body.active === false) {
+      const { CustomerCreditAccount } = require('../models');
+      const CustomerCreditService = require('../services/CustomerCreditService');
+      const resolvedOrgId = req.authz?.tenant?.organizationId || organizationId;
+      const creditAccount = await CustomerCreditAccount.findOne({
+        where: { customerId: customer.id, organizationId: resolvedOrgId }
+      });
+      const outstandingSaleCount = await CustomerCreditService.countOutstandingCreditSales({
+        customerId: customer.id,
+        organizationId: resolvedOrgId
+      });
+      const balanceCents = creditAccount ? Math.round(Number(creditAccount.currentBalance || 0) * 100) : 0;
+      if (balanceCents !== 0 || outstandingSaleCount > 0) {
+        return res.status(409).json({
+          error: 'Cannot deactivate customer while credit account balance is non-zero or open credit invoices exist.',
+          code: 'CUSTOMER_HAS_CREDIT_OBLIGATIONS',
+          details: {
+            currentBalance: balanceCents / 100,
+            outstandingSaleCount
+          }
+        });
+      }
+    }
+
     await customer.update({
       name,
       email,
       phone,
       address,
-      notes
+      notes,
+      ...(req.body.active === false ? { active: false } : {})
     });
 
     res.json(customer);
@@ -293,13 +318,34 @@ exports.updateCustomer = async (req, res) => {
 // Delete customer (soft delete)
 exports.deleteCustomer = async (req, res) => {
   try {
-    const organizationId = req.organizationId || req.user?.organizationId;
+    const organizationId = req.authz?.tenant?.organizationId || req.organizationId || req.user?.organizationId;
     const customer = await Customer.findOne({
       where: { id: req.params.id, active: true, organizationId }
     });
 
     if (!customer) {
       return res.status(404).json({ error: 'Customer not found' });
+    }
+
+    const { CustomerCreditAccount } = require('../models');
+    const CustomerCreditService = require('../services/CustomerCreditService');
+    const creditAccount = await CustomerCreditAccount.findOne({
+      where: { customerId: customer.id, organizationId }
+    });
+    const outstandingSaleCount = await CustomerCreditService.countOutstandingCreditSales({
+      customerId: customer.id,
+      organizationId
+    });
+    const balanceCents = creditAccount ? Math.round(Number(creditAccount.currentBalance || 0) * 100) : 0;
+    if (balanceCents !== 0 || outstandingSaleCount > 0) {
+      return res.status(409).json({
+        error: 'Cannot delete customer while credit account balance is non-zero or open credit invoices exist.',
+        code: 'CUSTOMER_HAS_CREDIT_OBLIGATIONS',
+        details: {
+          currentBalance: balanceCents / 100,
+          outstandingSaleCount
+        }
+      });
     }
 
     await customer.update({ active: false });

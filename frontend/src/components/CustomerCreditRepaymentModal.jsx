@@ -50,17 +50,21 @@ export default function CustomerCreditRepaymentModal({
   if (!isOpen || !customer || !account) return null;
 
   const numericAmount = Number(amount);
+  const currentBalanceNum = Number(account.currentBalance || 0);
+  const outstandingDebt = Math.max(0, currentBalanceNum);
   const amountIsValid = /^\d+(\.\d{1,2})?$/.test(amount.trim()) &&
     Number.isFinite(numericAmount) &&
     numericAmount > 0 &&
-    numericAmount <= Number(account.currentBalance);
+    numericAmount <= 99999999.99;
+  const projectedBalance = amountIsValid ? Math.round((currentBalanceNum - numericAmount) * 100) / 100 : currentBalanceNum;
+  const projectedPrepaidAmount = amountIsValid && projectedBalance < 0 ? Math.abs(projectedBalance) : 0;
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');
 
     if (!amountIsValid) {
-      setError(`Enter an amount greater than zero and no more than ${formatCurrency(account.currentBalance)}.`);
+      setError('Enter a valid amount greater than zero.');
       return;
     }
 
@@ -121,7 +125,7 @@ export default function CustomerCreditRepaymentModal({
         variant="primary"
         leftIcon={BanknotesIcon}
         loading={isSubmitting}
-        disabled={!amountIsValid || isSubmitting || account.status !== 'active'}
+        disabled={!amountIsValid || isSubmitting}
       >
         Record Cash Payment
       </Button>
@@ -175,8 +179,22 @@ export default function CustomerCreditRepaymentModal({
               <div className="border-t border-dashed border-border-default pt-3">
                 <div className="flex justify-between items-baseline gap-4"><span className="font-semibold">Amount received</span><strong className="text-xl">{formatCurrency(receipt.amount)}</strong></div>
               </div>
-              <div className="flex justify-between gap-4"><span className="text-text-secondary">Balance before</span><span>{formatCurrency(receipt.previousBalance)}</span></div>
-              <div className="flex justify-between gap-4"><span className="text-text-secondary">Balance after</span><strong>{formatCurrency(receipt.newBalance)}</strong></div>
+              <div className="flex justify-between gap-4">
+                <span className="text-text-secondary">Balance before</span>
+                <span>
+                  {Number(receipt.previousBalance) < 0
+                    ? `${formatCurrency(Math.abs(receipt.previousBalance))} (Prepaid credit)`
+                    : formatCurrency(receipt.previousBalance)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-text-secondary">{Number(receipt.newBalance) < 0 ? 'Prepaid credit balance' : 'Balance after'}</span>
+                <strong className={Number(receipt.newBalance) < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}>
+                  {Number(receipt.newBalance) < 0
+                    ? `${formatCurrency(Math.abs(receipt.newBalance))} (Prepaid credit)`
+                    : formatCurrency(receipt.newBalance)}
+                </strong>
+              </div>
               {receipt.notes && <div className="border-t border-border-default pt-3"><p className="text-xs text-text-secondary">Notes</p><p className="mt-1 whitespace-pre-wrap">{receipt.notes}</p></div>}
             </div>
             <p className="border-t border-dashed border-border-default pt-3 text-center text-[11px] text-text-secondary">Thank you. Keep this receipt for your records.</p>
@@ -188,14 +206,16 @@ export default function CustomerCreditRepaymentModal({
             <div className="text-xs text-text-secondary">Customer</div>
             <div className="font-semibold text-text-primary">{customer.name}</div>
             <div className="mt-3 flex justify-between gap-3 text-sm">
-              <span className="text-text-secondary">Outstanding balance</span>
-              <strong className="font-mono text-text-primary">{formatCurrency(account.currentBalance)}</strong>
+              <span className="text-text-secondary">{currentBalanceNum < 0 ? 'Prepaid credit' : 'Outstanding balance'}</span>
+              <strong className={`font-mono ${currentBalanceNum < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-text-primary'}`}>
+                {currentBalanceNum < 0 ? formatCurrency(Math.abs(currentBalanceNum)) : formatCurrency(currentBalanceNum)}
+              </strong>
             </div>
           </div>
 
           {account.status !== 'active' && (
-            <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
-              This credit account is {account.status}. Cash repayments can only be recorded against active accounts.
+            <div role="status" className="rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-sm text-blue-800 dark:text-blue-200">
+              This credit account is {account.status}. Repayments are accepted to settle balances or add prepaid credit without changing the account status.
             </div>
           )}
 
@@ -206,7 +226,7 @@ export default function CustomerCreditRepaymentModal({
               type="number"
               inputMode="decimal"
               min="0.01"
-              max={Number(account.currentBalance)}
+              max="99999999.99"
               step="0.01"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
@@ -214,7 +234,11 @@ export default function CustomerCreditRepaymentModal({
               required
               className="w-full rounded-xl border border-border-default bg-surface px-3 py-3 text-lg font-semibold text-text-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
-            <p className="mt-1 text-xs text-text-secondary">The amount cannot exceed the current outstanding balance.</p>
+            <p className="mt-1 text-xs text-text-secondary">
+              {projectedPrepaidAmount > 0
+                ? `${formatCurrency(outstandingDebt)} clears debt and ${formatCurrency(projectedPrepaidAmount)} will be held as Prepaid credit.`
+                : 'Payments above the outstanding balance are held as customer Prepaid credit.'}
+            </p>
           </div>
 
           <div>
@@ -246,7 +270,7 @@ export default function CustomerCreditRepaymentModal({
           {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-700 dark:text-red-300">{error}</div>}
 
           <div className="rounded-lg bg-surface-2 px-3 py-2 text-xs text-text-secondary">
-            Payment method: <strong className="text-text-primary">Cash</strong>. This receipt will be recorded immediately; invoice allocation is not part of this step.
+            Payment method: <strong className="text-text-primary">Cash</strong>. This receipt reduces the balance immediately, allocates open invoices in FIFO order, and holds any excess as Prepaid credit.
           </div>
         </form>
       )}

@@ -89,6 +89,29 @@ Let `R` be the refund (or remaining unrefunded cancellation) amount in integer c
 
 ---
 
+## 6. Repayments, Prepayments, Lifecycle Guards & Validation Rules (Phase 3)
+
+### 6.1 Overpayment as Prepaid Credit (D2)
+- Cash (`POST /api/customers/:customerId/credit-account/repayments`) and verified M-Pesa C2B (`POST .../mpesa/:transactionId/claim`) repayments accept amounts above the current outstanding debt.
+- The portion up to `max(0, currentBalance)` clears outstanding receivables and the excess pushes `account.currentBalance` negative (labeled **Prepaid credit** in DTOs, receipts, UI, statements, and overview reports). Full verified M-Pesa amounts are claimed rather than leaving receipts stranded.
+- `availableCredit = max(0, creditLimit - currentBalance)` includes any prepaid credit, and `applyCreditSaleTransaction` automatically allocates unallocated completed repayments in FIFO order when a new credit invoice is created, keeping `sale.amountDue === CREDIT_SALE - REFUND_CREDIT - allocations`.
+
+### 6.2 Automatic FIFO Allocation & Manual Replay
+- Both cash and M-Pesa repayments execute FIFO invoice allocation inside the same database transaction across the actor's authorized active branches so settled invoices leave overdue ageing immediately.
+- `POST /api/customers/:customerId/credit-account/repayments/:paymentId/allocate` remains available and idempotent for unallocated leftovers (e.g., repayments recorded while another branch holds open invoices, or prepaid leftovers).
+
+### 6.3 Suspended/Closed/Deactivated Repayments & Customer Deletion Guards (D3 & D4)
+- Repayments (cash and M-Pesa) are accepted for `suspended` and `closed` accounts and deactivated customers (`customer.active === false`) without altering `account.status`; issuing new credit sales remains blocked (`CREDIT_ACCOUNT_SUSPENDED`, `CREDIT_ACCOUNT_CLOSED`, `CUSTOMER_INACTIVE`).
+- Closing an account (`status: 'closed'`) fails with `409 ACCOUNT_HAS_NON_ZERO_BALANCE` while `currentBalance !== 0` (positive debt or negative prepaid credit) or `outstandingSaleCount > 0`.
+- Soft-deleting or deactivating a customer (`DELETE /api/customers/:id`, `PUT /api/customers/:id` with `active: false`) fails with `409 CUSTOMER_HAS_CREDIT_OBLIGATIONS` while `currentBalance !== 0` or open credit invoices exist.
+
+### 6.4 Strict Validation & Primary-Key Ledger Ordering
+- `creditLimit` requires a non-negative decimal with at most 2 decimal places (`<= 99,999,999.99`, matching `DECIMAL(10,2)`), rejecting booleans, hex/scientific notation strings, and >2 decimals.
+- `paymentTermsDays` requires an integer `1..365` (`INVALID_PAYMENT_TERMS_DAYS`), editable via `PATCH`/`POST /api/customers/:customerId/credit-account/terms` (`credit.limit.manage`).
+- Customer credit statements order ledger entries strictly by primary key `id ASC` so `runningBalance` sequences remain exact even when timestamps collide.
+
+---
+
 ## 5. Defense-in-Depth Security Model & M-Pesa C2B Hardening
 
 1. **Application Layer**:

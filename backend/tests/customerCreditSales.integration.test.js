@@ -1235,7 +1235,42 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
     });
 
     it('records cash repayment through the authorized branch and safely replays the same request', async () => {
-      await accountA1.update({ currentBalance: 1000.00, status: 'active' });
+      const ts = `g2_${Date.now()}`;
+      const customerG2 = await Customer.create({
+        name: `Customer G2 ${ts}`,
+        email: `g2.${ts}@example.com`,
+        phone: '+254711888881',
+        organizationId: orgA.id,
+        shopId: shopA1.id,
+        active: true
+      });
+      const accountG2 = await CustomerCreditAccount.create({
+        organizationId: orgA.id,
+        customerId: customerG2.id,
+        originatingShopId: shopA1.id,
+        creditLimit: 50000.00,
+        currentBalance: 1000.00,
+        status: 'active',
+        paymentTermsDays: 30
+      });
+      const g2Invoice = await Sale.create({
+        invoiceNumber: `INV-G2-${ts}`,
+        receiptNumber: `R-G2-${ts.slice(-6)}`,
+        total: 1000.00,
+        amountPaid: 0.00,
+        amountDue: 1000.00,
+        paymentMethod: 'credit',
+        paymentAmount: 0.00,
+        paymentStatus: 'unpaid',
+        saleStatus: 'completed',
+        status: 'completed',
+        creditDueDate: new Date(Date.now() + 15 * 86400000),
+        creditApprovedBy: String(managerA1.id),
+        customerId: customerG2.id,
+        shopId: shopA1.id,
+        cashierName: 'Cashier A1'
+      });
+
       const token = managerToken();
       const idempotencyKey = `api-cash-repayment-${Date.now()}`;
       const payload = {
@@ -1248,7 +1283,7 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
       };
 
       const first = await request(app)
-        .post(`/api/customers/${customerA1.id}/credit-account/repayments`)
+        .post(`/api/customers/${customerG2.id}/credit-account/repayments`)
         .set('Authorization', token)
         .set('Idempotency-Key', idempotencyKey)
         .send(payload);
@@ -1267,11 +1302,12 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
       expect(savedPayment.organizationId).toBe(orgA.id);
       expect(savedPayment.shopId).toBe(shopA1.id);
       expect(savedPayment.paymentMethod).toBe('cash');
-      expect(Number(savedPayment.allocatedAmount)).toBe(0);
-      expect(Number(savedPayment.unallocatedAmount)).toBe(250);
+      expect(Number(savedPayment.allocatedAmount)).toBe(250);
+      expect(Number(savedPayment.unallocatedAmount)).toBe(0);
+      expect(Number((await Sale.findByPk(g2Invoice.id)).amountDue)).toBe(750);
 
       const replay = await request(app)
-        .post(`/api/customers/${customerA1.id}/credit-account/repayments`)
+        .post(`/api/customers/${customerG2.id}/credit-account/repayments`)
         .set('Authorization', token)
         .set('Idempotency-Key', idempotencyKey)
         .send(payload);
@@ -1280,12 +1316,15 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
       expect(replay.body.idempotent).toBe(true);
       expect(replay.body.receipt.paymentId).toBe(first.body.receipt.paymentId);
 
-      const freshAccount = await CustomerCreditAccount.findByPk(accountA1.id);
+      const freshAccount = await CustomerCreditAccount.findByPk(accountG2.id);
       expect(Number(freshAccount.currentBalance)).toBe(750);
-      expect(await CustomerCreditPayment.count({ where: { creditAccountId: accountA1.id } })).toBe(1);
+      expect(await CustomerCreditPayment.count({ where: { creditAccountId: accountG2.id } })).toBe(1);
       expect(await CustomerCreditLedgerEntry.count({
-        where: { creditAccountId: accountA1.id, entryType: 'REPAYMENT' }
+        where: { creditAccountId: accountG2.id, entryType: 'REPAYMENT' }
       })).toBe(1);
+
+      // Clean up temporary Gate 2 test invoice so Gate 6's exact Shop A1 open total invariant stays 2410.
+      await g2Invoice.update({ saleStatus: 'cancelled', status: 'cancelled' });
     });
 
     it('rejects cash repayment collection for a cashier without the dedicated permission', async () => {
@@ -1354,7 +1393,25 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
     });
 
     it('claims a confirmed C2B receipt and safely replays it without double reducing balance', async () => {
-      await accountA1.update({ currentBalance: 1000.00, status: 'active' });
+      const ts = `g4_${Date.now()}`;
+      const customerG4 = await Customer.create({
+        name: `Customer G4 ${ts}`,
+        email: `g4.${ts}@example.com`,
+        phone: '+254700000000',
+        organizationId: orgA.id,
+        shopId: shopA1.id,
+        active: true
+      });
+      const accountG4 = await CustomerCreditAccount.create({
+        organizationId: orgA.id,
+        customerId: customerG4.id,
+        originatingShopId: shopA1.id,
+        creditLimit: 50000.00,
+        currentBalance: 1000.00,
+        status: 'active',
+        paymentTermsDays: 30
+      });
+
       const transactionId = `API_MPESA_CREDIT_${Date.now()}`;
       const incoming = await MpesaIncomingPayment.create({
         transactionId,
@@ -1368,14 +1425,14 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
       });
 
       const lookup = await request(app)
-        .get(`/api/customers/${customerA1.id}/credit-account/repayments/mpesa/${transactionId}`)
+        .get(`/api/customers/${customerG4.id}/credit-account/repayments/mpesa/${transactionId}`)
         .set('Authorization', managerToken());
       expect(lookup.status).toBe(200);
       expect(lookup.body.payment.amount).toBe(250.5);
       expect(lookup.body.payment.transactionId).toBe(transactionId);
 
       const first = await request(app)
-        .post(`/api/customers/${customerA1.id}/credit-account/repayments/mpesa/${transactionId}/claim`)
+        .post(`/api/customers/${customerG4.id}/credit-account/repayments/mpesa/${transactionId}/claim`)
         .set('Authorization', managerToken())
         .send({ amount: 1, shopId: shopA2.id });
 
@@ -1390,14 +1447,14 @@ describe('Gate 1: Customer Credit Sales Query & Endpoint Integration Tests', () 
       expect(claimed.claimedByCreditPaymentId).toBe(first.body.receipt.paymentId);
 
       const replay = await request(app)
-        .post(`/api/customers/${customerA1.id}/credit-account/repayments/mpesa/${transactionId}/claim`)
+        .post(`/api/customers/${customerG4.id}/credit-account/repayments/mpesa/${transactionId}/claim`)
         .set('Authorization', managerToken())
         .send({});
 
       expect(replay.status).toBe(200);
       expect(replay.body.idempotent).toBe(true);
       expect(replay.body.receipt.paymentId).toBe(first.body.receipt.paymentId);
-      expect(Number((await CustomerCreditAccount.findByPk(accountA1.id)).currentBalance)).toBe(749.5);
+      expect(Number((await CustomerCreditAccount.findByPk(accountG4.id)).currentBalance)).toBe(749.5);
       expect(await CustomerCreditPayment.count({ where: { paymentReference: transactionId } })).toBe(1);
     });
 

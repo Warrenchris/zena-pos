@@ -98,6 +98,29 @@ router.post(
 );
 
 /**
+ * PATCH & POST /api/customers/:customerId/credit-account/terms
+ * Update customer credit payment terms (1..365 days) transactionally.
+ * Requires: 'credit.limit.manage' permission
+ */
+router.patch(
+  '/:customerId/credit-account/terms',
+  authorize({
+    permission: 'credit.limit.manage',
+    shopScope: 'current'
+  }),
+  customerCreditController.updatePaymentTerms
+);
+
+router.post(
+  '/:customerId/credit-account/terms',
+  authorize({
+    permission: 'credit.limit.manage',
+    shopScope: 'current'
+  }),
+  customerCreditController.updatePaymentTerms
+);
+
+/**
  * GET /api/customers/:customerId/credit-account/repayments
  * List repayment receipts within authorized branch scope.
  */

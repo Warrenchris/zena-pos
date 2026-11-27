@@ -29,6 +29,7 @@ jest.mock('../../services/api', () => ({
   },
   customersAPI: {
     getCreditAccount: jest.fn(),
+    updateCreditTerms: jest.fn(),
     getCreditSales: jest.fn(),
     getCreditStatement: jest.fn(),
     getCreditRepayments: jest.fn(),
@@ -603,5 +604,93 @@ describe('CustomerDetailsCard: Credit Account Overview & Invoices (Gate 1)', () 
     expect(await screen.findByText('INV-INVALID-DATE')).toBeInTheDocument();
     expect(screen.getByText('N/A')).toBeInTheDocument();
     expect(screen.queryByText('OVERDUE')).not.toBeInTheDocument();
+  });
+
+  it('displays negative credit balance as Prepaid Credit and supports editing payment terms', async () => {
+    customersAPI.getCreditAccount.mockResolvedValueOnce({
+      data: {
+        success: true,
+        account: {
+          ...mockCreditAccountActive,
+          currentBalance: -250.00,
+          availableCredit: 50250.00,
+          prepaidBalance: 250.00,
+          isPrepaid: true
+        }
+      }
+    });
+    customersAPI.updateCreditTerms.mockResolvedValueOnce({
+      data: {
+        success: true,
+        account: {
+          ...mockCreditAccountActive,
+          currentBalance: -250.00,
+          availableCredit: 50250.00,
+          paymentTermsDays: 45
+        }
+      }
+    });
+
+    render(<CustomerDetailsCard customer={mockCustomer} onClose={jest.fn()} initialTab="credit" />);
+
+    expect(await screen.findByText('Prepaid Credit')).toBeInTheDocument();
+    expect(screen.getByText(/Prepaid: KES 250.00/i)).toBeInTheDocument();
+    expect(screen.getByText('KES 50,250.00')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const termsInput = screen.getByLabelText(/Payment terms days/i);
+    fireEvent.change(termsInput, { target: { value: '45' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(customersAPI.updateCreditTerms).toHaveBeenCalledWith(42, { paymentTermsDays: 45 });
+    });
+    expect(await screen.findByText(/45 days/)).toBeInTheDocument();
+  });
+
+  it('allows cash repayment and overpayment into Prepaid credit on a suspended account', async () => {
+    customersAPI.getCreditAccount.mockResolvedValueOnce({
+      data: {
+        success: true,
+        account: {
+          ...mockCreditAccountActive,
+          status: 'suspended',
+          currentBalance: 500.00
+        }
+      }
+    });
+    customersAPI.recordCreditRepayment.mockResolvedValueOnce({
+      data: {
+        success: true,
+        receipt: {
+          receiptNumber: 'CRP-9099',
+          paymentId: 9099,
+          customerId: 42,
+          customerName: 'Grace Muthoni',
+          amount: 800,
+          paymentMethod: 'cash',
+          paidAt: '2026-11-26T10:00:00.000Z',
+          status: 'completed'
+        },
+        previousBalance: 500,
+        newBalance: -300
+      }
+    });
+
+    render(<CustomerDetailsCard customer={mockCustomer} onClose={jest.fn()} initialTab="credit" />);
+
+    const cashBtn = await screen.findByRole('button', { name: /Record Cash Repayment/i });
+    fireEvent.click(cashBtn);
+
+    expect(screen.getByText(/This credit account is suspended\. Repayments are accepted/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Amount received/i), { target: { value: '800.00' } });
+    expect(screen.getByText(/KES 300\.00 will be held as Prepaid credit/i)).toBeInTheDocument();
+
+    const submitBtn = screen.getByRole('button', { name: /Record Cash Payment/i });
+    expect(submitBtn).toBeEnabled();
+    fireEvent.click(submitBtn);
+
+    expect(await screen.findByText('CRP-9099')).toBeInTheDocument();
+    expect(screen.getByText(/KES 300\.00 \(Prepaid credit\)/i)).toBeInTheDocument();
   });
 });

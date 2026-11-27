@@ -654,6 +654,9 @@ class CustomerCreditController {
           paymentId: result.payment.id,
           customerId,
           amount: Number(result.payment.amount),
+          allocatedAmount: Number(result.payment.allocatedAmount || 0),
+          unallocatedAmount: Number(result.payment.unallocatedAmount || 0),
+          prepaymentAmount: Number(result.payment.metadata?.prepaymentAmount || 0),
           paymentMethod: 'mpesa',
           paymentReference: result.payment.paymentReference,
           paidAt: result.payment.paidAt,
@@ -662,6 +665,7 @@ class CustomerCreditController {
         },
         previousBalance: result.previousBalance,
         newBalance: result.newBalance,
+        allocation: result.allocation || null,
         account: result.account
       });
     } catch (err) {
@@ -704,12 +708,23 @@ class CustomerCreditController {
         where: { id: customerId, organizationId }
       });
       CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
-      CustomerCreditValidationService.validateCustomerEligibleForCredit(customer);
+      CustomerCreditValidationService.validateCustomerEligibleForCredit(customer, 'repayment');
+
+      const isOwner = Boolean(req.authz?.tenant?.isOwner || req.user?.orgRole === 'owner');
+      let authorizedShopIds = [shopId];
+      if (isOwner) {
+        const { Shop } = require('../models');
+        const shops = await Shop.findAll({ where: { organizationId, active: true }, attributes: ['id'] });
+        authorizedShopIds = shops.map(shop => Number(shop.id));
+      } else if (Array.isArray(req.authz?.scope?.accessibleShopIds) && req.authz.scope.accessibleShopIds.length > 0) {
+        authorizedShopIds = req.authz.scope.accessibleShopIds.map(Number);
+      }
 
       const result = await CustomerCreditService.recordCashRepayment({
         customerId,
         organizationId,
         shopId,
+        authorizedShopIds,
         amount: body.amount,
         idempotencyKey: req.get('Idempotency-Key'),
         paymentReference: body.paymentReference,
@@ -727,6 +742,9 @@ class CustomerCreditController {
           customerId,
           customerName: customer.name,
           amount: Number(payment.amount),
+          allocatedAmount: Number(payment.allocatedAmount || 0),
+          unallocatedAmount: Number(payment.unallocatedAmount || 0),
+          prepaymentAmount: Number(payment.metadata?.prepaymentAmount || 0),
           paymentMethod: 'cash',
           paymentReference: payment.paymentReference || null,
           paidAt: payment.paidAt,
@@ -735,6 +753,7 @@ class CustomerCreditController {
         },
         previousBalance: result.previousBalance,
         newBalance: result.newBalance,
+        allocation: result.allocation || null,
         account: result.account
       });
     } catch (err) {
@@ -797,6 +816,51 @@ class CustomerCreditController {
       }
       return res.status(statusCode).json({
         error: err.message || 'Failed to update credit account status',
+        code: err.code || 'SERVER_ERROR'
+      });
+    }
+  }
+
+  /**
+   * PATCH / POST /api/customers/:customerId/credit-account/terms
+   *
+   * Updates customer credit paymentTermsDays (1..365) with audit attribution.
+   */
+  static async updatePaymentTerms(req, res) {
+    try {
+      const customerId = CustomerCreditController.parseCustomerId(req);
+      const organizationId = req.authz.tenant.organizationId;
+      const shopId = req.authz.scope.activeShopId || req.shopId;
+      const actor = CustomerCreditController.resolveActor(req);
+
+      const { paymentTermsDays, reason } = req.body || {};
+
+      const customer = await Customer.findOne({
+        where: { id: customerId, organizationId }
+      });
+      CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
+
+      const updatedAccount = await CustomerCreditService.updatePaymentTerms({
+        customerId,
+        organizationId,
+        shopId,
+        paymentTermsDays,
+        reason,
+        actor
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: 'Payment terms updated successfully',
+        account: updatedAccount
+      });
+    } catch (err) {
+      const statusCode = err.statusCode || 500;
+      if (statusCode >= 500) {
+        logger.error('[CustomerCreditController.updatePaymentTerms] Error:', err);
+      }
+      return res.status(statusCode).json({
+        error: err.message || 'Failed to update payment terms',
         code: err.code || 'SERVER_ERROR'
       });
     }

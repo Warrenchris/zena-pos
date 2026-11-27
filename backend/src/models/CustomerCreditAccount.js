@@ -44,9 +44,9 @@ const CustomerCreditAccount = sequelize.define('CustomerCreditAccount', {
   availableCredit: {
     type: DataTypes.VIRTUAL,
     get() {
-      const limit = parseFloat(this.creditLimit || 0);
-      const balance = parseFloat(this.currentBalance || 0);
-      return Math.max(0, Math.round((limit - balance) * 100) / 100);
+      const limitCents = Math.round(parseFloat(this.creditLimit || 0) * 100);
+      const balanceCents = Math.round(parseFloat(this.currentBalance || 0) * 100);
+      return Math.max(0, limitCents - balanceCents) / 100;
     }
   },
   status: {

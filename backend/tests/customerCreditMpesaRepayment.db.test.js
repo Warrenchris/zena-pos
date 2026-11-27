@@ -161,14 +161,17 @@ describe('Gate 4: verified C2B M-Pesa credit repayments', () => {
     expect(await CustomerCreditPayment.count({ where: { paymentReference: incoming.transactionId } })).toBe(0);
   });
 
-  it('rejects a confirmed amount greater than the outstanding account balance', async () => {
-    const incoming = await createIncoming({ amount: '2000.01' });
-    await expect(claim(incoming)).rejects.toMatchObject({
-      statusCode: 400,
-      code: 'REPAYMENT_EXCEEDS_BALANCE'
-    });
-    expect(Number((await CustomerCreditAccount.findByPk(account.id)).currentBalance)).toBe(2000);
-    expect((await MpesaIncomingPayment.findByPk(incoming.id)).status).toBe('unclaimed');
+  it('accepts a confirmed M-Pesa amount greater than the outstanding balance as Prepaid credit', async () => {
+    const incoming = await createIncoming({ amount: '2500.00' });
+    const res = await claim(incoming);
+    expect(res.success).toBe(true);
+    expect(res.previousBalance).toBe(2000);
+    expect(res.newBalance).toBe(-500);
+    expect(res.account.prepaidBalance).toBe(500);
+    expect(res.account.isPrepaid).toBe(true);
+    expect(Number(res.payment.unallocatedAmount)).toBe(2500);
+    expect(Number((await CustomerCreditAccount.findByPk(account.id)).currentBalance)).toBe(-500);
+    expect((await MpesaIncomingPayment.findByPk(incoming.id)).status).toBe('claimed');
   });
 
   it('rolls back payment, ledger, account and incoming-claim changes when audit logging fails', async () => {

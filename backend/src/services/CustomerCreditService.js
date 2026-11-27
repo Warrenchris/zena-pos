@@ -257,11 +257,15 @@ class CustomerCreditService {
   static formatAccountDTO(account, outstandingSaleCount = 0) {
     if (!account) return null;
 
-    const creditLimit = parseFloat(account.creditLimit || 0);
-    const currentBalance = parseFloat(account.currentBalance || 0);
+    const creditLimitCents = Math.round(parseFloat(account.creditLimit || 0) * 100);
+    const currentBalanceCents = Math.round(parseFloat(account.currentBalance || 0) * 100);
+    const creditLimit = creditLimitCents / 100;
+    const currentBalance = currentBalanceCents / 100;
     const availableCredit = account.availableCredit !== undefined
       ? account.availableCredit
-      : Math.max(0, Math.round((creditLimit - currentBalance) * 100) / 100);
+      : Math.max(0, creditLimitCents - currentBalanceCents) / 100;
+    const isPrepaid = currentBalanceCents < 0;
+    const prepaidBalance = isPrepaid ? Math.abs(currentBalanceCents) / 100 : 0;
 
     return {
       id: account.id,
@@ -271,6 +275,9 @@ class CustomerCreditService {
       creditLimit,
       currentBalance,
       availableCredit,
+      prepaidBalance,
+      isPrepaid,
+      balanceLabel: isPrepaid ? 'Prepaid credit' : 'Outstanding balance',
       status: account.status,
       paymentTermsDays: account.paymentTermsDays,
       outstandingSaleCount,
@@ -376,8 +383,9 @@ class CustomerCreditService {
     CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
     CustomerCreditValidationService.validateCustomerEligibleForCredit(customer);
 
-    // Validate initial credit limit
+    // Validate initial credit limit and payment terms (1..365 days)
     const validLimit = CustomerCreditValidationService.validateCreditLimitAmount(creditLimit);
+    const validTermsDays = CustomerCreditValidationService.validatePaymentTermsDays(paymentTermsDays);
 
     const runCreation = async (t) => {
       const newAccount = await CustomerCreditAccount.create({
@@ -387,7 +395,7 @@ class CustomerCreditService {
         creditLimit: validLimit,
         currentBalance: 0.00,
         status: 'active',
-        paymentTermsDays: Number(paymentTermsDays) || 30,
+        paymentTermsDays: validTermsDays,
         notes: notes ? String(notes).trim() : null,
         metadata: {
           createdVia: 'api',
@@ -634,6 +642,30 @@ class CustomerCreditService {
         throw err;
       }
 
+      const outstandingSaleCount = await this.countOutstandingCreditSales({
+        customerId,
+        organizationId,
+        transaction: t
+      });
+
+      if (status === 'closed') {
+        const currentBalanceCents = parseMonetaryToCents(account.currentBalance, 'Current account balance');
+        if (currentBalanceCents !== 0 || outstandingSaleCount > 0) {
+          const err = new Error(
+            currentBalanceCents < 0
+              ? 'Cannot close credit account while customer holds a prepaid credit balance.'
+              : 'Cannot close credit account while outstanding balance is non-zero or open credit invoices exist.'
+          );
+          err.statusCode = 409;
+          err.code = 'ACCOUNT_HAS_NON_ZERO_BALANCE';
+          err.details = {
+            currentBalance: toCurrency(currentBalanceCents),
+            outstandingSaleCount
+          };
+          throw err;
+        }
+      }
+
       const previousStatus = account.status;
       account.status = status;
 
@@ -679,7 +711,7 @@ class CustomerCreditService {
       }
       await ActivityLog.create(logData, { transaction: t });
 
-      return CustomerCreditService.formatAccountDTO(account, 0);
+      return CustomerCreditService.formatAccountDTO(account, outstandingSaleCount);
     };
 
     if (externalTx) {
@@ -687,6 +719,104 @@ class CustomerCreditService {
     } else {
       return sequelize.transaction(executeStatusUpdate);
     }
+  }
+
+  /**
+   * Transactionally updates paymentTermsDays (1..365) with pessimistic locking and audit logging.
+   */
+  static async updatePaymentTerms({
+    customerId,
+    organizationId,
+    shopId = null,
+    paymentTermsDays,
+    reason = null,
+    actor = null,
+    transaction: externalTx = null
+  }) {
+    const validTermsDays = CustomerCreditValidationService.validatePaymentTermsDays(paymentTermsDays);
+
+    const executeTermsUpdate = async (t) => {
+      const account = await CustomerCreditAccount.findOne({
+        where: { customerId, organizationId },
+        lock: t.LOCK.UPDATE,
+        transaction: t
+      });
+
+      if (!account) {
+        const err = new Error('Credit account not found');
+        err.statusCode = 404;
+        err.code = 'CREDIT_ACCOUNT_NOT_FOUND';
+        throw err;
+      }
+
+      CustomerCreditValidationService.validateAccountOwnership(account, organizationId, customerId);
+      CustomerCreditValidationService.validateAccountStatus(account, 'modify_limit');
+
+      const previousTermsDays = Number(account.paymentTermsDays || 30);
+      const preservedBalance = account.currentBalance;
+      account.paymentTermsDays = validTermsDays;
+
+      const existingMeta = account.metadata || {};
+      const auditEntry = {
+        previousTermsDays,
+        newTermsDays: validTermsDays,
+        changedAt: new Date().toISOString(),
+        changedBy: actor ? actor.id : null,
+        changedByType: actor && actor.isEmployee ? 'employee' : 'user',
+        reason: reason ? String(reason).trim() : null
+      };
+      const termsHistory = Array.isArray(existingMeta.termsAuditHistory)
+        ? [...existingMeta.termsAuditHistory, auditEntry]
+        : [auditEntry];
+      account.metadata = {
+        ...existingMeta,
+        termsAuditHistory: termsHistory,
+        lastTermsUpdatedAt: auditEntry.changedAt
+      };
+
+      await account.save({ transaction: t });
+
+      if (account.currentBalance !== preservedBalance) {
+        throw new Error('CRITICAL INVARIANT VIOLATION: currentBalance was mutated during payment terms update.');
+      }
+
+      const logShopId = shopId || account.originatingShopId;
+      if (!logShopId) {
+        const error = new Error('Branch context (shopId) is required for audit attribution during payment terms update.');
+        error.statusCode = 400;
+        error.code = 'AUDIT_BRANCH_REQUIRED';
+        throw error;
+      }
+
+      const logData = {
+        shopId: logShopId,
+        action: 'CUSTOMER_CREDIT_TERMS_UPDATED',
+        entity: 'CustomerCreditAccount',
+        entityId: String(account.id),
+        details: `Credit payment terms updated from ${previousTermsDays} days to ${validTermsDays} days. Reason: ${auditEntry.reason || 'None provided'}`
+      };
+      if (actor && actor.isEmployee) {
+        logData.performedByEmployee = actor.id;
+        logData.userId = null;
+      } else {
+        logData.userId = actor ? actor.id : null;
+        logData.performedByEmployee = null;
+      }
+      await ActivityLog.create(logData, { transaction: t });
+
+      const outstandingSaleCount = await this.countOutstandingCreditSales({
+        customerId,
+        organizationId,
+        transaction: t
+      });
+
+      return CustomerCreditService.formatAccountDTO(account, outstandingSaleCount);
+    };
+
+    if (externalTx) {
+      return executeTermsUpdate(externalTx);
+    }
+    return sequelize.transaction(executeTermsUpdate);
   }
 
   /**
@@ -1121,12 +1251,95 @@ class CustomerCreditService {
     }
     await ActivityLog.create(logData, { transaction });
 
+    // D2: If the customer held prepaid credit (currentBalanceCents < 0) before this sale,
+    // automatically allocate unallocated completed repayments in FIFO order against this invoice
+    // so invoice amountDue/amountPaid stay in exact lockstep with the ledger balance.
+    let prepaidAppliedCents = 0;
+    if (currentBalanceCents < 0) {
+      let saleDueCents = parseMonetaryToCents(dbSale.amountDue, 'Sale amount due');
+      let salePaidCents = parseMonetaryToCents(dbSale.amountPaid, 'Sale amount paid');
+      let remainingPrepaidBudgetCents = Math.min(-currentBalanceCents, saleDueCents);
+
+      if (remainingPrepaidBudgetCents > 0) {
+        const prepaidPayments = await CustomerCreditPayment.findAll({
+          where: {
+            organizationId,
+            customerId,
+            creditAccountId: account.id,
+            status: 'completed',
+            unallocatedAmount: { [Op.gt]: 0 }
+          },
+          order: [['paidAt', 'ASC'], ['id', 'ASC']],
+          lock: transaction.LOCK.UPDATE,
+          transaction
+        });
+
+        for (const pmt of prepaidPayments) {
+          if (remainingPrepaidBudgetCents <= 0 || saleDueCents <= 0) break;
+          const unallocCents = parseMonetaryToCents(pmt.unallocatedAmount, 'Prepayment unallocated amount');
+          const allocCents = parseMonetaryToCents(pmt.allocatedAmount, 'Prepayment allocated amount');
+          if (unallocCents <= 0) continue;
+
+          const consumeCents = Math.min(remainingPrepaidBudgetCents, unallocCents, saleDueCents);
+          await CustomerCreditPaymentAllocation.create({
+            paymentId: pmt.id,
+            saleId: dbSale.id,
+            creditAccountId: account.id,
+            allocatedAmount: toCurrency(consumeCents),
+            notes: 'Automatic prepaid credit application at checkout'
+          }, { transaction });
+
+          pmt.allocatedAmount = toCurrency(allocCents + consumeCents);
+          pmt.unallocatedAmount = toCurrency(unallocCents - consumeCents);
+          await pmt.save({ transaction, fields: ['allocatedAmount', 'unallocatedAmount', 'updatedAt'] });
+
+          saleDueCents -= consumeCents;
+          salePaidCents += consumeCents;
+          remainingPrepaidBudgetCents -= consumeCents;
+          prepaidAppliedCents += consumeCents;
+        }
+
+        if (prepaidAppliedCents > 0) {
+          dbSale.amountPaid = toCurrency(salePaidCents);
+          dbSale.amountDue = toCurrency(saleDueCents);
+          dbSale.paymentStatus = saleDueCents === 0
+            ? 'completed'
+            : (salePaidCents > 0 ? 'partially_paid' : 'unpaid');
+          await dbSale.save({ transaction, fields: ['amountPaid', 'amountDue', 'paymentStatus', 'updatedAt'] });
+
+          if (sale && typeof sale.set === 'function') {
+            sale.set({
+              amountPaid: dbSale.amountPaid,
+              amountDue: dbSale.amountDue,
+              paymentStatus: dbSale.paymentStatus
+            }, { raw: true });
+            if (typeof sale.changed === 'function') {
+              sale.changed('amountPaid', false);
+              sale.changed('amountDue', false);
+              sale.changed('paymentStatus', false);
+            }
+          }
+
+          await ActivityLog.create({
+            shopId,
+            userId: actor && !actor.isEmployee ? actor.id : null,
+            performedByEmployee: actor && actor.isEmployee ? actor.id : null,
+            action: 'CUSTOMER_CREDIT_PREPAYMENT_APPLIED',
+            entity: 'Sale',
+            entityId: String(dbSale.id),
+            details: `Applied ${toCurrency(prepaidAppliedCents).toFixed(2)} of customer prepaid credit to invoice ${dbSale.invoiceNumber || dbSale.id}. Remaining invoice amountDue: ${toCurrency(saleDueCents).toFixed(2)}.`
+          }, { transaction });
+        }
+      }
+    }
+
     return {
       success: true,
       account: CustomerCreditService.formatAccountDTO(account),
       ledgerEntry,
       creditDueDate: calculatedDueDate,
       creditAmount: toCurrency(creditAmountCents),
+      prepaidApplied: toCurrency(prepaidAppliedCents),
       previousBalance: toCurrency(currentBalanceCents),
       newBalance: toCurrency(newBalanceCents),
       idempotent: false
@@ -1556,6 +1769,7 @@ class CustomerCreditService {
     customerId,
     organizationId,
     shopId,
+    authorizedShopIds = null,
     amount,
     idempotencyKey,
     paymentReference = null,
@@ -1687,7 +1901,7 @@ class CustomerCreditService {
         transaction
       });
       CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
-      CustomerCreditValidationService.validateCustomerEligibleForCredit(customer);
+      CustomerCreditValidationService.validateCustomerEligibleForCredit(customer, 'repayment');
 
       const shop = await Shop.findOne({
         where: { id: shopId, organizationId, active: true },
@@ -1702,17 +1916,8 @@ class CustomerCreditService {
         transaction
       });
       CustomerCreditValidationService.validateAccountOwnership(account, organizationId, customerId);
-
-      if (account.status !== 'active') {
-        const err = new Error('Cash repayments can only be recorded against an active credit account.');
-        err.statusCode = 400;
-        err.code = account.status === 'suspended'
-          ? 'CREDIT_ACCOUNT_SUSPENDED'
-          : account.status === 'closed'
-            ? 'CREDIT_ACCOUNT_CLOSED'
-            : 'CREDIT_ACCOUNT_NOT_ACTIVE';
-        throw err;
-      }
+      // D3: Repayments are permitted across active, suspended, and closed accounts without mutating status.
+      CustomerCreditValidationService.validateAccountStatus(account, 'repayment');
 
       // A concurrent request may have committed while this transaction waited on the account lock.
       const replayAfterLock = await CustomerCreditPayment.findOne({
@@ -1724,21 +1929,13 @@ class CustomerCreditService {
         return buildReplayResult(replayAfterLock, transaction);
       }
 
+      // D2: Overpayment on repayment is accepted; portion up to outstanding balance clears debt,
+      // and any excess is recorded as customer PREPAYMENT (negative currentBalance).
       const previousBalanceCents = parseMonetaryToCents(account.currentBalance, 'Current account balance');
-      if (amountCents > previousBalanceCents) {
-        const err = new Error(
-          `Repayment amount (${toCurrency(amountCents).toFixed(2)}) exceeds the outstanding account balance (${toCurrency(previousBalanceCents).toFixed(2)}).`
-        );
-        err.statusCode = 400;
-        err.code = 'REPAYMENT_EXCEEDS_BALANCE';
-        err.details = {
-          requested: toCurrency(amountCents),
-          outstandingBalance: toCurrency(previousBalanceCents)
-        };
-        throw err;
-      }
-
+      const debtClearedCents = Math.min(amountCents, Math.max(0, previousBalanceCents));
+      const prepaymentCents = amountCents - debtClearedCents;
       const newBalanceCents = previousBalanceCents - amountCents;
+
       const payment = await CustomerCreditPayment.create({
         organizationId,
         shopId,
@@ -1757,6 +1954,9 @@ class CustomerCreditService {
           source: 'customer_credit_repayment',
           requestHash,
           paymentMethod: 'cash',
+          debtClearedAmount: toCurrency(debtClearedCents),
+          prepaymentAmount: toCurrency(prepaymentCents),
+          hasPrepayment: prepaymentCents > 0,
           previousBalance: toCurrency(previousBalanceCents),
           newBalance: toCurrency(newBalanceCents)
         },
@@ -1769,6 +1969,9 @@ class CustomerCreditService {
       await account.save({ transaction });
 
       const receiptNumber = `CRP-${payment.id}`;
+      const defaultLedgerNote = prepaymentCents > 0
+        ? `Cash repayment received (${receiptNumber}) — includes Prepaid credit of ${toCurrency(prepaymentCents).toFixed(2)}`
+        : `Cash repayment received (${receiptNumber})`;
       const ledgerEntry = await CustomerCreditLedgerEntry.create({
         creditAccountId: account.id,
         organizationId,
@@ -1784,12 +1987,15 @@ class CustomerCreditService {
         idempotencyKey: ledgerIdempotencyKey,
         reference: normalizedReference || receiptNumber,
         dueDate: null,
-        notes: normalizedNotes || `Cash repayment received (${receiptNumber})`,
+        notes: normalizedNotes || defaultLedgerNote,
         metadata: {
           paymentId: payment.id,
           receiptNumber,
           paymentMethod: 'cash',
           amount: toCurrency(amountCents),
+          debtClearedAmount: toCurrency(debtClearedCents),
+          prepaymentAmount: toCurrency(prepaymentCents),
+          hasPrepayment: prepaymentCents > 0,
           previousBalance: toCurrency(previousBalanceCents),
           newBalance: toCurrency(newBalanceCents)
         },
@@ -1802,7 +2008,8 @@ class CustomerCreditService {
         action: 'CUSTOMER_CREDIT_REPAYMENT_RECORDED',
         entity: 'CustomerCreditPayment',
         entityId: String(payment.id),
-        details: `Cash repayment of ${toCurrency(amountCents).toFixed(2)} recorded for customer ${customerId}. Balance reduced from ${toCurrency(previousBalanceCents).toFixed(2)} to ${toCurrency(newBalanceCents).toFixed(2)}.`
+        details: `Cash repayment of ${toCurrency(amountCents).toFixed(2)} recorded for customer ${customerId}. Balance moved from ${toCurrency(previousBalanceCents).toFixed(2)} to ${toCurrency(newBalanceCents).toFixed(2)}` +
+          (prepaymentCents > 0 ? ` (Prepaid credit: ${toCurrency(prepaymentCents).toFixed(2)}).` : '.')
       };
       if (actor && actor.isEmployee) {
         logData.performedByEmployee = actor.id;
@@ -1812,6 +2019,21 @@ class CustomerCreditService {
         logData.performedByEmployee = null;
       }
       await ActivityLog.create(logData, { transaction });
+
+      // Phase 3 Automatic FIFO Allocation across authorized branches so settled invoices stop ageing immediately
+      const effectiveShopIds = Array.isArray(authorizedShopIds) && authorizedShopIds.length > 0
+        ? authorizedShopIds
+        : [shopId];
+      const allocationResult = await this._allocatePaymentFIFOInTransaction({
+        account,
+        payment,
+        customerId,
+        organizationId,
+        authorizedShopIds: effectiveShopIds,
+        actor,
+        notes: 'Automatic FIFO allocation on cash repayment',
+        transaction
+      });
 
       const outstandingSaleCount = await this.countOutstandingCreditSales({
         customerId,
@@ -1823,6 +2045,7 @@ class CustomerCreditService {
         success: true,
         payment,
         ledgerEntry,
+        allocation: allocationResult,
         account: this.formatAccountDTO(account, outstandingSaleCount),
         previousBalance: toCurrency(previousBalanceCents),
         newBalance: toCurrency(newBalanceCents),
@@ -2127,11 +2350,16 @@ class CustomerCreditService {
               err.code = 'REPAYMENT_REPLAY_INCOMPLETE';
               throw err;
             }
+            const outstandingSaleCount = await this.countOutstandingCreditSales({
+              customerId,
+              organizationId,
+              transaction
+            });
             return {
               success: true,
               payment: existing,
               ledgerEntry,
-              account: this.formatAccountDTO(account),
+              account: this.formatAccountDTO(account, outstandingSaleCount),
               previousBalance: Number(ledgerEntry.previousBalance),
               newBalance: Number(ledgerEntry.runningBalance),
               idempotent: true
@@ -2156,7 +2384,7 @@ class CustomerCreditService {
         transaction
       });
       CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
-      CustomerCreditValidationService.validateCustomerEligibleForCredit(customer);
+      CustomerCreditValidationService.validateCustomerEligibleForCredit(customer, 'repayment');
 
       // Phase 2 claim hardening: verify incoming MSISDN matches customer phone, or require an explicit manager override reason
       const rawSenderMsisdn = mpesaService.extractIncomingMsisdn(incoming);
@@ -2188,22 +2416,14 @@ class CustomerCreditService {
         lock: transaction.LOCK.UPDATE
       });
       CustomerCreditValidationService.validateAccountOwnership(account, organizationId, customerId);
-      if (account.status !== 'active') {
-        const err = new Error('M-Pesa repayments can only be claimed against an active credit account.');
-        err.statusCode = 400;
-        err.code = account.status === 'suspended' ? 'CREDIT_ACCOUNT_SUSPENDED'
-          : account.status === 'closed' ? 'CREDIT_ACCOUNT_CLOSED' : 'CREDIT_ACCOUNT_NOT_ACTIVE';
-        throw err;
-      }
+      // D3: Claiming M-Pesa repayments is permitted across active, suspended, and closed accounts without mutating status.
+      CustomerCreditValidationService.validateAccountStatus(account, 'repayment');
 
+      // D2: Claim the full M-Pesa receipt; portion up to outstanding balance clears debt,
+      // and any excess is recorded as customer PREPAYMENT (negative currentBalance).
       const previousBalanceCents = parseMonetaryToCents(account.currentBalance, 'Current account balance');
-      if (amountCents > previousBalanceCents) {
-        const err = new Error('Confirmed M-Pesa amount exceeds the outstanding customer credit balance.');
-        err.statusCode = 400;
-        err.code = 'REPAYMENT_EXCEEDS_BALANCE';
-        err.details = { confirmedAmount: amountCents / 100, outstandingBalance: previousBalanceCents / 100 };
-        throw err;
-      }
+      const debtClearedCents = Math.min(amountCents, Math.max(0, previousBalanceCents));
+      const prepaymentCents = amountCents - debtClearedCents;
       const newBalanceCents = previousBalanceCents - amountCents;
       const payment = await CustomerCreditPayment.create({
         organizationId,
@@ -2251,6 +2471,9 @@ class CustomerCreditService {
           msisdnMatched: msisdnMatch.matched,
           msisdnMatchMode: msisdnMatch.mode,
           managerOverrideReason: !msisdnMatch.matched ? normalizedOverrideReason : null,
+          debtClearedAmount: debtClearedCents / 100,
+          prepaymentAmount: prepaymentCents / 100,
+          hasPrepayment: prepaymentCents > 0,
           previousBalance: previousBalanceCents / 100,
           newBalance: newBalanceCents / 100
         },
@@ -2260,6 +2483,17 @@ class CustomerCreditService {
 
       account.currentBalance = (newBalanceCents / 100).toFixed(2);
       await account.save({ transaction });
+
+      const defaultMpesaNote = (() => {
+        let base = `M-Pesa repayment received (Receipt: ${receipt})`;
+        if (prepaymentCents > 0) {
+          base += ` — includes Prepaid credit of ${(prepaymentCents / 100).toFixed(2)}`;
+        }
+        if (!msisdnMatch.matched) {
+          base += ` [Manager override: ${normalizedOverrideReason}]`;
+        }
+        return base;
+      })();
 
       const ledgerEntry = await CustomerCreditLedgerEntry.create({
         creditAccountId: account.id,
@@ -2276,11 +2510,7 @@ class CustomerCreditService {
         idempotencyKey: ledgerIdempotencyKey,
         reference: receipt,
         dueDate: null,
-        notes: normalizedNotes || (
-          !msisdnMatch.matched
-            ? `M-Pesa repayment received (Receipt: ${receipt}) [Manager override: ${normalizedOverrideReason}]`
-            : `M-Pesa repayment received (Receipt: ${receipt})`
-        ),
+        notes: normalizedNotes || defaultMpesaNote,
         metadata: {
           paymentId: payment.id,
           paymentMethod: 'mpesa',
@@ -2290,6 +2520,9 @@ class CustomerCreditService {
           msisdnMatchMode: msisdnMatch.mode,
           managerOverrideReason: !msisdnMatch.matched ? normalizedOverrideReason : null,
           amount: amountCents / 100,
+          debtClearedAmount: debtClearedCents / 100,
+          prepaymentAmount: prepaymentCents / 100,
+          hasPrepayment: prepaymentCents > 0,
           previousBalance: previousBalanceCents / 100,
           newBalance: newBalanceCents / 100
         },
@@ -2307,7 +2540,8 @@ class CustomerCreditService {
         action: 'CUSTOMER_CREDIT_MPESA_REPAYMENT_RECORDED',
         entity: 'CustomerCreditPayment',
         entityId: String(payment.id),
-        details: `Confirmed M-Pesa repayment ${receipt} of ${(amountCents / 100).toFixed(2)} recorded for customer ${customerId}. Balance reduced from ${(previousBalanceCents / 100).toFixed(2)} to ${(newBalanceCents / 100).toFixed(2)}.` +
+        details: `Confirmed M-Pesa repayment ${receipt} of ${(amountCents / 100).toFixed(2)} recorded for customer ${customerId}. Balance moved from ${(previousBalanceCents / 100).toFixed(2)} to ${(newBalanceCents / 100).toFixed(2)}.` +
+          (prepaymentCents > 0 ? ` [Prepaid credit: ${(prepaymentCents / 100).toFixed(2)}]` : '') +
           (!msisdnMatch.matched ? ` [Manager MSISDN override: ${normalizedOverrideReason}]` : '')
       };
       if (actor?.isEmployee) {
@@ -2319,6 +2553,18 @@ class CustomerCreditService {
       }
       await ActivityLog.create(logData, { transaction });
 
+      // Phase 3 Automatic FIFO Allocation across authorized branches
+      const allocationResult = await this._allocatePaymentFIFOInTransaction({
+        account,
+        payment,
+        customerId,
+        organizationId,
+        authorizedShopIds: shopIds,
+        actor,
+        notes: 'Automatic FIFO allocation on M-Pesa repayment',
+        transaction
+      });
+
       const outstandingSaleCount = await this.countOutstandingCreditSales({
         customerId,
         organizationId,
@@ -2328,6 +2574,7 @@ class CustomerCreditService {
         success: true,
         payment,
         ledgerEntry,
+        allocation: allocationResult,
         account: this.formatAccountDTO(account, outstandingSaleCount),
         previousBalance: previousBalanceCents / 100,
         newBalance: newBalanceCents / 100,
@@ -2394,6 +2641,178 @@ class CustomerCreditService {
   }
 
   /**
+   * Shared transactional FIFO invoice allocator. Assumes caller already holds
+   * FOR UPDATE locks on CustomerCreditAccount and CustomerCreditPayment inside `transaction`.
+   * Never modifies account.currentBalance.
+   */
+  static async _allocatePaymentFIFOInTransaction({
+    account,
+    payment,
+    customerId,
+    organizationId,
+    authorizedShopIds,
+    actor = null,
+    notes = null,
+    transaction
+  }) {
+    const normalizedShopIds = [...new Set((authorizedShopIds || [])
+      .map(Number)
+      .filter(id => Number.isSafeInteger(id) && id > 0))].sort((a, b) => a - b);
+    if (!normalizedShopIds.length) {
+      const err = new Error('At least one authorized branch is required to allocate this repayment.');
+      err.statusCode = 403;
+      err.code = 'FORBIDDEN_BRANCH_ACCESS';
+      throw err;
+    }
+
+    const normalizedNotes = notes == null ? null : String(notes).trim();
+    if (normalizedNotes && normalizedNotes.length > 255) {
+      const err = new Error('Allocation notes cannot exceed 255 characters.');
+      err.statusCode = 400;
+      err.code = 'INVALID_ALLOCATION_NOTES';
+      throw err;
+    }
+
+    const amountCents = parseMonetaryToCents(payment.amount, 'Payment amount');
+    const allocatedCents = parseMonetaryToCents(payment.allocatedAmount, 'Allocated amount');
+    const unallocatedCents = parseMonetaryToCents(payment.unallocatedAmount, 'Unallocated amount');
+    if (amountCents !== allocatedCents + unallocatedCents || allocatedCents < 0 || unallocatedCents < 0) {
+      const err = new Error('Repayment allocation counters are inconsistent; allocation has been stopped.');
+      err.statusCode = 409;
+      err.code = 'CREDIT_PAYMENT_ALLOCATION_INCONSISTENT';
+      throw err;
+    }
+
+    const priorAllocations = await CustomerCreditPaymentAllocation.findAll({
+      where: { paymentId: payment.id },
+      transaction,
+      order: [['id', 'ASC']]
+    });
+    const persistedAllocatedCents = priorAllocations.reduce(
+      (sum, row) => sum + parseMonetaryToCents(row.allocatedAmount, 'Persisted allocation'),
+      0
+    );
+    if (persistedAllocatedCents !== allocatedCents) {
+      const err = new Error('Persisted allocations do not match repayment counters; allocation has been stopped.');
+      err.statusCode = 409;
+      err.code = 'CREDIT_PAYMENT_ALLOCATION_INCONSISTENT';
+      throw err;
+    }
+
+    if (unallocatedCents === 0) {
+      return {
+        idempotent: true,
+        payment,
+        allocations: priorAllocations,
+        allocatedThisRequest: 0,
+        allocatedAmount: toCurrency(allocatedCents),
+        unallocatedAmount: 0,
+        remainingInvoiceCount: await Sale.count({
+          where: buildOutstandingCreditSaleWhere({ customerId, shopIds: normalizedShopIds }),
+          transaction
+        }),
+        accountBalance: Number(account.currentBalance)
+      };
+    }
+
+    const customer = await Customer.findOne({
+      where: { id: customerId, organizationId },
+      transaction
+    });
+    CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
+
+    const shops = await Shop.findAll({
+      where: { id: { [Op.in]: normalizedShopIds }, organizationId, active: true },
+      attributes: ['id'],
+      transaction
+    });
+    const validShopIds = shops.map(shop => Number(shop.id));
+    if (!validShopIds.length) {
+      const err = new Error('No active authorized branches are available for allocation.');
+      err.statusCode = 403;
+      err.code = 'FORBIDDEN_BRANCH_ACCESS';
+      throw err;
+    }
+
+    // Deterministic FIFO: oldest sale first, then primary key.
+    const invoices = await Sale.findAll({
+      where: buildOutstandingCreditSaleWhere({ customerId, shopIds: validShopIds }),
+      order: [['createdAt', 'ASC'], ['id', 'ASC']],
+      transaction,
+      lock: transaction.LOCK.UPDATE
+    });
+
+    let remainingCents = unallocatedCents;
+    const createdAllocations = [];
+    for (const invoice of invoices) {
+      if (remainingCents <= 0) break;
+      const dueCents = parseMonetaryToCents(invoice.amountDue, 'Invoice outstanding amount');
+      const paidCents = parseMonetaryToCents(invoice.amountPaid, 'Invoice paid amount');
+      if (dueCents <= 0) continue;
+
+      const allocationCents = Math.min(remainingCents, dueCents);
+      const nextDueCents = dueCents - allocationCents;
+      const nextPaidCents = paidCents + allocationCents;
+
+      const allocation = await CustomerCreditPaymentAllocation.create({
+        paymentId: payment.id,
+        saleId: invoice.id,
+        creditAccountId: account.id,
+        allocatedAmount: toCurrency(allocationCents),
+        notes: normalizedNotes
+      }, { transaction });
+
+      invoice.amountPaid = toCurrency(nextPaidCents);
+      invoice.amountDue = toCurrency(nextDueCents);
+      invoice.paymentStatus = nextDueCents === 0
+        ? 'completed'
+        : nextPaidCents > 0 ? 'partially_paid' : 'unpaid';
+      await invoice.save({ transaction, fields: ['amountPaid', 'amountDue', 'paymentStatus', 'updatedAt'] });
+
+      createdAllocations.push(allocation);
+      remainingCents -= allocationCents;
+    }
+
+    const appliedCents = unallocatedCents - remainingCents;
+    if (appliedCents > 0) {
+      payment.allocatedAmount = toCurrency(allocatedCents + appliedCents);
+      payment.unallocatedAmount = toCurrency(remainingCents);
+      await payment.save({ transaction, fields: ['allocatedAmount', 'unallocatedAmount', 'updatedAt'] });
+
+      const logData = {
+        shopId: payment.shopId,
+        action: 'CUSTOMER_CREDIT_REPAYMENT_ALLOCATED',
+        entity: 'CustomerCreditPayment',
+        entityId: String(payment.id),
+        details: `FIFO allocation of ${toCurrency(appliedCents).toFixed(2)} applied to ${createdAllocations.length} invoice(s) for customer ${customerId}. Remaining unallocated: ${toCurrency(remainingCents).toFixed(2)}.`
+      };
+      if (actor && actor.isEmployee) {
+        logData.performedByEmployee = actor.id;
+        logData.userId = null;
+      } else {
+        logData.userId = actor ? actor.id : null;
+        logData.performedByEmployee = null;
+      }
+      await ActivityLog.create(logData, { transaction });
+    }
+
+    return {
+      idempotent: false,
+      noEligibleInvoices: appliedCents === 0,
+      payment,
+      allocations: createdAllocations,
+      allocatedThisRequest: toCurrency(appliedCents),
+      allocatedAmount: toCurrency(allocatedCents + appliedCents),
+      unallocatedAmount: toCurrency(remainingCents),
+      remainingInvoiceCount: await Sale.count({
+        where: buildOutstandingCreditSaleWhere({ customerId, shopIds: validShopIds }),
+        transaction
+      }),
+      accountBalance: Number(account.currentBalance)
+    };
+  }
+
+  /**
    * Allocate a completed repayment to authorized outstanding invoices in FIFO order.
    * Receipt-time account balance is deliberately NOT changed here.
    */
@@ -2456,145 +2875,16 @@ class CustomerCreditService {
         throw err;
       }
 
-      const amountCents = parseMonetaryToCents(payment.amount, 'Payment amount');
-      const allocatedCents = parseMonetaryToCents(payment.allocatedAmount, 'Allocated amount');
-      const unallocatedCents = parseMonetaryToCents(payment.unallocatedAmount, 'Unallocated amount');
-      if (amountCents !== allocatedCents + unallocatedCents || allocatedCents < 0 || unallocatedCents < 0) {
-        const err = new Error('Repayment allocation counters are inconsistent; allocation has been stopped.');
-        err.statusCode = 409;
-        err.code = 'CREDIT_PAYMENT_ALLOCATION_INCONSISTENT';
-        throw err;
-      }
-
-      const priorAllocations = await CustomerCreditPaymentAllocation.findAll({
-        where: { paymentId: payment.id },
-        transaction,
-        order: [['id', 'ASC']]
-      });
-      const persistedAllocatedCents = priorAllocations.reduce(
-        (sum, row) => sum + parseMonetaryToCents(row.allocatedAmount, 'Persisted allocation'),
-        0
-      );
-      if (persistedAllocatedCents !== allocatedCents) {
-        const err = new Error('Persisted allocations do not match repayment counters; allocation has been stopped.');
-        err.statusCode = 409;
-        err.code = 'CREDIT_PAYMENT_ALLOCATION_INCONSISTENT';
-        throw err;
-      }
-
-      if (unallocatedCents === 0) {
-        return {
-          idempotent: true,
-          payment,
-          allocations: priorAllocations,
-          allocatedAmount: toCurrency(allocatedCents),
-          unallocatedAmount: 0,
-          remainingInvoiceCount: await Sale.count({
-            where: buildOutstandingCreditSaleWhere({ customerId, shopIds: normalizedShopIds }),
-            transaction
-          }),
-          accountBalance: Number(account.currentBalance)
-        };
-      }
-
-      const customer = await Customer.findOne({
-        where: { id: customerId, organizationId },
-        transaction
-      });
-      CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
-
-      // Validate the authorized branch IDs against the same tenant and active-branch boundary.
-      const shops = await Shop.findAll({
-        where: { id: { [Op.in]: normalizedShopIds }, organizationId, active: true },
-        attributes: ['id'],
-        transaction
-      });
-      const validShopIds = shops.map(shop => Number(shop.id));
-      if (!validShopIds.length) {
-        const err = new Error('No active authorized branches are available for allocation.');
-        err.statusCode = 403;
-        err.code = 'FORBIDDEN_BRANCH_ACCESS';
-        throw err;
-      }
-
-      // Deterministic FIFO: oldest sale first, then primary key. Lock every candidate
-      // before changing balances so simultaneous payments cannot over-allocate invoices.
-      const invoices = await Sale.findAll({
-        where: buildOutstandingCreditSaleWhere({ customerId, shopIds: validShopIds }),
-        order: [['createdAt', 'ASC'], ['id', 'ASC']],
-        transaction,
-        lock: transaction.LOCK.UPDATE
-      });
-
-      let remainingCents = unallocatedCents;
-      const createdAllocations = [];
-      for (const invoice of invoices) {
-        if (remainingCents <= 0) break;
-        const dueCents = parseMonetaryToCents(invoice.amountDue, 'Invoice outstanding amount');
-        const paidCents = parseMonetaryToCents(invoice.amountPaid, 'Invoice paid amount');
-        if (dueCents <= 0) continue;
-
-        const allocationCents = Math.min(remainingCents, dueCents);
-        const nextDueCents = dueCents - allocationCents;
-        const nextPaidCents = paidCents + allocationCents;
-
-        const allocation = await CustomerCreditPaymentAllocation.create({
-          paymentId: payment.id,
-          saleId: invoice.id,
-          creditAccountId: account.id,
-          allocatedAmount: toCurrency(allocationCents),
-          notes: normalizedNotes
-        }, { transaction });
-
-        invoice.amountPaid = toCurrency(nextPaidCents);
-        invoice.amountDue = toCurrency(nextDueCents);
-        invoice.paymentStatus = nextDueCents === 0
-          ? 'completed'
-          : nextPaidCents > 0 ? 'partially_paid' : 'unpaid';
-        await invoice.save({ transaction, fields: ['amountPaid', 'amountDue', 'paymentStatus', 'updatedAt'] });
-
-        createdAllocations.push(allocation);
-        remainingCents -= allocationCents;
-      }
-
-      const appliedCents = unallocatedCents - remainingCents;
-      if (appliedCents > 0) {
-        payment.allocatedAmount = toCurrency(allocatedCents + appliedCents);
-        payment.unallocatedAmount = toCurrency(remainingCents);
-        await payment.save({ transaction, fields: ['allocatedAmount', 'unallocatedAmount', 'updatedAt'] });
-
-        const logData = {
-          shopId: payment.shopId,
-          action: 'CUSTOMER_CREDIT_REPAYMENT_ALLOCATED',
-          entity: 'CustomerCreditPayment',
-          entityId: String(payment.id),
-          details: `FIFO allocation of ${toCurrency(appliedCents).toFixed(2)} applied to ${createdAllocations.length} invoice(s) for customer ${customerId}. Remaining unallocated: ${toCurrency(remainingCents).toFixed(2)}.`
-        };
-        if (actor && actor.isEmployee) {
-          logData.performedByEmployee = actor.id;
-          logData.userId = null;
-        } else {
-          logData.userId = actor ? actor.id : null;
-          logData.performedByEmployee = null;
-        }
-        await ActivityLog.create(logData, { transaction });
-      }
-
-      return {
-        idempotent: false,
-        noEligibleInvoices: appliedCents === 0,
+      return this._allocatePaymentFIFOInTransaction({
+        account,
         payment,
-        allocations: createdAllocations,
-        allocatedThisRequest: toCurrency(appliedCents),
-        allocatedAmount: toCurrency(allocatedCents + appliedCents),
-        unallocatedAmount: toCurrency(remainingCents),
-        remainingInvoiceCount: await Sale.count({
-          where: buildOutstandingCreditSaleWhere({ customerId, shopIds: validShopIds }),
-          transaction
-        }),
-        // Explicitly surfaced for regression verification: allocation never changes this.
-        accountBalance: Number(account.currentBalance)
-      };
+        customerId,
+        organizationId,
+        authorizedShopIds: normalizedShopIds,
+        actor,
+        notes: normalizedNotes,
+        transaction
+      });
     });
   }
 
@@ -2998,6 +3288,7 @@ class CustomerCreditService {
       );
 
       let accountBalanceCents = null;
+      let prepaidCreditCents = null;
       let ledgerBalanceCents = null;
       let accountLedgerVarianceCents = null;
       let reconciliationVarianceCents = null;
@@ -3012,13 +3303,17 @@ class CustomerCreditService {
           (sum, account) => sum + parseMonetaryToCents(account.currentBalance, 'Credit account balance'),
           0
         );
+        prepaidCreditCents = accounts.reduce((sum, account) => {
+          const bal = parseMonetaryToCents(account.currentBalance, 'Credit account balance');
+          return bal < 0 ? sum + Math.abs(bal) : sum;
+        }, 0);
 
         const accountIds = accounts.map(account => account.id);
         const ledgerRows = accountIds.length
           ? await CustomerCreditLedgerEntry.findAll({
             where: { organizationId, creditAccountId: { [Op.in]: accountIds } },
             attributes: ['creditAccountId', 'runningBalance'],
-            order: [['createdAt', 'DESC'], ['id', 'DESC']],
+            order: [['id', 'DESC']],
             raw: true,
             transaction
           })
@@ -3058,7 +3353,8 @@ class CustomerCreditService {
           overdueInvoiceCount: bucketDefinitions
             .filter(bucket => bucket.key !== 'current')
             .reduce((sum, bucket) => sum + buckets[bucket.key].invoiceCount, 0),
-          missingDueDateAmount: toMoney(missingDueDateCents)
+          missingDueDateAmount: toMoney(missingDueDateCents),
+          prepaidCredit: isOrgWide ? toMoney(prepaidCreditCents) : null
         },
         ageing: bucketDefinitions.map(bucket => ({
           ...buckets[bucket.key],
@@ -3072,6 +3368,7 @@ class CustomerCreditService {
         },
         reconciliation: {
           accountBalance: isOrgWide ? toMoney(accountBalanceCents) : null,
+          prepaidCredit: isOrgWide ? toMoney(prepaidCreditCents) : null,
           ledgerBalance: isOrgWide ? toMoney(ledgerBalanceCents) : null,
           accountLedgerVariance: isOrgWide ? toMoney(accountLedgerVarianceCents) : null,
           outstandingInvoices: toMoney(outstandingCents),
@@ -3079,7 +3376,7 @@ class CustomerCreditService {
           residualVariance: isOrgWide ? toMoney(reconciliationVarianceCents) : null,
           comparisonAvailable: isOrgWide,
           note: isOrgWide
-            ? 'Account-to-ledger variance should be zero. Residual receivables variance may include refunds, adjustments, or other ledger movements; investigate non-zero values.'
+            ? 'Account-to-ledger variance should be zero. Negative customer balances represent Prepaid credit. Residual receivables variance may include refunds, adjustments, or other ledger movements; investigate non-zero values.'
             : 'Organization-wide account and ledger balances are hidden for branch-scoped access.'
         },
         topCustomers
@@ -3172,7 +3469,7 @@ class CustomerCreditService {
             createdAt: { [Op.lt]: fromDate }
           },
           attributes: ['runningBalance'],
-          order: [['createdAt', 'DESC'], ['id', 'DESC']],
+          order: [['id', 'DESC']],
           transaction
         });
         openingBalance = Number(priorEntry?.runningBalance || 0);
@@ -3193,31 +3490,36 @@ class CustomerCreditService {
         { model: Sale, as: 'sale', attributes: ['id', 'invoiceNumber', 'receiptNumber'], required: false },
         { model: CustomerCreditPayment, as: 'payment', attributes: ['id', 'paymentMethod', 'paymentReference', 'paidAt', 'status'], required: false }
       ],
-      order: [['createdAt', 'ASC'], ['id', 'ASC']],
+      // Strict primary-key ordering guarantees monotonic runningBalance sequence when timestamps collide
+      order: [['id', 'ASC']],
       transaction
     });
 
-    const transactions = entries.map(entry => ({
-      id: entry.id,
-      date: entry.createdAt,
-      type: entry.entryType,
-      description: entry.notes || ({
-        CREDIT_SALE: 'Credit sale',
-        REPAYMENT: 'Customer repayment',
-        REFUND_CREDIT: 'Credit refund',
-        ADJUSTMENT: 'Account adjustment'
-      }[entry.entryType] || 'Account transaction'),
-      reference: entry.reference || entry.sale?.invoiceNumber || entry.payment?.paymentReference || (entry.paymentId ? `CRP-${entry.paymentId}` : null),
-      invoiceNumber: entry.sale?.invoiceNumber || null,
-      paymentMethod: entry.payment?.paymentMethod || null,
-      paymentStatus: entry.payment?.status || null,
-      dueDate: entry.dueDate,
-      shop: entry.shop ? { id: entry.shop.id, name: entry.shop.name } : null,
-      debitAmount: Number(entry.debitAmount),
-      creditAmount: Number(entry.creditAmount),
-      previousBalance: isOrgWide ? Number(entry.previousBalance) : null,
-      runningBalance: isOrgWide ? Number(entry.runningBalance) : null
-    }));
+    const transactions = entries.map(entry => {
+      const runningBal = isOrgWide ? Number(entry.runningBalance) : null;
+      return {
+        id: entry.id,
+        date: entry.createdAt,
+        type: entry.entryType,
+        description: entry.notes || ({
+          CREDIT_SALE: 'Credit sale',
+          REPAYMENT: 'Customer repayment',
+          REFUND_CREDIT: 'Credit refund',
+          ADJUSTMENT: 'Account adjustment'
+        }[entry.entryType] || 'Account transaction'),
+        reference: entry.reference || entry.sale?.invoiceNumber || entry.payment?.paymentReference || (entry.paymentId ? `CRP-${entry.paymentId}` : null),
+        invoiceNumber: entry.sale?.invoiceNumber || null,
+        paymentMethod: entry.payment?.paymentMethod || null,
+        paymentStatus: entry.payment?.status || null,
+        dueDate: entry.dueDate,
+        shop: entry.shop ? { id: entry.shop.id, name: entry.shop.name } : null,
+        debitAmount: Number(entry.debitAmount),
+        creditAmount: Number(entry.creditAmount),
+        previousBalance: isOrgWide ? Number(entry.previousBalance) : null,
+        runningBalance: runningBal,
+        balanceLabel: runningBal !== null ? (runningBal < 0 ? 'Prepaid credit' : 'Outstanding balance') : null
+      };
+    });
 
     const totalDebits = transactions.reduce((sum, item) => sum + Math.round(item.debitAmount * 100), 0) / 100;
     const totalCredits = transactions.reduce((sum, item) => sum + Math.round(item.creditAmount * 100), 0) / 100;
@@ -3227,12 +3529,15 @@ class CustomerCreditService {
         : openingBalance;
     }
 
+    const accountBal = isOrgWide ? Number(account.currentBalance) : null;
     return {
       customer: { id: customer.id, name: customer.name, email: customer.email || null, phone: customer.phone || null },
       account: {
         status: account.status,
         creditLimit: Number(account.creditLimit),
-        currentBalance: isOrgWide ? Number(account.currentBalance) : null,
+        currentBalance: accountBal,
+        prepaidBalance: accountBal !== null && accountBal < 0 ? Math.abs(accountBal) : 0,
+        balanceLabel: accountBal !== null ? (accountBal < 0 ? 'Prepaid credit' : 'Outstanding balance') : null,
         paymentTermsDays: account.paymentTermsDays
       },
       scope: {
@@ -3248,7 +3553,9 @@ class CustomerCreditService {
         totalCredits,
         netMovement: Math.round((totalDebits - totalCredits) * 100) / 100,
         openingBalance,
-        closingBalance
+        closingBalance,
+        closingPrepaidCredit: closingBalance !== null && closingBalance < 0 ? Math.abs(closingBalance) : 0,
+        closingBalanceLabel: closingBalance !== null ? (closingBalance < 0 ? 'Prepaid credit' : 'Closing balance') : null
       },
       transactions
     };

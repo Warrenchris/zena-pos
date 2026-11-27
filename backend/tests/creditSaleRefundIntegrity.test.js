@@ -507,7 +507,7 @@ describe('Phase 1 (D1): Credit & Split Sale Refund and Cancellation Integrity', 
 
       await assertOverviewReconciles();
 
-      // Allocate a 600 repayment to settle the partially refunded invoice
+      // Record a 600 repayment (Phase 3 auto-allocates FIFO to the partially refunded invoice)
       const repayRes = await CustomerCreditService.recordCashRepayment({
         customerId: customer.id,
         organizationId: orgA.id,
@@ -516,6 +516,7 @@ describe('Phase 1 (D1): Credit & Split Sale Refund and Cancellation Integrity', 
         idempotencyKey: `rep-part-${crypto.randomUUID()}`,
         actor: ownerA
       });
+      expect(repayRes.allocation.allocatedThisRequest).toBe(600);
       const allocRes = await CustomerCreditService.allocateRepaymentFIFO({
         customerId: customer.id,
         organizationId: orgA.id,
@@ -523,7 +524,7 @@ describe('Phase 1 (D1): Credit & Split Sale Refund and Cancellation Integrity', 
         authorizedShopIds: [shopA.id],
         actor: ownerA
       });
-      expect(allocRes.allocatedThisRequest).toBe(600);
+      expect(allocRes.idempotent).toBe(true);
 
       await updatedSale.reload();
       expect(Number(updatedSale.amountDue)).toBe(0);
@@ -640,15 +641,34 @@ describe('Phase 1 (D1): Credit & Split Sale Refund and Cancellation Integrity', 
         items: [{ productId: prod500.id, quantity: 2 }] // 1000
       });
 
-      // Record cash repayment of 400 (left unallocated!)
-      await CustomerCreditService.recordCashRepayment({
-        customerId: customer.id,
+      // Seed an unallocated completed repayment (e.g. from another branch scope) while open invoice exists
+      const unallocPay = await CustomerCreditPayment.create({
         organizationId: orgA.id,
         shopId: shopA.id,
+        creditAccountId: account.id,
+        customerId: customer.id,
         amount: '400.00',
+        allocatedAmount: '0.00',
+        unallocatedAmount: '400.00',
+        paymentMethod: 'cash',
         idempotencyKey: `unalloc-${crypto.randomUUID()}`,
-        actor: ownerA
+        status: 'completed'
       });
+      await CustomerCreditLedgerEntry.create({
+        organizationId: orgA.id,
+        shopId: shopA.id,
+        creditAccountId: account.id,
+        customerId: customer.id,
+        paymentId: unallocPay.id,
+        entryType: 'REPAYMENT',
+        debitAmount: '0.00',
+        creditAmount: '400.00',
+        previousBalance: '1000.00',
+        runningBalance: '600.00',
+        idempotencyKey: `unalloc-led-${crypto.randomUUID()}`,
+        reference: `UNALLOC-${unallocPay.id}`
+      });
+      await account.update({ currentBalance: '600.00' });
 
       const refundBlocked = await request(app)
         .post(`/api/sales/${sale.id}/refund`)

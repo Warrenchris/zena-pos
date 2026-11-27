@@ -119,7 +119,7 @@ export default function CustomerCreditMpesaClaimModal({
           variant="primary"
           leftIcon={CreditCardIcon}
           loading={isSubmitting}
-          disabled={isSubmitting || isLookingUp || account.status !== 'active'}
+          disabled={isSubmitting || isLookingUp}
         >
           Claim Verified Repayment
         </Button>
@@ -130,7 +130,7 @@ export default function CustomerCreditMpesaClaimModal({
           variant="primary"
           leftIcon={MagnifyingGlassIcon}
           loading={isLookingUp}
-          disabled={!receiptIsValid || isLookingUp || isSubmitting || account.status !== 'active'}
+          disabled={!receiptIsValid || isLookingUp || isSubmitting}
         >
           Find Confirmed Payment
         </Button>
@@ -161,8 +161,22 @@ export default function CustomerCreditMpesaClaimModal({
             <div className="flex justify-between gap-4"><span className="text-text-secondary">Customer</span><strong>{customer.name}</strong></div>
             <div className="flex justify-between gap-4"><span className="text-text-secondary">M-Pesa receipt</span><strong>{receipt.paymentReference}</strong></div>
             <div className="flex justify-between gap-4"><span className="text-text-secondary">Amount received</span><strong>{formatCurrency(receipt.amount)}</strong></div>
-            <div className="flex justify-between gap-4"><span className="text-text-secondary">Balance before</span><span>{formatCurrency(receipt.previousBalance)}</span></div>
-            <div className="flex justify-between gap-4"><span className="text-text-secondary">Balance after</span><strong>{formatCurrency(receipt.newBalance)}</strong></div>
+            <div className="flex justify-between gap-4">
+              <span className="text-text-secondary">Balance before</span>
+              <span>
+                {Number(receipt.previousBalance) < 0
+                  ? `${formatCurrency(Math.abs(receipt.previousBalance))} (Prepaid credit)`
+                  : formatCurrency(receipt.previousBalance)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-text-secondary">{Number(receipt.newBalance) < 0 ? 'Prepaid credit balance' : 'Balance after'}</span>
+              <strong className={Number(receipt.newBalance) < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}>
+                {Number(receipt.newBalance) < 0
+                  ? `${formatCurrency(Math.abs(receipt.newBalance))} (Prepaid credit)`
+                  : formatCurrency(receipt.newBalance)}
+              </strong>
+            </div>
           </div>
         </div>
       ) : (
@@ -175,8 +189,10 @@ export default function CustomerCreditMpesaClaimModal({
             <div className="text-xs text-text-secondary">Customer</div>
             <div className="font-semibold text-text-primary">{customer.name}</div>
             <div className="mt-3 flex justify-between gap-3 text-sm">
-              <span className="text-text-secondary">Outstanding balance</span>
-              <strong className="font-mono text-text-primary">{formatCurrency(account.currentBalance)}</strong>
+              <span className="text-text-secondary">{Number(account.currentBalance) < 0 ? 'Prepaid credit' : 'Outstanding balance'}</span>
+              <strong className={`font-mono ${Number(account.currentBalance) < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-text-primary'}`}>
+                {Number(account.currentBalance) < 0 ? formatCurrency(Math.abs(account.currentBalance)) : formatCurrency(account.currentBalance)}
+              </strong>
             </div>
           </div>
           <div>
@@ -219,7 +235,13 @@ export default function CustomerCreditMpesaClaimModal({
                 <span>Received</span><span>{formatReceiptDate(verifiedPayment.receivedAt)}</span>
               </div>
               <p className="border-t border-emerald-500/20 pt-2 text-xs text-text-secondary">
-                This amount is taken from Safaricom's stored confirmation. It cannot be edited here.
+                This amount is taken from Safaricom&apos;s stored confirmation. It cannot be edited here.
+                {Number(verifiedPayment.amount) > Math.max(0, Number(account.currentBalance || 0)) && (
+                  <span className="mt-1 block font-semibold text-emerald-700 dark:text-emerald-300">
+                    {formatCurrency(Math.max(0, Number(account.currentBalance || 0)))} clears debt and{' '}
+                    {formatCurrency(Number(verifiedPayment.amount) - Math.max(0, Number(account.currentBalance || 0)))} will be held as Prepaid credit.
+                  </span>
+                )}
               </p>
             </div>
           )}
@@ -263,8 +285,8 @@ export default function CustomerCreditMpesaClaimModal({
           )}
 
           {account.status !== 'active' && (
-            <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800">
-              This credit account is {account.status}. Repayments can only be claimed against active accounts.
+            <div role="status" className="rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-sm text-blue-800 dark:text-blue-200">
+              This credit account is {account.status}. M-Pesa repayments are accepted to settle balances or add prepaid credit without changing the account status.
             </div>
           )}
           {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-700">{error}</div>}

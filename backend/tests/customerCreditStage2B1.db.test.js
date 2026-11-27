@@ -1315,10 +1315,10 @@ describe('Stage 2B.1: CustomerCreditService Credit Sales Transaction Engine (Dat
       expect(await CustomerCreditPayment.count({ where: { creditAccountId: creditAccount1.id } })).toBe(1);
     });
 
-    it('rejects zero, negative, malformed, and over-balance repayments without side effects', async () => {
+    it('rejects zero, negative, and malformed repayments without side effects, while accepting over-balance payments as Prepaid credit', async () => {
       await creditAccount1.update({ currentBalance: 500.00 });
 
-      for (const amount of ['0', '-1.00', '10.555', '500.01']) {
+      for (const amount of ['0', '-1.00', '10.555']) {
         await expect(
           CustomerCreditService.recordCashRepayment(repaymentArgs({
             amount,
@@ -1333,21 +1333,34 @@ describe('Stage 2B.1: CustomerCreditService Credit Sales Transaction Engine (Dat
       expect(Number(account.currentBalance)).toBe(500);
       expect(await CustomerCreditPayment.count({ where: { creditAccountId: creditAccount1.id } })).toBe(0);
       expect(await CustomerCreditLedgerEntry.count({ where: { customerId: customer1.id, entryType: 'REPAYMENT' } })).toBe(0);
+
+      // D2: Overpayment is accepted and held as customer Prepaid credit (negative currentBalance)
+      const overpay = await CustomerCreditService.recordCashRepayment(repaymentArgs({
+        amount: '600.00',
+        idempotencyKey: `gate2-overpay-${Date.now()}`
+      }));
+      expect(overpay.newBalance).toBe(-100);
+      expect(overpay.account.isPrepaid).toBe(true);
+      expect(overpay.account.prepaidBalance).toBe(100);
+      expect(Number((await CustomerCreditAccount.findByPk(creditAccount1.id)).currentBalance)).toBe(-100);
     });
 
-    it('requires an active account and leaves suspended accounts unchanged', async () => {
+    it('accepts debt-reducing cash repayments on suspended and closed accounts without changing account status', async () => {
       await creditAccount1.update({ currentBalance: 500.00, status: 'suspended' });
+      const suspendedRes = await CustomerCreditService.recordCashRepayment(repaymentArgs({
+        amount: '200.00',
+        idempotencyKey: `gate2-suspended-${Date.now()}`
+      }));
+      expect(suspendedRes.newBalance).toBe(300);
+      expect((await CustomerCreditAccount.findByPk(creditAccount1.id)).status).toBe('suspended');
 
-      await expect(
-        CustomerCreditService.recordCashRepayment(repaymentArgs())
-      ).rejects.toMatchObject({
-        statusCode: 400,
-        code: 'CREDIT_ACCOUNT_SUSPENDED'
-      });
-
-      const account = await CustomerCreditAccount.findByPk(creditAccount1.id);
-      expect(Number(account.currentBalance)).toBe(500);
-      expect(await CustomerCreditPayment.count({ where: { creditAccountId: creditAccount1.id } })).toBe(0);
+      await creditAccount1.update({ status: 'closed' });
+      const closedRes = await CustomerCreditService.recordCashRepayment(repaymentArgs({
+        amount: '300.00',
+        idempotencyKey: `gate2-closed-${Date.now()}`
+      }));
+      expect(closedRes.newBalance).toBe(0);
+      expect((await CustomerCreditAccount.findByPk(creditAccount1.id)).status).toBe('closed');
     });
 
     it('rolls back payment, account balance, and ledger together if audit logging fails', async () => {
@@ -1471,7 +1484,7 @@ describe('Stage 2B.1: CustomerCreditService Credit Sales Transaction Engine (Dat
       ...overrides
     });
 
-    it('allocates oldest-first across invoices, partially settles the next invoice, and leaves account balance unchanged', async () => {
+    it('allocates oldest-first across invoices automatically on repayment and keeps manual allocateRepaymentFIFO idempotent', async () => {
       await creditAccount1.update({ currentBalance: 5000.00 });
       const oldest = await createEligibleInvoice({
         total: 1000, amountDue: 1000, amountPaid: 0, paymentStatus: 'unpaid',
@@ -1481,20 +1494,16 @@ describe('Stage 2B.1: CustomerCreditService Credit Sales Transaction Engine (Dat
         total: 1000, amountDue: 1000, amountPaid: 0, paymentStatus: 'unpaid',
         createdAt: new Date('2026-01-02T08:00:00.000Z')
       });
-      const repayment = await CustomerCreditService.recordCashRepayment(repaymentArgs({ amount: '1500.00' }));
+      const repayment = await CustomerCreditService.recordCashRepayment(repaymentArgs({
+        amount: '1500.00',
+        authorizedShopIds: [shop1A.id]
+      }));
       const balanceAfterReceipt = Number((await CustomerCreditAccount.findByPk(creditAccount1.id)).currentBalance);
+      expect(balanceAfterReceipt).toBe(3500);
+      expect(repayment.allocation.allocatedThisRequest).toBe(1500);
+      expect(repayment.allocation.unallocatedAmount).toBe(0);
+      expect(repayment.allocation.allocations.map(row => row.saleId)).toEqual([oldest.id, next.id]);
 
-      const result = await CustomerCreditService.allocateRepaymentFIFO({
-        customerId: customer1.id,
-        organizationId: org1.id,
-        paymentId: repayment.payment.id,
-        authorizedShopIds: [shop1A.id],
-        actor: actorEmployee
-      });
-
-      expect(result.allocatedThisRequest).toBe(1500);
-      expect(result.unallocatedAmount).toBe(0);
-      expect(result.allocations.map(row => row.saleId)).toEqual([oldest.id, next.id]);
       const oldestAfter = await Sale.findByPk(oldest.id);
       const nextAfter = await Sale.findByPk(next.id);
       expect(Number(oldestAfter.amountPaid)).toBe(1000);
@@ -1549,22 +1558,13 @@ describe('Stage 2B.1: CustomerCreditService Credit Sales Transaction Engine (Dat
       const invoice = await createEligibleInvoice({
         total: 1000, amountDue: 1000, amountPaid: 0, paymentStatus: 'unpaid'
       });
-      const first = await CustomerCreditService.recordCashRepayment(repaymentArgs({ amount: '1000.00' }));
-      const second = await CustomerCreditService.recordCashRepayment(repaymentArgs({ amount: '1000.00' }));
-
       const results = await Promise.all([
-        CustomerCreditService.allocateRepaymentFIFO({
-          customerId: customer1.id, organizationId: org1.id, paymentId: first.payment.id,
-          authorizedShopIds: [shop1A.id], actor: actorEmployee
-        }),
-        CustomerCreditService.allocateRepaymentFIFO({
-          customerId: customer1.id, organizationId: org1.id, paymentId: second.payment.id,
-          authorizedShopIds: [shop1A.id], actor: actorEmployee
-        })
+        CustomerCreditService.recordCashRepayment(repaymentArgs({ amount: '1000.00', authorizedShopIds: [shop1A.id] })),
+        CustomerCreditService.recordCashRepayment(repaymentArgs({ amount: '1000.00', authorizedShopIds: [shop1A.id] }))
       ]);
 
-      expect(results.reduce((sum, result) => sum + result.allocatedThisRequest, 0)).toBe(1000);
-      expect(results.reduce((sum, result) => sum + result.unallocatedAmount, 0)).toBe(1000);
+      expect(results.reduce((sum, result) => sum + result.allocation.allocatedThisRequest, 0)).toBe(1000);
+      expect(results.reduce((sum, result) => sum + result.allocation.unallocatedAmount, 0)).toBe(1000);
       const freshInvoice = await Sale.findByPk(invoice.id);
       expect(Number(freshInvoice.amountPaid)).toBe(1000);
       expect(Number(freshInvoice.amountDue)).toBe(0);
@@ -1645,7 +1645,19 @@ describe('Stage 2B.1: CustomerCreditService Credit Sales Transaction Engine (Dat
     it('rolls back invoice, payment counters, and allocation rows if the audit log write fails', async () => {
       await creditAccount1.update({ currentBalance: 2000.00 });
       const invoice = await createEligibleInvoice({ total: 500, amountDue: 500, amountPaid: 0 });
-      const repayment = await CustomerCreditService.recordCashRepayment(repaymentArgs({ amount: '500.00' }));
+      const payment = await CustomerCreditPayment.create({
+        organizationId: org1.id,
+        shopId: shop1A.id,
+        creditAccountId: creditAccount1.id,
+        customerId: customer1.id,
+        amount: 500.00,
+        paymentMethod: 'cash',
+        idempotencyKey: `gate3-rollback-${Date.now()}`,
+        status: 'completed',
+        allocatedAmount: 0.00,
+        unallocatedAmount: 500.00,
+        recordedByEmployeeId: actorEmployee.id
+      });
       const balanceAfterReceipt = Number((await CustomerCreditAccount.findByPk(creditAccount1.id)).currentBalance);
       const activitySpy = jest.spyOn(ActivityLog, 'create').mockRejectedValueOnce(new Error('audit unavailable'));
 
@@ -1653,7 +1665,7 @@ describe('Stage 2B.1: CustomerCreditService Credit Sales Transaction Engine (Dat
         await expect(CustomerCreditService.allocateRepaymentFIFO({
           customerId: customer1.id,
           organizationId: org1.id,
-          paymentId: repayment.payment.id,
+          paymentId: payment.id,
           authorizedShopIds: [shop1A.id],
           actor: actorEmployee
         })).rejects.toThrow('audit unavailable');
@@ -1662,12 +1674,12 @@ describe('Stage 2B.1: CustomerCreditService Credit Sales Transaction Engine (Dat
       }
 
       const freshInvoice = await Sale.findByPk(invoice.id);
-      const freshPayment = await CustomerCreditPayment.findByPk(repayment.payment.id);
+      const freshPayment = await CustomerCreditPayment.findByPk(payment.id);
       expect(Number(freshInvoice.amountDue)).toBe(500);
       expect(Number(freshInvoice.amountPaid)).toBe(0);
       expect(Number(freshPayment.allocatedAmount)).toBe(0);
       expect(Number(freshPayment.unallocatedAmount)).toBe(500);
-      expect(await CustomerCreditPaymentAllocation.count({ where: { paymentId: repayment.payment.id } })).toBe(0);
+      expect(await CustomerCreditPaymentAllocation.count({ where: { paymentId: payment.id } })).toBe(0);
       expect(Number((await CustomerCreditAccount.findByPk(creditAccount1.id)).currentBalance)).toBe(balanceAfterReceipt);
     });
 

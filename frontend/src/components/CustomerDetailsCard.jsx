@@ -61,6 +61,10 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
   const [showRepaymentModal, setShowRepaymentModal] = useState(false);
   const [showMpesaClaimModal, setShowMpesaClaimModal] = useState(false);
   const [showCreditStatementModal, setShowCreditStatementModal] = useState(false);
+  const [editingTerms, setEditingTerms] = useState(false);
+  const [termsInput, setTermsInput] = useState('30');
+  const [savingTerms, setSavingTerms] = useState(false);
+  const [termsError, setTermsError] = useState('');
 
   // Credit Sales & Invoices state
   const [creditSales, setCreditSales] = useState([]);
@@ -279,6 +283,11 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
                         {creditAccount && Number(creditAccount.currentBalance) > 0 && (
                           <Badge variant="danger" size="sm" dot>
                             Due: {formatCurrency(creditAccount.currentBalance)}
+                          </Badge>
+                        )}
+                        {creditAccount && Number(creditAccount.currentBalance) < 0 && (
+                          <Badge variant="success" size="sm" dot>
+                            Prepaid: {formatCurrency(Math.abs(creditAccount.currentBalance))}
                           </Badge>
                         )}
                         {creditAccount && creditAccount.status !== 'active' && (
@@ -559,7 +568,7 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
                                 Customer Statement
                               </button>
                             )}
-                            {hasPermission('credit.repayment.collect') && creditAccount.status === 'active' && Number(creditAccount.currentBalance) > 0 && (
+                            {hasPermission('credit.repayment.collect') && (
                               <button
                                 type="button"
                                 onClick={() => setShowRepaymentModal(true)}
@@ -569,7 +578,7 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
                                 Record Cash Repayment
                               </button>
                             )}
-                            {hasPermission('credit.repayment.collect') && creditAccount.status === 'active' && Number(creditAccount.currentBalance) > 0 && (
+                            {hasPermission('credit.repayment.collect') && (
                               <button
                                 type="button"
                                 onClick={() => setShowMpesaClaimModal(true)}
@@ -597,21 +606,72 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
                                 </Badge>
                               </div>
                               <div className="text-[11px] text-text-secondary mt-1">
-                                Terms: <strong className="text-text-primary">{creditAccount.paymentTermsDays || 30} days</strong>
+                                {editingTerms ? (
+                                  <form
+                                    className="mt-1 flex flex-wrap items-center gap-1"
+                                    onSubmit={async (e) => {
+                                      e.preventDefault();
+                                      setTermsError('');
+                                      const days = Number(termsInput);
+                                      if (!Number.isInteger(days) || days < 1 || days > 365) {
+                                        setTermsError('1–365 days required');
+                                        return;
+                                      }
+                                      setSavingTerms(true);
+                                      try {
+                                        const res = await customersAPI.updateCreditTerms(customer.id, { paymentTermsDays: days });
+                                        if (res.data?.account) setCreditAccount(res.data.account);
+                                        setEditingTerms(false);
+                                      } catch (err) {
+                                        setTermsError(err.response?.data?.error || 'Update failed');
+                                      } finally {
+                                        setSavingTerms(false);
+                                      }
+                                    }}
+                                  >
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      max="365"
+                                      aria-label="Payment terms days"
+                                      value={termsInput}
+                                      onChange={(e) => setTermsInput(e.target.value)}
+                                      className="w-16 rounded border border-border-default bg-surface px-1.5 py-0.5 text-xs text-text-primary"
+                                    />
+                                    <button type="submit" disabled={savingTerms} className="rounded bg-primary px-2 py-0.5 text-[10px] font-semibold text-white">Save</button>
+                                    <button type="button" onClick={() => { setEditingTerms(false); setTermsError(''); }} className="rounded border border-border-default px-1.5 py-0.5 text-[10px]">Cancel</button>
+                                    {termsError && <span className="w-full text-[10px] text-red-600">{termsError}</span>}
+                                  </form>
+                                ) : (
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span>Terms: <strong className="text-text-primary">{creditAccount.paymentTermsDays || 30} days</strong></span>
+                                    {hasPermission('credit.limit.manage') && creditAccount.status !== 'closed' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => { setTermsInput(String(creditAccount.paymentTermsDays || 30)); setTermsError(''); setEditingTerms(true); }}
+                                        className="text-[10px] font-semibold text-primary hover:underline"
+                                      >
+                                        Edit
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             </div>
 
-                            {/* Card 2: Current Outstanding Debt */}
+                            {/* Card 2: Current Outstanding Debt or Prepaid Credit */}
                             <div className="bg-surface-2 border border-border-default rounded-xl p-4 flex flex-col justify-between">
                               <div className="flex items-center justify-between text-text-secondary text-xs font-medium">
-                                <span>Outstanding Debt</span>
-                                <ExclamationTriangleIcon className="h-4 w-4 text-red-500" />
+                                <span>{Number(creditAccount.currentBalance) < 0 ? 'Prepaid Credit' : 'Outstanding Debt'}</span>
+                                <ExclamationTriangleIcon className={`h-4 w-4 ${Number(creditAccount.currentBalance) < 0 ? 'text-emerald-500' : 'text-red-500'}`} />
                               </div>
-                              <div className="text-xl font-bold font-mono text-red-600 dark:text-red-400 mt-2">
-                                {formatCurrency(creditAccount.currentBalance)}
+                              <div className={`text-xl font-bold font-mono mt-2 ${Number(creditAccount.currentBalance) < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                                {Number(creditAccount.currentBalance) < 0
+                                  ? formatCurrency(Math.abs(creditAccount.currentBalance))
+                                  : formatCurrency(creditAccount.currentBalance)}
                               </div>
                               <div className="text-[11px] text-text-secondary mt-1">
-                                Authoritative ledger balance
+                                {Number(creditAccount.currentBalance) < 0 ? 'Customer prepaid credit' : 'Authoritative ledger balance'}
                               </div>
                             </div>
 

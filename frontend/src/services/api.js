@@ -496,6 +496,8 @@ export const customersAPI = {
     api.get('/api/customers/statistics', { params }),
   getCreditAccount: (id, config) =>
     api.get(`/api/customers/${id}/credit-account`, config),
+  updateCreditTerms: (id, payload) =>
+    api.patch(`/api/customers/${id}/credit-account/terms`, payload),
   getCreditSales: (id, params, config) =>
     api.get(`/api/customers/${id}/credit-account/sales`, { params, ...config }),
   getCreditStatement: (id, params, config) =>
