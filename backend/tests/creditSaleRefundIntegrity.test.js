@@ -820,7 +820,7 @@ describe('Phase 1 (D1): Credit & Split Sale Refund and Cancellation Integrity', 
       await assertOverviewReconciles();
     });
 
-    it('reproduces branch-limited manager block when unallocated repayment & open invoice are across branches, and clears once org-wide owner allocates', async () => {
+    it('allows branch-limited manager to refund a settled sale (amountDue = 0) when unallocated repayment & open invoice are across branches, while still blocking open sales (amountDue > 0)', async () => {
       const tag = `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
       const orgCross = await Organization.create({
         name: `P1 CrossBranch Org ${tag}`,
@@ -1029,19 +1029,41 @@ describe('Phase 1 (D1): Credit & Split Sale Refund and Cancellation Integrity', 
       expect(mgrAllocRes.body.noEligibleInvoices).toBe(true);
       expect(mgrAllocRes.body.allocatedThisRequest).toBe(0);
 
-      // mgrC is blocked from refunding the settled Shop C1 sale with org-wide guidance
-      const mgrRefundBlocked = await request(app)
+      // Settled Shop C1 sale (amountDue = 0) has no receivable to reduce, so mgrC's refund succeeds immediately
+      const mgrSettledRefund = await request(app)
         .post(`/api/sales/${saleShopC1.id}/refund`)
         .set('Authorization', mgrC1Token)
-        .set('Idempotency-Key', `mgr-blk-ref-${crypto.randomUUID()}`)
+        .set('Idempotency-Key', `mgr-settled-ref-${crypto.randomUUID()}`)
         .send({ items: [{ productId: prodC1.id, quantity: 1 }] });
 
-      expect(mgrRefundBlocked.status).toBe(409);
-      expect(mgrRefundBlocked.body.code).toBe('UNALLOCATED_REPAYMENTS_PRESENT');
-      expect(mgrRefundBlocked.body.error).toMatch(/organisation-wide manager or owner/i);
-      expect(mgrRefundBlocked.body.error).toMatch(/allocate/i);
+      expect(mgrSettledRefund.status).toBe(200);
+      expect(mgrSettledRefund.body.creditReduced).toBe(0);
+      expect(mgrSettledRefund.body.returnedToCustomer).toBe(500);
 
-      // Once org-wide owner allocates across branches, mgrC's refund succeeds
+      await account.reload();
+      expect(Number(account.currentBalance)).toBe(200);
+
+      // An open credit sale (amountDue > 0) in Shop C1 IS still blocked while unallocated repayments exist
+      const openSaleC1Res = await request(app)
+        .post('/api/sales')
+        .set('Authorization', ownerC1Token)
+        .set('Idempotency-Key', `cs-c1-open-${crypto.randomUUID()}`)
+        .send({ paymentMethod: 'credit', customerId: customer.id, items: [{ productId: prodC1.id, quantity: 1 }] });
+      expect(openSaleC1Res.status).toBe(201);
+      const openSaleC1 = openSaleC1Res.body;
+
+      const mgrOpenBlocked = await request(app)
+        .post(`/api/sales/${openSaleC1.id}/refund`)
+        .set('Authorization', mgrC1Token)
+        .set('Idempotency-Key', `mgr-blk-open-ref-${crypto.randomUUID()}`)
+        .send({ items: [{ productId: prodC1.id, quantity: 1 }] });
+
+      expect(mgrOpenBlocked.status).toBe(409);
+      expect(mgrOpenBlocked.body.code).toBe('UNALLOCATED_REPAYMENTS_PRESENT');
+      expect(mgrOpenBlocked.body.error).toMatch(/organisation-wide manager or owner/i);
+      expect(mgrOpenBlocked.body.error).toMatch(/allocate/i);
+
+      // Once org-wide owner allocates across branches, the open sale refund succeeds
       const ownerAllocRes = await request(app)
         .post(`/api/customers/${customer.id}/credit-account/repayments/${unallocPay.id}/allocate`)
         .set('Authorization', ownerC1Token)
@@ -1050,15 +1072,15 @@ describe('Phase 1 (D1): Credit & Split Sale Refund and Cancellation Integrity', 
       expect(ownerAllocRes.body.noEligibleInvoices).toBe(false);
       expect(ownerAllocRes.body.allocatedThisRequest).toBe(200);
 
-      const mgrRefundOk = await request(app)
-        .post(`/api/sales/${saleShopC1.id}/refund`)
+      const mgrOpenOk = await request(app)
+        .post(`/api/sales/${openSaleC1.id}/refund`)
         .set('Authorization', mgrC1Token)
-        .set('Idempotency-Key', `mgr-ok-ref-${crypto.randomUUID()}`)
+        .set('Idempotency-Key', `mgr-ok-open-ref-${crypto.randomUUID()}`)
         .send({ items: [{ productId: prodC1.id, quantity: 1 }] });
 
-      expect(mgrRefundOk.status).toBe(200);
-      expect(mgrRefundOk.body.creditReduced).toBe(0);
-      expect(mgrRefundOk.body.returnedToCustomer).toBe(500);
+      expect(mgrOpenOk.status).toBe(200);
+      expect(mgrOpenOk.body.creditReduced).toBe(500);
+      expect(mgrOpenOk.body.returnedToCustomer).toBe(0);
 
       const crossOverview = await CustomerCreditService.getReceivablesOverview({
         organizationId: orgCross.id,

@@ -1348,10 +1348,11 @@ class CustomerCreditService {
 
   /**
    * Fails closed with UNALLOCATED_REPAYMENTS_PRESENT when the customer has
-   * completed repayments with unallocatedAmount > 0 AND open credit invoices
-   * (amountDue > 0) exist. Must be executed AFTER locking CustomerCreditAccount,
-   * using a plain aggregate with NO CustomerCreditPayment row lock so prepaid
-   * customers (unallocated funds, zero open invoices) are never blocked.
+   * completed repayments with unallocatedAmount > 0 AND the credit-backed sale
+   * being refunded or cancelled still has open receivable balance (amountDue > 0,
+   * where a receivable reduction is possible). Settled invoices (amountDue = 0)
+   * are not blocked. Must be executed AFTER locking CustomerCreditAccount, using
+   * a plain aggregate with NO CustomerCreditPayment row lock.
    */
   static async assertNoBlockingUnallocatedRepayments({
     account,
@@ -1366,6 +1367,12 @@ class CustomerCreditService {
       throw err;
     }
     CustomerCreditValidationService.validateAccountOwnership(account, organizationId, account?.customerId);
+
+    // Settled invoices (amountDue === 0) cannot reduce receivables (Part 1 = 0),
+    // so unallocated repayments elsewhere on the account must not block their refund/cancellation.
+    if (!hasOpenSaleAmountDue) {
+      return { unallocatedCents: 0, openInvoiceCount: 0 };
+    }
 
     const aggregate = await CustomerCreditPayment.findOne({
       where: {
@@ -1397,22 +1404,18 @@ class CustomerCreditService {
       transaction
     });
 
-    if (hasOpenSaleAmountDue || openInvoiceCount > 0) {
-      const err = new Error(
-        'Customer has unallocated credit repayments while open credit invoices exist. An organisation-wide manager or owner must allocate existing repayments to open invoices first before refunding or cancelling a credit sale.'
-      );
-      err.statusCode = 409;
-      err.code = 'UNALLOCATED_REPAYMENTS_PRESENT';
-      err.details = {
-        unallocatedAmount: toCurrency(unallocatedCents),
-        unallocatedPaymentCount: Number(aggregate?.paymentCount || 0),
-        openInvoiceCount: Math.max(openInvoiceCount, hasOpenSaleAmountDue ? 1 : 0),
-        resolution: 'An organisation-wide manager or owner must allocate existing repayments across branches first.'
-      };
-      throw err;
-    }
-
-    return { unallocatedCents, openInvoiceCount: 0 };
+    const err = new Error(
+      'Customer has unallocated credit repayments while open credit invoices exist. An organisation-wide manager or owner must allocate existing repayments to open invoices first before refunding or cancelling a credit sale.'
+    );
+    err.statusCode = 409;
+    err.code = 'UNALLOCATED_REPAYMENTS_PRESENT';
+    err.details = {
+      unallocatedAmount: toCurrency(unallocatedCents),
+      unallocatedPaymentCount: Number(aggregate?.paymentCount || 0),
+      openInvoiceCount: Math.max(openInvoiceCount, 1),
+      resolution: 'An organisation-wide manager or owner must allocate existing repayments across branches first.'
+    };
+    throw err;
   }
 
   /**
