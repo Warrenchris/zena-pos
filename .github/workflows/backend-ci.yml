@@ -67,6 +67,7 @@ jobs:
       - name: Run backend tests
         env:
           NODE_ENV: test
+          RUN_TEST_DB_MIGRATIONS: "true"
           REDIS_HOST: 127.0.0.1
           REDIS_PORT: 6379
           REDIS_DB: 1
@@ -318,6 +319,7 @@ jobs:
       - name: Run backend tests (AUTHZ_CONTEXT_CACHE_ENABLED=true)
         env:
           NODE_ENV: test
+          RUN_TEST_DB_MIGRATIONS: "true"
           AUTHZ_CONTEXT_CACHE_ENABLED: "true"
           NODE_OPTIONS: "--max-old-space-size=4096"
           REDIS_HOST: 127.0.0.1
