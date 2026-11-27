@@ -819,6 +819,254 @@ describe('Phase 1 (D1): Credit & Split Sale Refund and Cancellation Integrity', 
       expect(Number(account.currentBalance)).toBe(0);
       await assertOverviewReconciles();
     });
+
+    it('reproduces branch-limited manager block when unallocated repayment & open invoice are across branches, and clears once org-wide owner allocates', async () => {
+      const tag = `${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+      const orgCross = await Organization.create({
+        name: `P1 CrossBranch Org ${tag}`,
+        slug: `p1-cross-org-${tag}`,
+        status: 'active',
+        currency: 'KES'
+      });
+      await Subscription.create({
+        organizationId: orgCross.id,
+        planId: planEnterprise.id,
+        status: 'active',
+        billingCycle: 'monthly',
+        currentPeriodStart: new Date(),
+        currentPeriodEnd: new Date('2099-12-31 23:59:59'),
+        features: { all: true, customers: true, credit: true }
+      });
+      invalidateOrgEntitlements(orgCross.id);
+
+      const shopC1 = await Shop.create({
+        name: `P1 Shop C1 ${tag}`,
+        organizationId: orgCross.id,
+        status: 'active',
+        active: true,
+        currency: 'KES'
+      });
+      const shopC2 = await Shop.create({
+        name: `P1 Shop C2 ${tag}`,
+        organizationId: orgCross.id,
+        status: 'active',
+        active: true,
+        currency: 'KES'
+      });
+      for (const s of [shopC1, shopC2]) {
+        await SystemSettings.findOrCreate({
+          where: { shopId: s.id },
+          defaults: {
+            shopId: s.id,
+            systemName: `P1 Credit ${s.name}`,
+            maxUnapprovedRefundAmount: 50000,
+            returnWindowDays: 30
+          }
+        });
+      }
+
+      const ownerC = await User.create({
+        name: `Owner C ${tag}`,
+        email: `p1.owner.c.${tag}@example.com`,
+        password: 'Password123!',
+        role: 'admin',
+        shopId: shopC1.id,
+        organizationId: orgCross.id,
+        active: true,
+        authzVersion: 1
+      });
+      await OrganizationMembership.create({
+        organizationId: orgCross.id,
+        userId: ownerC.id,
+        orgRole: 'owner',
+        status: 'active'
+      });
+
+      const mgrC = await Employee.create({
+        firstName: 'Manager',
+        lastName: `C ${tag}`,
+        email: `p1.mgr.c.${tag}@example.com`,
+        password: 'Password123!',
+        salary: 50000,
+        position: 'manager',
+        shopId: shopC1.id,
+        organizationId: orgCross.id,
+        status: 'active',
+        authzVersion: 1
+      });
+      const memMgrC = await OrganizationMembership.create({
+        organizationId: orgCross.id,
+        employeeId: mgrC.id,
+        orgRole: 'member',
+        status: 'active'
+      });
+      await ShopAccess.create({
+        membershipId: memMgrC.id,
+        shopId: shopC1.id,
+        role: 'manager'
+      });
+      await ensureOrgRolePermissionsSeeded(orgCross.id);
+
+      const catC = await Category.create({
+        name: `P1 Cat C ${tag}`,
+        shopId: shopC1.id,
+        organizationId: orgCross.id
+      });
+      const prodC1 = await Product.create({
+        name: `P1 C1 Item 500 ${tag}`,
+        sku: `P1-C1-500-${tag}`,
+        price: 500.00,
+        cost: 250.00,
+        shopId: shopC1.id,
+        organizationId: orgCross.id,
+        CategoryId: catC.id
+      });
+      const prodC2 = await Product.create({
+        name: `P1 C2 Item 400 ${tag}`,
+        sku: `P1-C2-400-${tag}`,
+        price: 400.00,
+        cost: 200.00,
+        shopId: shopC2.id,
+        organizationId: orgCross.id,
+        CategoryId: catC.id
+      });
+      await Inventory.create({ productId: prodC1.id, shopId: shopC1.id, stockQuantity: 100, reorderPoint: 10 });
+      await Inventory.create({ productId: prodC2.id, shopId: shopC2.id, stockQuantity: 100, reorderPoint: 10 });
+
+      const customer = await Customer.create({
+        name: `CrossBranch Cust ${tag}`,
+        email: `cust.cb.${tag}@example.com`,
+        phone: `2547${String(Math.floor(10000000 + Math.random() * 89999999))}`,
+        organizationId: orgCross.id,
+        shopId: shopC1.id,
+        active: true,
+        loyaltyPoints: 0,
+        totalPurchases: 0
+      });
+      const account = await CustomerCreditAccount.create({
+        organizationId: orgCross.id,
+        customerId: customer.id,
+        originatingShopId: shopC1.id,
+        creditLimit: '50000.00',
+        currentBalance: '0.00',
+        status: 'active',
+        paymentTermsDays: 30
+      });
+
+      const ownerC1Token = tokenFor({ id: ownerC.id, role: 'admin', isEmployee: false, shopId: shopC1.id, organizationId: orgCross.id, authzVersion: 1 });
+      const ownerC2Token = tokenFor({ id: ownerC.id, role: 'admin', isEmployee: false, shopId: shopC2.id, organizationId: orgCross.id, authzVersion: 1 });
+      const mgrC1Token = tokenFor({ id: mgrC.id, role: 'manager', isEmployee: true, shopId: shopC1.id, organizationId: orgCross.id, authzVersion: 1 });
+
+      // 1. Settled credit sale in Shop C1 (the only branch mgrC can access)
+      const saleC1Res = await request(app)
+        .post('/api/sales')
+        .set('Authorization', ownerC1Token)
+        .set('Idempotency-Key', `cs-c1-${crypto.randomUUID()}`)
+        .send({ paymentMethod: 'credit', customerId: customer.id, items: [{ productId: prodC1.id, quantity: 1 }] });
+      expect(saleC1Res.status).toBe(201);
+      const saleShopC1 = saleC1Res.body;
+
+      const settleC1 = await CustomerCreditService.recordCashRepayment({
+        customerId: customer.id,
+        organizationId: orgCross.id,
+        shopId: shopC1.id,
+        amount: '500.00',
+        idempotencyKey: `settle-br-c1-${crypto.randomUUID()}`,
+        actor: ownerC
+      });
+      await CustomerCreditService.allocateRepaymentFIFO({
+        customerId: customer.id,
+        organizationId: orgCross.id,
+        paymentId: settleC1.payment.id,
+        authorizedShopIds: [shopC1.id],
+        actor: ownerC
+      });
+
+      // 2. Open credit sale in Shop C2 (outside mgrC's branch access)
+      const saleC2Res = await request(app)
+        .post('/api/sales')
+        .set('Authorization', ownerC2Token)
+        .set('x-shop-id', String(shopC2.id))
+        .set('Idempotency-Key', `cs-c2-${crypto.randomUUID()}`)
+        .send({ paymentMethod: 'credit', customerId: customer.id, items: [{ productId: prodC2.id, quantity: 1 }] });
+      expect(saleC2Res.status).toBe(201);
+
+      // 3. Unallocated repayment on the account (400 open in C2 - 200 unallocated = 200 balance)
+      const unallocPay = await CustomerCreditPayment.create({
+        organizationId: orgCross.id,
+        shopId: shopC1.id,
+        creditAccountId: account.id,
+        customerId: customer.id,
+        amount: '200.00',
+        allocatedAmount: '0.00',
+        unallocatedAmount: '200.00',
+        paymentMethod: 'cash',
+        idempotencyKey: `unalloc-br-${crypto.randomUUID()}`,
+        status: 'completed'
+      });
+      await CustomerCreditLedgerEntry.create({
+        organizationId: orgCross.id,
+        shopId: shopC1.id,
+        creditAccountId: account.id,
+        customerId: customer.id,
+        paymentId: unallocPay.id,
+        entryType: 'REPAYMENT',
+        debitAmount: '0.00',
+        creditAmount: '200.00',
+        previousBalance: '400.00',
+        runningBalance: '200.00',
+        idempotencyKey: `unalloc-br-led-${crypto.randomUUID()}`,
+        reference: `UNALLOC-BR-${unallocPay.id}`
+      });
+      await account.update({ currentBalance: '200.00' });
+
+      // mgrC tries to allocate in Shop C1: sees no eligible open invoices in Shop C1
+      const mgrAllocRes = await request(app)
+        .post(`/api/customers/${customer.id}/credit-account/repayments/${unallocPay.id}/allocate`)
+        .set('Authorization', mgrC1Token)
+        .send({});
+      expect(mgrAllocRes.status).toBe(200);
+      expect(mgrAllocRes.body.noEligibleInvoices).toBe(true);
+      expect(mgrAllocRes.body.allocatedThisRequest).toBe(0);
+
+      // mgrC is blocked from refunding the settled Shop C1 sale with org-wide guidance
+      const mgrRefundBlocked = await request(app)
+        .post(`/api/sales/${saleShopC1.id}/refund`)
+        .set('Authorization', mgrC1Token)
+        .set('Idempotency-Key', `mgr-blk-ref-${crypto.randomUUID()}`)
+        .send({ items: [{ productId: prodC1.id, quantity: 1 }] });
+
+      expect(mgrRefundBlocked.status).toBe(409);
+      expect(mgrRefundBlocked.body.code).toBe('UNALLOCATED_REPAYMENTS_PRESENT');
+      expect(mgrRefundBlocked.body.error).toMatch(/organisation-wide manager or owner/i);
+      expect(mgrRefundBlocked.body.error).toMatch(/allocate/i);
+
+      // Once org-wide owner allocates across branches, mgrC's refund succeeds
+      const ownerAllocRes = await request(app)
+        .post(`/api/customers/${customer.id}/credit-account/repayments/${unallocPay.id}/allocate`)
+        .set('Authorization', ownerC1Token)
+        .send({});
+      expect(ownerAllocRes.status).toBe(200);
+      expect(ownerAllocRes.body.noEligibleInvoices).toBe(false);
+      expect(ownerAllocRes.body.allocatedThisRequest).toBe(200);
+
+      const mgrRefundOk = await request(app)
+        .post(`/api/sales/${saleShopC1.id}/refund`)
+        .set('Authorization', mgrC1Token)
+        .set('Idempotency-Key', `mgr-ok-ref-${crypto.randomUUID()}`)
+        .send({ items: [{ productId: prodC1.id, quantity: 1 }] });
+
+      expect(mgrRefundOk.status).toBe(200);
+      expect(mgrRefundOk.body.creditReduced).toBe(0);
+      expect(mgrRefundOk.body.returnedToCustomer).toBe(500);
+
+      const crossOverview = await CustomerCreditService.getReceivablesOverview({
+        organizationId: orgCross.id,
+        authorizedShopIds: [shopC1.id, shopC2.id]
+      });
+      expect(crossOverview.reconciliation.comparisonAvailable).toBe(true);
+      expect(crossOverview.reconciliation.accountLedgerVariance).toBe(0);
+    });
   });
 
   describe('5. Suspended account, closed account, and deactivated customer refunds/cancellations', () => {

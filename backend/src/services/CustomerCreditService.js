@@ -1399,14 +1399,15 @@ class CustomerCreditService {
 
     if (hasOpenSaleAmountDue || openInvoiceCount > 0) {
       const err = new Error(
-        'Customer has unallocated credit repayments while open credit invoices exist. Please allocate existing repayments to open invoices first before refunding or cancelling a credit sale.'
+        'Customer has unallocated credit repayments while open credit invoices exist. An organisation-wide manager or owner must allocate existing repayments to open invoices first before refunding or cancelling a credit sale.'
       );
       err.statusCode = 409;
       err.code = 'UNALLOCATED_REPAYMENTS_PRESENT';
       err.details = {
         unallocatedAmount: toCurrency(unallocatedCents),
         unallocatedPaymentCount: Number(aggregate?.paymentCount || 0),
-        openInvoiceCount: Math.max(openInvoiceCount, hasOpenSaleAmountDue ? 1 : 0)
+        openInvoiceCount: Math.max(openInvoiceCount, hasOpenSaleAmountDue ? 1 : 0),
+        resolution: 'An organisation-wide manager or owner must allocate existing repayments across branches first.'
       };
       throw err;
     }
