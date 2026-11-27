@@ -53,7 +53,8 @@ describe('Phase 2: C2B Webhook Auth, Claim Hardening & Startup Grant Verificatio
     'MPESA_C2B_RATE_LIMIT_PER_MIN',
     'MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS',
     'MPESA_C2B_LEGACY_DEPRECATION_DATE',
-    'MPESA_C2B_VERIFY_TRANSACTION_STATUS'
+    'MPESA_C2B_VERIFY_TRANSACTION_STATUS',
+    'CREDIT_LEDGER_GRANT_CHECK_MODE'
   ];
 
   let org, shop, owner, cashier, customer, account, shortcode;
@@ -415,8 +416,62 @@ describe('Phase 2: C2B Webhook Auth, Claim Hardening & Startup Grant Verificatio
   });
 
   describe('3. Production Startup Grant Verification on CustomerCreditLedgerEntries', () => {
-    it('fails fast in production if runtime DB user has global, schema-wide, or ledger UPDATE/DELETE grants, and passes with SELECT, INSERT only', async () => {
+    it('defaults to warn mode in production, logs each grant violation at error level, and continues startup', async () => {
       process.env.NODE_ENV = 'production';
+      delete process.env.CREDIT_LEDGER_GRANT_CHECK_MODE;
+
+      const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+      try {
+        // Default zana_app Docker MySQL image grant: ALL PRIVILEGES on schema.* AND missing explicit ledger SELECT, INSERT
+        const mockDefaultDockerSeq = {
+          query: async () => [[{ g: 'GRANT ALL PRIVILEGES ON `zana_pos`.* TO `zana_app`@`127.0.0.1`' }]]
+        };
+        const res = await verifyRuntimeLedgerImmutabilityGrants(mockDefaultDockerSeq);
+        expect(res.checked).toBe(true);
+        expect(res.ok).toBe(false);
+        expect(res.mode).toBe('warn');
+        expect(res.violations).toHaveLength(2);
+        expect(errorSpy).toHaveBeenCalledTimes(2);
+        expect(errorSpy.mock.calls[0][0]).toMatch(/schema-wide write privileges/);
+        expect(errorSpy.mock.calls[1][0]).toMatch(/missing explicit SELECT, INSERT privileges/);
+
+        // Explicit warn mode with mutable table grant logs violation and continues
+        errorSpy.mockClear();
+        process.env.CREDIT_LEDGER_GRANT_CHECK_MODE = 'warn';
+        const mockMutableLedgerSeq = {
+          query: async () => [[
+            { g: 'GRANT USAGE ON *.* TO `zabi_runtime`@`127.0.0.1`' },
+            { g: 'GRANT SELECT, INSERT, UPDATE ON `zana_pos`.`CustomerCreditLedgerEntries` TO `zabi_runtime`@`127.0.0.1`' }
+          ]]
+        };
+        const res2 = await verifyRuntimeLedgerImmutabilityGrants(mockMutableLedgerSeq);
+        expect(res2.checked).toBe(true);
+        expect(res2.ok).toBe(false);
+        expect(res2.mode).toBe('warn');
+        expect(res2.violations).toHaveLength(1);
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(errorSpy.mock.calls[0][0]).toMatch(/can UPDATE or DELETE CustomerCreditLedgerEntries/);
+
+        // Valid least-privilege grants pass cleanly in warn mode too
+        const mockLeastPrivSeq = {
+          query: async () => [[
+            { g: 'GRANT USAGE ON *.* TO `zabi_runtime`@`127.0.0.1`' },
+            { g: 'GRANT SELECT, INSERT ON `zana_pos`.`CustomerCreditLedgerEntries` TO `zabi_runtime`@`127.0.0.1`' }
+          ]]
+        };
+        await expect(verifyRuntimeLedgerImmutabilityGrants(mockLeastPrivSeq)).resolves.toEqual({
+          checked: true,
+          ok: true,
+          mode: 'warn'
+        });
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('fails fast in enforce mode if runtime DB user has global, schema-wide, or ledger UPDATE/DELETE grants, and passes with SELECT, INSERT only', async () => {
+      process.env.NODE_ENV = 'production';
+      process.env.CREDIT_LEDGER_GRANT_CHECK_MODE = 'enforce';
 
       const mockGlobalSeq = {
         query: async () => [[{ g: 'GRANT ALL PRIVILEGES ON *.* TO `root`@`localhost`' }]]
@@ -436,6 +491,14 @@ describe('Phase 2: C2B Webhook Auth, Claim Hardening & Startup Grant Verificatio
       };
       await expect(verifyRuntimeLedgerImmutabilityGrants(mockMutableLedgerSeq)).rejects.toThrow(/can UPDATE or DELETE CustomerCreditLedgerEntries/);
 
+      const mockMissingLedgerSeq = {
+        query: async () => [[
+          { g: 'GRANT USAGE ON *.* TO `zabi_runtime`@`127.0.0.1`' },
+          { g: 'GRANT SELECT, INSERT, UPDATE, DELETE ON `zana_pos`.`Sales` TO `zabi_runtime`@`127.0.0.1`' }
+        ]]
+      };
+      await expect(verifyRuntimeLedgerImmutabilityGrants(mockMissingLedgerSeq)).rejects.toThrow(/missing explicit SELECT, INSERT privileges/);
+
       const mockLeastPrivSeq = {
         query: async () => [[
           { g: 'GRANT USAGE ON *.* TO `zabi_runtime`@`127.0.0.1`' },
@@ -443,7 +506,11 @@ describe('Phase 2: C2B Webhook Auth, Claim Hardening & Startup Grant Verificatio
           { g: 'GRANT SELECT, INSERT ON `zana_pos`.`CustomerCreditLedgerEntries` TO `zabi_runtime`@`127.0.0.1`' }
         ]]
       };
-      await expect(verifyRuntimeLedgerImmutabilityGrants(mockLeastPrivSeq)).resolves.toEqual({ checked: true, ok: true });
+      await expect(verifyRuntimeLedgerImmutabilityGrants(mockLeastPrivSeq)).resolves.toEqual({
+        checked: true,
+        ok: true,
+        mode: 'enforce'
+      });
     });
   });
 });

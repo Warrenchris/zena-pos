@@ -24,7 +24,13 @@ Production enforces strict separation between the schema-migration MySQL account
    - Grants `SELECT, INSERT, UPDATE, DELETE` on all business tables (including any tables newly created by Step 1) and **only `SELECT, INSERT`** on `CustomerCreditLedgerEntries` (no `UPDATE` or `DELETE`).
    - **Idempotent Credential Behaviour:** Re-running `npm run db:provision-accounts` **preserves existing passwords** for existing MySQL users so live `.env` / secrets-manager credentials are not invalidated. Pass `--rotate-passwords` (or `ROTATE_DB_PASSWORDS=true`) only when intentionally rotating database passwords, and pass `--no-write-env` when secrets are managed externally.
 3. **Start Backend Application (`DB_USER` / `DB_PASS`):**
-   - On boot (`NODE_ENV=production`), `verifyRuntimeLedgerImmutabilityGrants` inspects `SHOW GRANTS FOR CURRENT_USER()` and **fails fast (`exit 1`)** if `DB_USER` has `UPDATE`, `DELETE`, or `ALL PRIVILEGES` on `*.*`, `<DB_NAME>.*`, or `CustomerCreditLedgerEntries`.
+   - On boot (`NODE_ENV=production`), `verifyRuntimeLedgerImmutabilityGrants` inspects `SHOW GRANTS FOR CURRENT_USER()` controlled by `CREDIT_LEDGER_GRANT_CHECK_MODE` (`'warn'` default in this release, or `'enforce'`):
+     - In **`warn`** mode (default), each violation (e.g., default `zana_app` Docker account still holding `ALL PRIVILEGES ON <DB_NAME>.*` before provisioning) is logged at `error` level on startup and boot continues so existing deployments are not broken unexpectedly.
+     - **Moving Production to `enforce`:**
+       1. Run `sequelize-cli db:migrate` (`DB_MIGRATION_USER`).
+       2. Run `npm run db:provision-accounts` (`DB_ADMIN_USER`) to strip schema-wide privileges and grant `SELECT, INSERT` only on `CustomerCreditLedgerEntries`.
+       3. Verify `SHOW GRANTS FOR '<runtime_user>'@'<host>'` shows no `*.*` or `<DB_NAME>.*` write grants and only `SELECT, INSERT` on `CustomerCreditLedgerEntries`.
+       4. Set `CREDIT_LEDGER_GRANT_CHECK_MODE=enforce` in production `.env` / environment and restart the backend so any future grant regression fails fast (`exit 1`).
 
 ### Optional Second-Layer Database Triggers (`BEFORE UPDATE` / `BEFORE DELETE`)
 - **MySQL 8 Binlog Constraint:** When binary logging is enabled (`log_bin = ON`, default in MySQL 8) and `log_bin_trust_function_creators = OFF` (default), `CREATE TRIGGER` requires `SUPER` / `SYSTEM_VARIABLES_ADMIN` privileges, which `DB_MIGRATION_USER` intentionally does not hold (`ER_BINLOG_CREATE_ROUTINE_NEED_SUPER`). Triggers are therefore **not** embedded in standard `sequelize-cli` migrations.
@@ -74,6 +80,7 @@ The receipt/credit-note migrations executed in sequence:
 
 ### Backend (`backend/.env` / `.env.prod`)
 - `DB_USER`, `DB_PASS`: Least-privilege runtime MySQL account (`SELECT, INSERT` only on `CustomerCreditLedgerEntries`).
+- `CREDIT_LEDGER_GRANT_CHECK_MODE`: `'warn'` (default in this release) or `'enforce'`. Set to `'enforce'` after running `npm run db:provision-accounts` so startup fails fast if `DB_USER` holds `UPDATE`/`DELETE` or schema-wide write grants.
 - `DB_MIGRATION_USER`, `DB_MIGRATION_PASS`: Schema migration MySQL account used by `backend-migrate` (`sequelize-cli db:migrate` under `NODE_ENV=production`).
 - `TEST_DB_NAME`, `TEST_DB_USER`, `TEST_DB_PASS`: Dedicated test database and credentials (never point tests at `DB_NAME`).
 - `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`: Redis connection for distributed rate limiting (`30 req/min/IP` on `/api/public/receipts/:token`, `120 req/min/IP` on C2B webhooks).

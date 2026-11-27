@@ -199,6 +199,7 @@ jobs:
 
           docker run -d --name zana-backend-smoke --network host \
             -e NODE_ENV=production \
+            -e CREDIT_LEDGER_GRANT_CHECK_MODE=enforce \
             -e PORT=5000 \
             -e FRONTEND_URL=https://smoke.zana.test \
             -e DB_HOST=127.0.0.1 \
