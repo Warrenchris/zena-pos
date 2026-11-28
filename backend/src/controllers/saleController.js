@@ -27,7 +27,7 @@ const {
 } = require('../models');
 const RefundIdempotency = require('../models/RefundIdempotency');
 const logger = require('../utils/logger');
-const { parseDate } = require('../utils/dateUtils');
+const { parseDate, getNairobiDateParts, nairobiStartOfDay, nairobiEndOfDay } = require('../utils/dateUtils');
 const { WALK_IN_CUSTOMER_NAME } = require('../constants/customer');
 const { discountRequiresApproval, verifyDiscountApprovalIfNeeded } = require('../utils/discountApproval');
 const { invalidateAnalyticsCache } = require('../utils/analyticsCache');
@@ -2187,14 +2187,15 @@ exports.getCashierStats = async (req, res) => {
   try {
     const { employeeId, startDate, endDate } = req.query;
 
-    // Default start date to start of current week if not provided
+    // Default week/day bounds in Africa/Nairobi
     const now = new Date();
-    const defaultWeekStart = new Date(now);
-    defaultWeekStart.setDate(now.getDate() - now.getDay());
-    defaultWeekStart.setHours(0, 0, 0, 0);
+    const nowNairobi = getNairobiDateParts(now);
+    const nairobiWeekday = new Date(Date.UTC(nowNairobi.year, nowNairobi.month - 1, nowNairobi.day)).getUTCDay();
+    const defaultWeekStartDate = new Date(Date.UTC(nowNairobi.year, nowNairobi.month - 1, nowNairobi.day - nairobiWeekday));
+    const defaultWeekStart = nairobiStartOfDay(defaultWeekStartDate.toISOString().slice(0, 10));
 
-    const start = parseDate(startDate, defaultWeekStart);
-    const end = parseDate(endDate, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999)));
+    const start = startDate ? nairobiStartOfDay(startDate) : defaultWeekStart;
+    const end = endDate ? nairobiEndOfDay(endDate) : nairobiEndOfDay(now);
 
     // Build where clause
     const baseWhere = {
@@ -2268,10 +2269,9 @@ exports.getCashierStats = async (req, res) => {
     const totalSales = sales.reduce((sum, sale) => sum + getNetSaleTotal(sale), 0);
     const orderCount = sales.length;
 
-    // Today's stats
-    const today = new Date();
-    const todayStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), 0, 0, 0, 0));
-    const todayEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), 23, 59, 59, 999));
+    // Today's stats in Africa/Nairobi
+    const todayStart = nairobiStartOfDay(now);
+    const todayEnd = nairobiEndOfDay(now);
 
     const todaySales = sales.filter(sale => {
       const saleDate = new Date(sale.createdAt);
@@ -2282,14 +2282,10 @@ exports.getCashierStats = async (req, res) => {
     const todayCount = todaySales.length;
     const todayItemCount = todaySales.reduce((sum, sale) => sum + getNetSaleItemsCount(sale), 0);
 
-    // Week stats
-    const weekStart = new Date();
-    weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-    weekStart.setHours(0, 0, 0, 0);
-
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekEnd.getDate() + 6);
-    weekEnd.setHours(23, 59, 59, 999);
+    // Week stats (Sunday–Saturday in Africa/Nairobi)
+    const weekStart = defaultWeekStart;
+    const weekEndDate = new Date(Date.UTC(nowNairobi.year, nowNairobi.month - 1, nowNairobi.day - nairobiWeekday + 6));
+    const weekEnd = nairobiEndOfDay(weekEndDate.toISOString().slice(0, 10));
 
     const weekSales = sales.filter(sale => {
       const saleDate = new Date(sale.createdAt);
@@ -2392,16 +2388,12 @@ exports.getSalesStatistics = async (req, res) => {
       shopId: req.user.shopId
     };
 
-    // Add date range filter with proper end-of-day boundary
+    // Add date range filter anchored to Africa/Nairobi calendar days
     if (startDate || endDate) {
-      const start = parseDate(startDate, new Date(new Date().setHours(0, 0, 0, 0)));
-      const end = parseDate(endDate, new Date());
-      if (end && typeof end.setHours === 'function') {
-        end.setHours(23, 59, 59, 999);
-      }
-      if (start && typeof start.setHours === 'function' && (!startDate || startDate === '')) {
-        start.setHours(0, 0, 0, 0);
-      }
+      const rawStart = req.rawDateRange?.startDate ?? startDate;
+      const rawEnd = req.rawDateRange?.endDate ?? endDate;
+      const start = rawStart ? nairobiStartOfDay(rawStart) : nairobiStartOfDay(new Date());
+      const end = rawEnd ? nairobiEndOfDay(rawEnd) : nairobiEndOfDay(new Date());
       baseWhere.createdAt = {
         [Op.between]: [start, end]
       };
