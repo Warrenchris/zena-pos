@@ -669,4 +669,61 @@ describe('Stage 2A: Customer Credit Route Authorization Integration Tests', () =
       }
     });
   });
+
+  describe('6. Permission Matrix Enforcement for Credit Permissions', () => {
+    const ENFORCED_CREDIT_PERMS = [
+      'credit.view',
+      'credit.report.view',
+      'credit.limit.manage',
+      'credit.sale',
+      'credit.repayment.collect',
+      'credit.payment.allocate'
+    ];
+
+    it('GET /api/permissions/matrix returns enforced: true for the six credit permissions', async () => {
+      const res = await request(app)
+        .get('/api/permissions/matrix')
+        .set('Authorization', tokenOwnerA());
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+
+      const byName = Object.fromEntries(res.body.permissions.map((p) => [p.name, p]));
+      for (const name of ENFORCED_CREDIT_PERMS) {
+        expect(byName[name]).toBeDefined();
+        expect(byName[name].enforced).toBe(true);
+        expect(typeof byName[name].description).toBe('string');
+        expect(byName[name].description.length).toBeGreaterThan(0);
+      }
+      if (byName['credit.writeoff']) {
+        expect(byName['credit.writeoff'].enforced).toBe(false);
+      }
+    });
+
+    it('PUT /api/permissions/matrix accepts updates to the six credit permissions and ignores unknown permission names', async () => {
+      try {
+        const grantRes = await request(app)
+          .put('/api/permissions/matrix')
+          .set('Authorization', tokenOwnerA())
+          .send({
+            updates: [
+              { role: 'cashier', permissionName: 'credit.sale', enabled: true },
+              { role: 'cashier', permissionName: 'credit.unknown_fake_perm', enabled: true }
+            ]
+          });
+
+        expect(grantRes.status).toBe(200);
+        expect(grantRes.body.success).toBe(true);
+        expect(grantRes.body.matrix.cashier['credit.sale']).toBe(true);
+        expect(grantRes.body.matrix.cashier['credit.unknown_fake_perm']).toBeUndefined();
+      } finally {
+        await request(app)
+          .put('/api/permissions/matrix')
+          .set('Authorization', tokenOwnerA())
+          .send({
+            updates: [{ role: 'cashier', permissionName: 'credit.sale', enabled: false }]
+          });
+      }
+    });
+  });
 });
