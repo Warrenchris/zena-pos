@@ -245,3 +245,11 @@ npx sequelize-cli db:migrate:undo
 ### Rollback Caveats
 - If any sales were recorded using the new `receiptNumber` format, dropping the column will not destroy sales transactions (`id` and `invoiceNumber` remain preserved).
 - Offline queued transactions synced during deployment will have recorded `receiptNumber` mappings in their local IndexedDB. Reverting backend validation will fall back gracefully to invoice numbering.
+
+---
+
+## 6. Known Limitations (Customer Credit & Receivables Release)
+
+- **Role Permission Matrix vs. Frontend UI Controls:** Changes made in **Settings → Role Permissions** immediately update backend enforcement and invalidate the Redis permission cache, but the frontend currently renders controls based on the static default role list (`frontend/src/constants/roles.js`). Granting `credit.sale` to the `cashier` role therefore authorizes backend requests immediately, but does **not** enable the POS `Credit` button for cashiers until frontend permission hydration ships.
+- **Manager `/pos` Route:** Store managers do not have a `/pos` route by design; POS credit sales are rung up by administrators/org admins (or authorized POS roles once permission hydration ships).
+- **Deferred Credit Operations:** Bad-debt write-off (`credit.writeoff`), prepaid balance refund, and repayment reversal are **not** included in this release and will ship separately.
