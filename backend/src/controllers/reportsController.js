@@ -12,12 +12,15 @@ const SaleRefund = require('../models/SaleRefund');
 const Inventory = require('../models/Inventory');
 const { NON_CANCELLED_SALE_FILTER } = require('../constants/saleFilters');
 const { operatingExpenseCategoryFilter } = require('../utils/expenseScope');
-const { summarizeSalesAndCredit, fetchCreditRepayments } = require('../utils/salesCashCreditSummary');
+const { summarizeSalesAndCredit, fetchCreditRepayments, fetchCreditWriteOffs } = require('../utils/salesCashCreditSummary');
+const { nairobiStartOfDay, nairobiEndOfDay } = require('../utils/dateUtils');
 
 // GET /api/reports/sales-summary?range=daily|monthly&startDate=&endDate=
 exports.getSalesSummary = async (req, res) => {
   try {
     const { range = 'daily', startDate, endDate } = req.query;
+    const rawStart = req.rawDateRange?.startDate ?? startDate;
+    const rawEnd = req.rawDateRange?.endDate ?? endDate;
 
     // Validate: reject inverted date range
     if (startDate && endDate) {
@@ -32,14 +35,13 @@ exports.getSalesSummary = async (req, res) => {
     }
 
     const normalizeRange = (s, e) => {
-      const start = s ? new Date(s) : null;
-      const end = e ? new Date(e) : null;
-      // Don't modify hours for hourly range
-      if (range !== 'hourly') {
-        if (start) start.setHours(0, 0, 0, 0);
-        if (end) end.setHours(23, 59, 59, 999);
+      if (range === 'hourly') {
+        return [s ? new Date(s) : null, e ? new Date(e) : null];
       }
-      return [start, end];
+      return [
+        s ? nairobiStartOfDay(s) : null,
+        e ? nairobiEndOfDay(e) : null
+      ];
     };
     
     // Check if date range is within 24 hours
@@ -69,22 +71,19 @@ exports.getSalesSummary = async (req, res) => {
     
     // If we have sales, use their date range if no specific dates provided
     if (salesRange?.getDataValue('minDate')) {
-      const [s, e] = normalizeRange(startDate || salesRange.getDataValue('minDate'), endDate || salesRange.getDataValue('maxDate'));
+      const [s, e] = normalizeRange(rawStart || salesRange.getDataValue('minDate'), rawEnd || salesRange.getDataValue('maxDate'));
       where.createdAt = { [Op.between]: [ s, e ] };
-    } else if (startDate || endDate) {
-      const [s, e] = normalizeRange(startDate || '1970-01-01', endDate || new Date());
+    } else if (rawStart || rawEnd) {
+      const [s, e] = normalizeRange(rawStart || '1970-01-01', rawEnd || new Date());
       where.createdAt = { [Op.between]: [ s, e ] };
     }
 
     // If caller requested hourly granularity for a single day (e.g. "today"),
-    // ensure we expand the bounds to cover the full day so hourly aggregation
-    // returns all hours for that day instead of an empty/zero-filled set.
-    if (actualRange === 'hourly' && startDate) {
+    // expand to the full Africa/Nairobi calendar day bounds.
+    if (actualRange === 'hourly' && rawStart) {
       try {
-        const s = new Date(startDate);
-        const e = new Date(endDate || startDate);
-        s.setHours(0, 0, 0, 0);
-        e.setHours(23, 59, 59, 999);
+        const s = nairobiStartOfDay(rawStart);
+        const e = nairobiEndOfDay(rawEnd || rawStart);
         where.createdAt = { [Op.between]: [s, e] };
       } catch (err) {
         // ignore parsing errors and keep previous where
@@ -296,6 +295,7 @@ exports.getSalesSummary = async (req, res) => {
     let zReportSummary = {
       salesIssued: totRevenue,
       creditIssued: 0,
+      badDebtWrittenOff: 0,
       cashCollectedFromSales: 0,
       collectedFromSales: 0,
       collectedRevenue: 0,
@@ -305,7 +305,9 @@ exports.getSalesSummary = async (req, res) => {
       totalCollected: 0
     };
     try {
-      const [summarySales, summaryRepayments] = await Promise.all([
+      const rangeStart = where.createdAt?.[Op.between]?.[0] || null;
+      const rangeEnd = where.createdAt?.[Op.between]?.[1] || null;
+      const [summarySales, summaryRepayments, summaryWriteOffs] = await Promise.all([
         Sale.findAll({
           where,
           attributes: ['id', 'total', 'paymentMethod'],
@@ -313,13 +315,19 @@ exports.getSalesSummary = async (req, res) => {
         }),
         fetchCreditRepayments({
           shopId,
-          startDate: where.createdAt?.[Op.between]?.[0] || null,
-          endDate: where.createdAt?.[Op.between]?.[1] || null
+          startDate: rangeStart,
+          endDate: rangeEnd
+        }),
+        fetchCreditWriteOffs({
+          shopId,
+          startDate: rangeStart,
+          endDate: rangeEnd
         })
       ]);
       zReportSummary = await summarizeSalesAndCredit({
         sales: summarySales,
-        repayments: summaryRepayments
+        repayments: summaryRepayments,
+        writeOffs: summaryWriteOffs
       });
     } catch (zErr) {
       console.warn('Z-report credit/cash separation summary failed:', zErr?.message);
@@ -337,6 +345,7 @@ exports.getSalesSummary = async (req, res) => {
         refundRate,
         salesIssued: zReportSummary.salesIssued,
         creditIssued: zReportSummary.creditIssued,
+        badDebtWrittenOff: zReportSummary.badDebtWrittenOff,
         cashCollectedFromSales: zReportSummary.cashCollectedFromSales,
         collectedFromSales: zReportSummary.collectedFromSales,
         collectedRevenue: zReportSummary.collectedRevenue,
@@ -451,10 +460,10 @@ exports.getProfitAndLoss = async (req, res) => {
     const nonCancelledParentWhere = { shopId: targetShopId, ...NON_CANCELLED_SALE_FILTER };
     const expenseWhere = { shopId: targetShopId, ...operatingExpenseCategoryFilter() };
     if (startDate || endDate) {
-      const s = startDate ? new Date(startDate) : new Date('1970-01-01');
-      const e = endDate ? new Date(endDate) : new Date();
-      s.setHours(0,0,0,0);
-      e.setHours(23,59,59,999);
+      const rawStart = req.rawDateRange?.startDate ?? startDate;
+      const rawEnd = req.rawDateRange?.endDate ?? endDate;
+      const s = rawStart ? nairobiStartOfDay(rawStart) : nairobiStartOfDay('1970-01-01');
+      const e = rawEnd ? nairobiEndOfDay(rawEnd) : nairobiEndOfDay(new Date());
       where.createdAt = { [Op.between]: [ s, e ] };
       expenseWhere.createdAt = { [Op.between]: [ s, e ] };
     }
@@ -607,10 +616,10 @@ exports.getTaxEstimate = async (req, res) => {
     const nonCancelledParentWhere = { shopId: targetShopId, ...NON_CANCELLED_SALE_FILTER };
 
     if (startDate || endDate) {
-      const s = startDate ? new Date(startDate) : new Date('1970-01-01');
-      const e = endDate ? new Date(endDate) : new Date();
-      s.setHours(0, 0, 0, 0);
-      e.setHours(23, 59, 59, 999);
+      const rawStart = req.rawDateRange?.startDate ?? startDate;
+      const rawEnd = req.rawDateRange?.endDate ?? endDate;
+      const s = rawStart ? nairobiStartOfDay(rawStart) : nairobiStartOfDay('1970-01-01');
+      const e = rawEnd ? nairobiEndOfDay(rawEnd) : nairobiEndOfDay(new Date());
       where.createdAt = { [Op.between]: [s, e] };
     }
 
@@ -783,10 +792,10 @@ exports.getEmployeeSales = async (req, res) => {
       ...NON_CANCELLED_SALE_FILTER
     };
     if (startDate || endDate) {
-      const s = startDate ? new Date(startDate) : new Date('1970-01-01');
-      const e = endDate ? new Date(endDate) : new Date();
-      s.setHours(0,0,0,0);
-      e.setHours(23,59,59,999);
+      const rawStart = req.rawDateRange?.startDate ?? startDate;
+      const rawEnd = req.rawDateRange?.endDate ?? endDate;
+      const s = rawStart ? nairobiStartOfDay(rawStart) : nairobiStartOfDay('1970-01-01');
+      const e = rawEnd ? nairobiEndOfDay(rawEnd) : nairobiEndOfDay(new Date());
       where.createdAt = { [Op.between]: [ s, e ] };
     }
 

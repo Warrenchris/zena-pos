@@ -27,7 +27,7 @@ const {
 } = require('../models');
 const RefundIdempotency = require('../models/RefundIdempotency');
 const logger = require('../utils/logger');
-const { parseDate } = require('../utils/dateUtils');
+const { parseDate, getNairobiDateParts, nairobiStartOfDay, nairobiEndOfDay } = require('../utils/dateUtils');
 const { WALK_IN_CUSTOMER_NAME } = require('../constants/customer');
 const { discountRequiresApproval, verifyDiscountApprovalIfNeeded } = require('../utils/discountApproval');
 const { invalidateAnalyticsCache } = require('../utils/analyticsCache');
@@ -43,7 +43,7 @@ const {
 } = require('../utils/idempotencyUtils');
 const { isIntegerId } = require('../utils/idKind');
 const { REALIZED_SALE_FILTER, withSaleFilter } = require('../constants/saleFilters');
-const { summarizeSalesAndCredit, fetchCreditRepayments } = require('../utils/salesCashCreditSummary');
+const { summarizeSalesAndCredit, fetchCreditRepayments, fetchCreditWriteOffs } = require('../utils/salesCashCreditSummary');
 const { generateNextInvoiceNumber } = require('../utils/invoiceSequence');
 const { aggregateAndLockInventory, decrementAggregatedInventory } = require('../utils/inventoryHelpers');
 
@@ -2187,14 +2187,15 @@ exports.getCashierStats = async (req, res) => {
   try {
     const { employeeId, startDate, endDate } = req.query;
 
-    // Default start date to start of current week if not provided
+    // Default week/day bounds in Africa/Nairobi
     const now = new Date();
-    const defaultWeekStart = new Date(now);
-    defaultWeekStart.setDate(now.getDate() - now.getDay());
-    defaultWeekStart.setHours(0, 0, 0, 0);
+    const nowNairobi = getNairobiDateParts(now);
+    const nairobiWeekday = new Date(Date.UTC(nowNairobi.year, nowNairobi.month - 1, nowNairobi.day)).getUTCDay();
+    const defaultWeekStartDate = new Date(Date.UTC(nowNairobi.year, nowNairobi.month - 1, nowNairobi.day - nairobiWeekday));
+    const defaultWeekStart = nairobiStartOfDay(defaultWeekStartDate.toISOString().slice(0, 10));
 
-    const start = parseDate(startDate, defaultWeekStart);
-    const end = parseDate(endDate, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999)));
+    const start = startDate ? nairobiStartOfDay(startDate) : defaultWeekStart;
+    const end = endDate ? nairobiEndOfDay(endDate) : nairobiEndOfDay(now);
 
     // Build where clause
     const baseWhere = {
@@ -2268,10 +2269,9 @@ exports.getCashierStats = async (req, res) => {
     const totalSales = sales.reduce((sum, sale) => sum + getNetSaleTotal(sale), 0);
     const orderCount = sales.length;
 
-    // Today's stats
-    const today = new Date();
-    const todayStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), 0, 0, 0, 0));
-    const todayEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), 23, 59, 59, 999));
+    // Today's stats in Africa/Nairobi
+    const todayStart = nairobiStartOfDay(now);
+    const todayEnd = nairobiEndOfDay(now);
 
     const todaySales = sales.filter(sale => {
       const saleDate = new Date(sale.createdAt);
@@ -2282,14 +2282,10 @@ exports.getCashierStats = async (req, res) => {
     const todayCount = todaySales.length;
     const todayItemCount = todaySales.reduce((sum, sale) => sum + getNetSaleItemsCount(sale), 0);
 
-    // Week stats
-    const weekStart = new Date();
-    weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-    weekStart.setHours(0, 0, 0, 0);
-
-    const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekEnd.getDate() + 6);
-    weekEnd.setHours(23, 59, 59, 999);
+    // Week stats (Sunday–Saturday in Africa/Nairobi)
+    const weekStart = defaultWeekStart;
+    const weekEndDate = new Date(Date.UTC(nowNairobi.year, nowNairobi.month - 1, nowNairobi.day - nairobiWeekday + 6));
+    const weekEnd = nairobiEndOfDay(weekEndDate.toISOString().slice(0, 10));
 
     const weekSales = sales.filter(sale => {
       const saleDate = new Date(sale.createdAt);
@@ -2304,21 +2300,32 @@ exports.getCashierStats = async (req, res) => {
       : (employeeId || null);
     const repaymentStart = start < weekStart ? start : weekStart;
     const repaymentEnd = end > todayEnd ? end : todayEnd;
-    const allRepayments = await fetchCreditRepayments({
-      shopId: req.user.shopId,
-      startDate: repaymentStart,
-      endDate: repaymentEnd,
-      actorId: actorScopeId
-    });
+    const [allRepayments, allWriteOffs] = await Promise.all([
+      fetchCreditRepayments({
+        shopId: req.user.shopId,
+        startDate: repaymentStart,
+        endDate: repaymentEnd,
+        actorId: actorScopeId
+      }),
+      fetchCreditWriteOffs({
+        shopId: req.user.shopId,
+        startDate: repaymentStart,
+        endDate: repaymentEnd
+      })
+    ]);
     const filterRepayments = (winStart, winEnd) => allRepayments.filter((r) => {
       const paidAt = new Date(r.paidAt);
       return paidAt >= winStart && paidAt <= winEnd;
     });
+    const filterWriteOffs = (winStart, winEnd) => allWriteOffs.filter((w) => {
+      const created = new Date(w.createdAt);
+      return created >= winStart && created <= winEnd;
+    });
 
     const [periodSplit, todaySplit, weekSplit] = await Promise.all([
-      summarizeSalesAndCredit({ sales, repayments: filterRepayments(start, end) }),
-      summarizeSalesAndCredit({ sales: todaySales, repayments: filterRepayments(todayStart, todayEnd) }),
-      summarizeSalesAndCredit({ sales: weekSales, repayments: filterRepayments(weekStart, weekEnd) })
+      summarizeSalesAndCredit({ sales, repayments: filterRepayments(start, end), writeOffs: filterWriteOffs(start, end) }),
+      summarizeSalesAndCredit({ sales: todaySales, repayments: filterRepayments(todayStart, todayEnd), writeOffs: filterWriteOffs(todayStart, todayEnd) }),
+      summarizeSalesAndCredit({ sales: weekSales, repayments: filterRepayments(weekStart, weekEnd), writeOffs: filterWriteOffs(weekStart, weekEnd) })
     ]);
 
     res.json({
@@ -2328,6 +2335,7 @@ exports.getCashierStats = async (req, res) => {
         itemCount: todayItemCount,
         salesIssued: todaySplit.salesIssued,
         creditIssued: todaySplit.creditIssued,
+        badDebtWrittenOff: todaySplit.badDebtWrittenOff,
         cashCollectedFromSales: todaySplit.cashCollectedFromSales,
         collectedFromSales: todaySplit.collectedFromSales,
         creditRepaymentsCollected: todaySplit.creditRepaymentsCollected,
@@ -2339,6 +2347,7 @@ exports.getCashierStats = async (req, res) => {
         orderCount: weekCount,
         salesIssued: weekSplit.salesIssued,
         creditIssued: weekSplit.creditIssued,
+        badDebtWrittenOff: weekSplit.badDebtWrittenOff,
         cashCollectedFromSales: weekSplit.cashCollectedFromSales,
         collectedFromSales: weekSplit.collectedFromSales,
         creditRepaymentsCollected: weekSplit.creditRepaymentsCollected,
@@ -2352,6 +2361,7 @@ exports.getCashierStats = async (req, res) => {
         endDate: end,
         salesIssued: periodSplit.salesIssued,
         creditIssued: periodSplit.creditIssued,
+        badDebtWrittenOff: periodSplit.badDebtWrittenOff,
         cashCollectedFromSales: periodSplit.cashCollectedFromSales,
         collectedFromSales: periodSplit.collectedFromSales,
         creditRepaymentsCollected: periodSplit.creditRepaymentsCollected,
@@ -2392,16 +2402,10 @@ exports.getSalesStatistics = async (req, res) => {
       shopId: req.user.shopId
     };
 
-    // Add date range filter with proper end-of-day boundary
+    // Add date range filter anchored to Africa/Nairobi calendar days
     if (startDate || endDate) {
-      const start = parseDate(startDate, new Date(new Date().setHours(0, 0, 0, 0)));
-      const end = parseDate(endDate, new Date());
-      if (end && typeof end.setHours === 'function') {
-        end.setHours(23, 59, 59, 999);
-      }
-      if (start && typeof start.setHours === 'function' && (!startDate || startDate === '')) {
-        start.setHours(0, 0, 0, 0);
-      }
+      const start = startDate ? nairobiStartOfDay(startDate) : nairobiStartOfDay(new Date());
+      const end = endDate ? nairobiEndOfDay(endDate) : nairobiEndOfDay(new Date());
       baseWhere.createdAt = {
         [Op.between]: [start, end]
       };
@@ -2533,7 +2537,9 @@ exports.getSalesStatistics = async (req, res) => {
     };
 
     if (shouldIncludeCreditSplit) {
-      const [realizedSalesForSplit, statsRepayments] = await Promise.all([
+      const statsStart = baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[0] : null;
+      const statsEnd = baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[1] : null;
+      const [realizedSalesForSplit, statsRepayments, statsWriteOffs] = await Promise.all([
         Sale.findAll({
           where: whereClause,
           attributes: ['id', 'total', 'paymentMethod'],
@@ -2541,18 +2547,25 @@ exports.getSalesStatistics = async (req, res) => {
         }),
         fetchCreditRepayments({
           shopId: req.user.shopId,
-          startDate: baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[0] : null,
-          endDate: baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[1] : null,
+          startDate: statsStart,
+          endDate: statsEnd,
           actorId: cashierId || null
+        }),
+        fetchCreditWriteOffs({
+          shopId: req.user.shopId,
+          startDate: statsStart,
+          endDate: statsEnd
         })
       ]);
       const creditSplitSummary = await summarizeSalesAndCredit({
         sales: realizedSalesForSplit,
-        repayments: statsRepayments
+        repayments: statsRepayments,
+        writeOffs: statsWriteOffs
       });
 
       response.salesIssued = creditSplitSummary.salesIssued;
       response.creditIssued = creditSplitSummary.creditIssued;
+      response.badDebtWrittenOff = creditSplitSummary.badDebtWrittenOff;
       response.cashCollectedFromSales = creditSplitSummary.cashCollectedFromSales;
       response.collectedFromSales = creditSplitSummary.collectedFromSales;
       response.collectedRevenue = creditSplitSummary.collectedRevenue;

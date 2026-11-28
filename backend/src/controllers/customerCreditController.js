@@ -770,6 +770,69 @@ class CustomerCreditController {
   }
 
   /**
+   * POST /api/customers/:customerId/credit-account/write-off
+   * Admin/Owner-approved bad-debt write-off reducing account & FIFO open invoices.
+   */
+  static async writeOffDebt(req, res) {
+    try {
+      const customerId = CustomerCreditController.parseCustomerId(req);
+      const organizationId = req.authz?.tenant?.organizationId;
+      const shopId = Number(req.authz?.scope?.activeShopId || req.shopId);
+      const actor = CustomerCreditController.resolveActor(req);
+
+      if (!organizationId || !Number.isSafeInteger(shopId) || shopId <= 0) {
+        return res.status(403).json({
+          error: 'Authoritative organization and active branch context are required.',
+          code: 'AUTHZ_CONTEXT_REQUIRED'
+        });
+      }
+
+      const isOwner = Boolean(req.authz?.tenant?.isOwner || req.user?.orgRole === 'owner');
+      let authorizedShopIds = [shopId];
+      if (isOwner) {
+        const { Shop } = require('../models');
+        const shops = await Shop.findAll({ where: { organizationId, active: true }, attributes: ['id'] });
+        authorizedShopIds = shops.map((shop) => Number(shop.id));
+      } else if (Array.isArray(req.authz?.scope?.accessibleShopIds) && req.authz.scope.accessibleShopIds.length > 0) {
+        authorizedShopIds = req.authz.scope.accessibleShopIds.map(Number);
+      }
+
+      const body = req.body || {};
+      const result = await CustomerCreditService.writeOffDebt({
+        customerId,
+        organizationId,
+        shopId,
+        authorizedShopIds,
+        amount: body.amount,
+        reason: body.reason,
+        idempotencyKey: req.get('Idempotency-Key'),
+        actor
+      });
+
+      return res.status(result.idempotent ? 200 : 201).json({
+        success: true,
+        idempotent: Boolean(result.idempotent),
+        batchKey: result.batchKey,
+        writtenOffAmount: result.writtenOffAmount,
+        previousBalance: result.previousBalance,
+        newBalance: result.newBalance,
+        affectedInvoices: result.affectedInvoices || [],
+        account: result.account
+      });
+    } catch (err) {
+      const statusCode = err.statusCode || 500;
+      if (statusCode >= 500) {
+        logger.error('[CustomerCreditController.writeOffDebt] Error:', err);
+      }
+      return res.status(statusCode).json({
+        error: err.message || 'Failed to write off customer debt',
+        code: err.code || 'SERVER_ERROR',
+        ...(err.details ? { details: err.details } : {})
+      });
+    }
+  }
+
+  /**
    * POST /api/customers/:customerId/credit-account/status
    *
    * Updates customer credit account status ('active', 'suspended', 'closed').

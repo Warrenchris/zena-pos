@@ -27,7 +27,8 @@ const DEFAULT_PERMISSIONS = [
   { name: 'credit.limit.manage', description: 'Manage Customer Credit Limits & Status' },
   { name: 'credit.sale', description: 'Authorize & Issue Customer Credit Sales' },
   { name: 'credit.repayment.collect', description: 'Collect Cash and Verified M-Pesa Repayments Against Customer Credit Accounts' },
-  { name: 'credit.payment.allocate', description: 'Allocate Customer Credit Repayments to Outstanding Invoices' }
+  { name: 'credit.payment.allocate', description: 'Allocate Customer Credit Repayments to Outstanding Invoices' },
+  { name: 'credit.writeoff', description: 'Write Off Bad Debt on Customer Credit Accounts' }
 ];
 
 const managerPermNames = [

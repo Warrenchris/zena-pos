@@ -1422,7 +1422,7 @@ class CustomerCreditService {
 
   /**
    * Verifies exact ledger-to-invoice receivable consistency on a credit-backed sale:
-   *   sale.amountDue == CREDIT_SALE debit - sum(REFUND_CREDIT entries) - sum(allocations)
+   *   sale.amountDue == CREDIT_SALE debit - sum(REFUND_CREDIT entries) - sum(allocations) - sum(BAD_DEBT_WRITEOFF entries)
    * Fails closed with CREDIT_LEDGER_ENTRY_MISSING if no CREDIT_SALE entry exists,
    * or CREDIT_LEDGER_SALE_DISCREPANCY if any invariant disagrees.
    */
@@ -1450,7 +1450,7 @@ class CustomerCreditService {
       where: {
         organizationId,
         saleId: sale.id,
-        entryType: { [Op.in]: ['CREDIT_SALE', 'REFUND_CREDIT'] }
+        entryType: { [Op.in]: ['CREDIT_SALE', 'REFUND_CREDIT', 'ADJUSTMENT'] }
       },
       order: [['id', 'ASC']],
       lock: transaction.LOCK.SHARE,
@@ -1512,6 +1512,25 @@ class CustomerCreditService {
       0
     );
 
+    const writeOffEntries = ledgerEntries.filter(
+      (entry) => entry.entryType === 'ADJUSTMENT' && entry.metadata?.adjustmentSubtype === 'BAD_DEBT_WRITEOFF'
+    );
+    for (const wEntry of writeOffEntries) {
+      if (
+        Number(wEntry.creditAccountId) !== Number(account.id) ||
+        Number(wEntry.customerId) !== Number(sale.customerId)
+      ) {
+        const err = new Error('Existing BAD_DEBT_WRITEOFF ledger entry attribution disagrees with the sale.');
+        err.statusCode = 409;
+        err.code = 'CREDIT_LEDGER_SALE_DISCREPANCY';
+        throw err;
+      }
+    }
+    const priorWriteOffCents = writeOffEntries.reduce(
+      (sum, entry) => sum + parseMonetaryToCents(entry.creditAmount, 'BAD_DEBT_WRITEOFF creditAmount'),
+      0
+    );
+
     const allocations = await CustomerCreditPaymentAllocation.findAll({
       where: { saleId: sale.id },
       order: [['id', 'ASC']],
@@ -1532,7 +1551,7 @@ class CustomerCreditService {
     );
 
     const saleAmountDueCents = parseMonetaryToCents(sale.amountDue, 'Sale amountDue');
-    const expectedAmountDueCents = creditSaleDebitCents - priorRefundCreditCents - allocatedCents;
+    const expectedAmountDueCents = creditSaleDebitCents - priorRefundCreditCents - allocatedCents - priorWriteOffCents;
 
     if (saleAmountDueCents < 0 || saleAmountDueCents !== expectedAmountDueCents) {
       const err = new Error(
@@ -1546,7 +1565,8 @@ class CustomerCreditService {
         expectedAmountDue: toCurrency(expectedAmountDueCents),
         creditSaleDebit: toCurrency(creditSaleDebitCents),
         priorRefundCredit: toCurrency(priorRefundCreditCents),
-        allocatedRepayments: toCurrency(allocatedCents)
+        allocatedRepayments: toCurrency(allocatedCents),
+        priorWriteOffs: toCurrency(priorWriteOffCents)
       };
       throw err;
     }
@@ -1554,9 +1574,11 @@ class CustomerCreditService {
     return {
       creditSaleEntry: canonicalEntry,
       refundCreditEntries,
+      writeOffEntries,
       allocations,
       creditSaleDebitCents,
       priorRefundCreditCents,
+      priorWriteOffCents,
       allocatedCents,
       saleAmountDueCents
     };
@@ -1762,6 +1784,373 @@ class CustomerCreditService {
       newBalance: toCurrency(newBalanceCents),
       account
     };
+  }
+
+  /**
+   * Manager/Admin-approved bad-debt write-off (Phase A1).
+   *
+   * Appends one immutable ADJUSTMENT ledger entry per affected invoice in FIFO order
+   * (without altering existing payment allocation rows or inflating Sale.amountPaid /
+   * cash collected metrics). Fails closed if open debt exists in branches outside
+   * `authorizedShopIds`.
+   */
+  static async writeOffDebt({
+    customerId,
+    organizationId,
+    shopId,
+    authorizedShopIds = null,
+    amount,
+    reason,
+    idempotencyKey,
+    actor = null
+  }) {
+    const amountCents = parseMonetaryToCents(amount, 'Write-off amount');
+    if (amountCents <= 0 || amountCents > MAX_DECIMAL_10_2_CENTS) {
+      const err = new Error('Write-off amount must be greater than zero and cannot exceed 99,999,999.99.');
+      err.statusCode = 400;
+      err.code = 'INVALID_WRITEOFF_AMOUNT';
+      throw err;
+    }
+
+    const normalizedReason = typeof reason === 'string' ? reason.trim() : '';
+    if (normalizedReason.length < 5 || normalizedReason.length > 500) {
+      const err = new Error('A write-off reason of 5 to 500 characters is required.');
+      err.statusCode = 400;
+      err.code = 'INVALID_WRITEOFF_REASON';
+      throw err;
+    }
+
+    const rawIdempotencyKey = typeof idempotencyKey === 'string' ? idempotencyKey.trim() : '';
+    if (!rawIdempotencyKey || rawIdempotencyKey.length > 64) {
+      const err = new Error('A valid Idempotency-Key header of 1 to 64 characters is required.');
+      err.statusCode = 400;
+      err.code = 'INVALID_IDEMPOTENCY_KEY';
+      throw err;
+    }
+
+    const scopedShopIds = [...new Set((authorizedShopIds || [])
+      .map(Number)
+      .filter((id) => Number.isSafeInteger(id) && id > 0))];
+    if (!scopedShopIds.length) {
+      const err = new Error('At least one authorized branch is required to write off bad debt.');
+      err.statusCode = 403;
+      err.code = 'FORBIDDEN_BRANCH_ACCESS';
+      throw err;
+    }
+
+    const batchKey = 'wo_' + crypto
+      .createHash('sha256')
+      .update(`credit_writeoff:${organizationId}:${rawIdempotencyKey}`)
+      .digest('hex')
+      .slice(0, 44);
+    const firstLedgerKey = `${batchKey}_0`;
+    const requestHash = crypto.createHash('sha256').update(JSON.stringify({
+      organizationId: Number(organizationId),
+      customerId: Number(customerId),
+      amountCents,
+      reason: normalizedReason
+    })).digest('hex');
+
+    const conflictError = () => {
+      const err = new Error('This idempotency key has already been used for a different write-off request.');
+      err.statusCode = 409;
+      err.code = 'WRITEOFF_IDEMPOTENCY_CONFLICT';
+      return err;
+    };
+
+    const buildReplay = async (firstEntry, transaction = null) => {
+      if (!firstEntry.metadata?.requestHash || firstEntry.metadata.requestHash !== requestHash) {
+        throw conflictError();
+      }
+      const batchEntries = await CustomerCreditLedgerEntry.findAll({
+        where: {
+          organizationId,
+          creditAccountId: firstEntry.creditAccountId,
+          entryType: 'ADJUSTMENT',
+          idempotencyKey: { [Op.startsWith]: `${batchKey}_` }
+        },
+        order: [['id', 'ASC']],
+        transaction,
+        lock: transaction ? transaction.LOCK.UPDATE : undefined
+      });
+      const account = await CustomerCreditAccount.findOne({
+        where: { id: firstEntry.creditAccountId, customerId, organizationId },
+        transaction,
+        lock: transaction ? transaction.LOCK.UPDATE : undefined
+      });
+      CustomerCreditValidationService.validateAccountOwnership(account, organizationId, customerId);
+      const outstandingSaleCount = await this.countOutstandingCreditSales({
+        customerId,
+        organizationId,
+        transaction
+      });
+      const prevBal = batchEntries.length
+        ? toCurrency(parseMonetaryToCents(batchEntries[0].previousBalance, 'Previous balance'))
+        : toCurrency(parseMonetaryToCents(account.currentBalance, 'Current balance'));
+      const newBal = batchEntries.length
+        ? toCurrency(parseMonetaryToCents(batchEntries[batchEntries.length - 1].runningBalance, 'Running balance'))
+        : prevBal;
+      const totalWrittenOff = batchEntries.reduce(
+        (sum, entry) => sum + parseMonetaryToCents(entry.creditAmount, 'Write-off creditAmount'),
+        0
+      );
+
+      return {
+        success: true,
+        idempotent: true,
+        batchKey,
+        entries: batchEntries,
+        writtenOffAmount: toCurrency(totalWrittenOff),
+        previousBalance: prevBal,
+        newBalance: newBal,
+        account: this.formatAccountDTO(account, outstandingSaleCount)
+      };
+    };
+
+    const executeWriteOff = async (transaction) => {
+      const existingFirst = await CustomerCreditLedgerEntry.findOne({
+        where: { idempotencyKey: firstLedgerKey },
+        transaction
+      });
+      if (existingFirst) {
+        return buildReplay(existingFirst, transaction);
+      }
+
+      const customer = await Customer.findOne({
+        where: { id: customerId, organizationId },
+        transaction
+      });
+      CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
+      CustomerCreditValidationService.validateCustomerEligibleForCredit(customer, 'refund');
+
+      const activeShop = await Shop.findOne({
+        where: { id: shopId, organizationId, active: true },
+        transaction
+      });
+      CustomerCreditValidationService.validateShopBelongsToOrganization(activeShop, organizationId);
+
+      // Lock order: CustomerCreditAccount -> Sale (consistent with refunds & repayments)
+      const account = await CustomerCreditAccount.findOne({
+        where: { customerId, organizationId },
+        lock: transaction.LOCK.UPDATE,
+        transaction
+      });
+      CustomerCreditValidationService.validateAccountOwnership(account, organizationId, customerId);
+      if (account.status === 'closed') {
+        const err = new Error('Customer credit account is closed.');
+        err.statusCode = 400;
+        err.code = 'ACCOUNT_CLOSED';
+        throw err;
+      }
+
+      const replayAfterLock = await CustomerCreditLedgerEntry.findOne({
+        where: { idempotencyKey: firstLedgerKey },
+        transaction,
+        lock: transaction.LOCK.UPDATE
+      });
+      if (replayAfterLock) {
+        return buildReplay(replayAfterLock, transaction);
+      }
+
+      const previousBalanceCents = parseMonetaryToCents(account.currentBalance, 'Current account balance');
+      if (previousBalanceCents <= 0) {
+        const err = new Error('Customer has no positive outstanding receivable balance to write off.');
+        err.statusCode = 409;
+        err.code = 'NO_WRITEOFF_BALANCE';
+        throw err;
+      }
+
+      const allOrgShops = await Shop.findAll({
+        where: { organizationId },
+        attributes: ['id'],
+        raw: true,
+        transaction
+      });
+      const allOrgShopIds = allOrgShops.map((s) => Number(s.id));
+      const openInvoices = allOrgShopIds.length > 0
+        ? await Sale.findAll({
+          where: buildOutstandingCreditSaleWhere({ customerId, shopIds: allOrgShopIds }),
+          order: [['createdAt', 'ASC'], ['id', 'ASC']],
+          lock: transaction.LOCK.UPDATE,
+          transaction
+        })
+        : [];
+
+      const authorizedSet = new Set(scopedShopIds);
+      const inaccessibleInvoices = openInvoices.filter((inv) => !authorizedSet.has(Number(inv.shopId)));
+      if (inaccessibleInvoices.length > 0) {
+        const err = new Error(
+          'Customer has open credit invoices in branches outside your authorized scope. An organisation-wide admin or owner must process this write-off.'
+        );
+        err.statusCode = 409;
+        err.code = 'WRITEOFF_REQUIRES_ORG_SCOPE';
+        err.details = {
+          inaccessibleInvoiceCount: inaccessibleInvoices.length
+        };
+        throw err;
+      }
+
+      const openInvoicesDueCents = openInvoices.reduce(
+        (sum, inv) => sum + parseMonetaryToCents(inv.amountDue, 'Invoice amountDue'),
+        0
+      );
+      if (openInvoicesDueCents <= 0) {
+        const err = new Error('Customer has no open credit invoices eligible for FIFO write-off.');
+        err.statusCode = 409;
+        err.code = 'NO_WRITEOFF_INVOICES';
+        throw err;
+      }
+
+      const maxWritableCents = Math.min(previousBalanceCents, openInvoicesDueCents);
+      if (amountCents > maxWritableCents) {
+        const err = new Error(
+          `Write-off amount (${toCurrency(amountCents).toFixed(2)}) exceeds eligible open receivable balance (${toCurrency(maxWritableCents).toFixed(2)}).`
+        );
+        err.statusCode = 409;
+        err.code = 'WRITEOFF_EXCEEDS_ELIGIBLE_DEBT';
+        err.details = {
+          requestedAmount: toCurrency(amountCents),
+          maxWritableAmount: toCurrency(maxWritableCents),
+          accountBalance: toCurrency(previousBalanceCents),
+          openInvoicesTotal: toCurrency(openInvoicesDueCents)
+        };
+        throw err;
+      }
+
+      const actorIsEmp = Boolean(actor && actor.isEmployee);
+      const actorRawId = actor?.id;
+      const resolvedUserId = (!actorIsEmp && actorRawId !== null && actorRawId !== undefined && /^\d+$/.test(String(actorRawId)))
+        ? parseInt(String(actorRawId), 10)
+        : null;
+      const resolvedEmpId = (actorIsEmp && actorRawId) ? String(actorRawId) : null;
+
+      let remainingCents = amountCents;
+      let runningBalanceCents = previousBalanceCents;
+      const createdEntries = [];
+      const affectedInvoices = [];
+
+      for (const invoice of openInvoices) {
+        if (remainingCents <= 0) break;
+        const dueCents = parseMonetaryToCents(invoice.amountDue, 'Invoice amountDue');
+        const paidCents = parseMonetaryToCents(invoice.amountPaid, 'Invoice amountPaid');
+        if (dueCents <= 0) continue;
+
+        const writeOffForInvoiceCents = Math.min(remainingCents, dueCents);
+        const nextDueCents = dueCents - writeOffForInvoiceCents;
+        const prevInvoiceMeta = invoice.metadata && typeof invoice.metadata === 'object' ? invoice.metadata : {};
+        const prevInvWriteOffCents = parseMonetaryToCents(prevInvoiceMeta.writtenOffAmount || 0, 'Invoice writtenOffAmount');
+
+        invoice.amountDue = toCurrency(nextDueCents);
+        invoice.paymentStatus = nextDueCents === 0
+          ? 'completed'
+          : (paidCents > 0 ? 'partially_paid' : 'unpaid');
+        invoice.metadata = {
+          ...prevInvoiceMeta,
+          writtenOffAmount: toCurrency(prevInvWriteOffCents + writeOffForInvoiceCents),
+          lastWriteOffAt: new Date().toISOString(),
+          lastWriteOffBatchKey: batchKey
+        };
+        await invoice.save({
+          transaction,
+          fields: ['amountDue', 'paymentStatus', 'metadata', 'updatedAt']
+        });
+
+        const entryPrevCents = runningBalanceCents;
+        const entryNextCents = entryPrevCents - writeOffForInvoiceCents;
+        const idx = createdEntries.length;
+
+        const ledgerEntry = await CustomerCreditLedgerEntry.create({
+          creditAccountId: account.id,
+          organizationId,
+          shopId: invoice.shopId,
+          customerId,
+          saleId: invoice.id,
+          paymentId: null,
+          entryType: 'ADJUSTMENT',
+          debitAmount: 0.00,
+          creditAmount: toCurrency(writeOffForInvoiceCents),
+          previousBalance: toCurrency(entryPrevCents),
+          runningBalance: toCurrency(entryNextCents),
+          idempotencyKey: `${batchKey}_${idx}`,
+          reference: `WO-${invoice.invoiceNumber || invoice.id}`.slice(0, 100),
+          dueDate: null,
+          notes: `Bad-debt write-off: ${normalizedReason}`,
+          metadata: {
+            adjustmentSubtype: 'BAD_DEBT_WRITEOFF',
+            writeOffBatchKey: batchKey,
+            requestHash,
+            reason: normalizedReason,
+            saleId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber || null,
+            writeOffAmount: toCurrency(writeOffForInvoiceCents),
+            previousInvoiceDue: toCurrency(dueCents),
+            remainingInvoiceDue: toCurrency(nextDueCents)
+          },
+          recordedByUserId: resolvedUserId,
+          recordedByEmployeeId: resolvedEmpId
+        }, { transaction });
+
+        createdEntries.push(ledgerEntry);
+        affectedInvoices.push({
+          saleId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber || null,
+          shopId: invoice.shopId,
+          writtenOffAmount: toCurrency(writeOffForInvoiceCents),
+          remainingAmountDue: toCurrency(nextDueCents),
+          paymentStatus: invoice.paymentStatus
+        });
+        runningBalanceCents = entryNextCents;
+        remainingCents -= writeOffForInvoiceCents;
+      }
+
+      const finalBalanceCents = runningBalanceCents;
+      account.currentBalance = toCurrency(finalBalanceCents);
+      await account.save({ transaction });
+
+      await ActivityLog.create({
+        shopId,
+        action: 'CUSTOMER_CREDIT_WRITEOFF',
+        entity: 'CustomerCreditAccount',
+        entityId: String(account.id),
+        details: `Bad-debt write-off of ${toCurrency(amountCents).toFixed(2)} for customer ${customerId} across ${affectedInvoices.length} invoice(s). Balance moved from ${toCurrency(previousBalanceCents).toFixed(2)} to ${toCurrency(finalBalanceCents).toFixed(2)}. Reason: ${normalizedReason}`,
+        userId: resolvedUserId,
+        performedByEmployee: resolvedEmpId
+      }, { transaction });
+
+      const outstandingSaleCount = await this.countOutstandingCreditSales({
+        customerId,
+        organizationId,
+        transaction
+      });
+
+      return {
+        success: true,
+        idempotent: false,
+        batchKey,
+        entries: createdEntries,
+        affectedInvoices,
+        writtenOffAmount: toCurrency(amountCents),
+        previousBalance: toCurrency(previousBalanceCents),
+        newBalance: toCurrency(finalBalanceCents),
+        account: this.formatAccountDTO(account, outstandingSaleCount)
+      };
+    };
+
+    try {
+      return await sequelize.transaction(executeWriteOff);
+    } catch (err) {
+      const isUniqueCollision = err instanceof UniqueConstraintError ||
+        err.name === 'SequelizeUniqueConstraintError';
+      if (isUniqueCollision) {
+        const winner = await CustomerCreditLedgerEntry.findOne({
+          where: { idempotencyKey: firstLedgerKey }
+        });
+        if (winner) {
+          return buildReplay(winner);
+        }
+      }
+      throw err;
+    }
   }
 
   /**
@@ -3317,6 +3706,20 @@ class CustomerCreditService {
         0
       );
 
+      const writeOffEntries = await CustomerCreditLedgerEntry.findAll({
+        where: {
+          organizationId,
+          shopId: { [Op.in]: shopIds },
+          entryType: 'ADJUSTMENT'
+        },
+        attributes: ['creditAmount', 'metadata'],
+        raw: true,
+        transaction
+      });
+      const writtenOffCents = writeOffEntries
+        .filter((entry) => entry.metadata && entry.metadata.adjustmentSubtype === 'BAD_DEBT_WRITEOFF')
+        .reduce((sum, entry) => sum + parseMonetaryToCents(entry.creditAmount, 'Write-off creditAmount'), 0);
+
       let accountBalanceCents = null;
       let prepaidCreditCents = null;
       let ledgerBalanceCents = null;
@@ -3397,7 +3800,8 @@ class CustomerCreditService {
             .filter(bucket => bucket.key !== 'current')
             .reduce((sum, bucket) => sum + buckets[bucket.key].invoiceCount, 0),
           missingDueDateAmount: toMoney(missingDueDateCents),
-          prepaidCredit: isOrgWide ? toMoney(prepaidCreditCents) : null
+          prepaidCredit: isOrgWide ? toMoney(prepaidCreditCents) : null,
+          writtenOffTotal: toMoney(writtenOffCents)
         },
         ageing: bucketDefinitions.map(bucket => ({
           ...buckets[bucket.key],
@@ -3416,10 +3820,11 @@ class CustomerCreditService {
           accountLedgerVariance: isOrgWide ? toMoney(accountLedgerVarianceCents) : null,
           outstandingInvoices: toMoney(outstandingCents),
           unallocatedRepayments: toMoney(unallocatedCents),
+          writtenOffTotal: toMoney(writtenOffCents),
           residualVariance: isOrgWide ? toMoney(reconciliationVarianceCents) : null,
           comparisonAvailable: isOrgWide,
           note: isOrgWide
-            ? 'Account-to-ledger variance should be zero. Negative customer balances represent Prepaid credit. Residual receivables variance may include refunds, adjustments, or other ledger movements; investigate non-zero values.'
+            ? 'Account-to-ledger variance should be zero. Negative customer balances represent Prepaid credit. Written-off debt is tracked separately and never counted as collected. Residual receivables variance may include refunds, adjustments, or other ledger movements; investigate non-zero values.'
             : 'Organization-wide account and ledger balances are hidden for branch-scoped access.'
         },
         topCustomers
@@ -3526,7 +3931,7 @@ class CustomerCreditService {
       attributes: [
         'id', 'shopId', 'entryType', 'debitAmount', 'creditAmount',
         'previousBalance', 'runningBalance', 'reference', 'dueDate',
-        'notes', 'saleId', 'paymentId', 'createdAt'
+        'notes', 'metadata', 'saleId', 'paymentId', 'createdAt'
       ],
       include: [
         { model: Shop, as: 'shop', attributes: ['id', 'name'], required: true },
@@ -3538,17 +3943,24 @@ class CustomerCreditService {
       transaction
     });
 
+    let totalWrittenOffCents = 0;
     const transactions = entries.map(entry => {
       const runningBal = isOrgWide ? Number(entry.runningBalance) : null;
+      const subtype = entry.metadata?.adjustmentSubtype || null;
+      if (entry.entryType === 'ADJUSTMENT' && subtype === 'BAD_DEBT_WRITEOFF') {
+        totalWrittenOffCents += parseMonetaryToCents(entry.creditAmount, 'Write-off amount');
+      }
       return {
         id: entry.id,
         date: entry.createdAt,
-        type: entry.entryType,
+        type: subtype === 'BAD_DEBT_WRITEOFF' ? 'BAD_DEBT_WRITEOFF' : entry.entryType,
+        entryType: entry.entryType,
+        adjustmentSubtype: subtype,
         description: entry.notes || ({
           CREDIT_SALE: 'Credit sale',
           REPAYMENT: 'Customer repayment',
           REFUND_CREDIT: 'Credit refund',
-          ADJUSTMENT: 'Account adjustment'
+          ADJUSTMENT: subtype === 'BAD_DEBT_WRITEOFF' ? 'Bad-debt write-off' : 'Account adjustment'
         }[entry.entryType] || 'Account transaction'),
         reference: entry.reference || entry.sale?.invoiceNumber || entry.payment?.paymentReference || (entry.paymentId ? `CRP-${entry.paymentId}` : null),
         invoiceNumber: entry.sale?.invoiceNumber || null,
@@ -3594,6 +4006,7 @@ class CustomerCreditService {
         transactionCount: transactions.length,
         totalDebits,
         totalCredits,
+        totalWrittenOff: toCurrency(totalWrittenOffCents),
         netMovement: Math.round((totalDebits - totalCredits) * 100) / 100,
         openingBalance,
         closingBalance,

@@ -208,6 +208,20 @@ router.post(
 );
 
 /**
+ * POST /api/customers/:customerId/credit-account/write-off
+ * Manager/Admin-approved bad-debt write-off (admin/owner by default; managers opt-in).
+ * Requires: 'credit.writeoff' permission
+ */
+router.post(
+  '/:customerId/credit-account/write-off',
+  authorize({
+    permission: 'credit.writeoff',
+    shopScope: 'current'
+  }),
+  customerCreditController.writeOffDebt
+);
+
+/**
  * POST /api/customers/:customerId/credit-account/status
  * Update customer credit account status ('active', 'suspended', 'closed').
  * Requires: 'credit.limit.manage' permission

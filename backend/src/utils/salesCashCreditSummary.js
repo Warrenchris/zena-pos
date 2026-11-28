@@ -56,9 +56,10 @@ function normalizeMethodBucket(rawMethod) {
  * @param {Array<Object>} [params.repayments=[]] - Array of CustomerCreditPayment rows (status='completed')
  * @returns {Promise<Object>} Aggregated summary using exact integer-cent math
  */
-async function summarizeSalesAndCredit({ sales = [], repayments = [] }) {
+async function summarizeSalesAndCredit({ sales = [], repayments = [], writeOffs = [] }) {
   const saleList = Array.isArray(sales) ? sales : [];
   const repaymentList = Array.isArray(repayments) ? repayments : [];
+  const writeOffList = Array.isArray(writeOffs) ? writeOffs : [];
 
   const saleIds = saleList
     .map(s => Number(s.id))
@@ -228,9 +229,15 @@ async function summarizeSalesAndCredit({ sales = [], repayments = [] }) {
   const totalCashCollectedCents = collectedSalesByMethodCents.cash + repaymentsCashCents;
   const totalCollectedCents = collectedFromSalesCents + repaymentsTotalCents;
 
+  let badDebtWrittenOffCents = 0;
+  for (const wo of writeOffList) {
+    badDebtWrittenOffCents += Math.max(0, toCents(wo.creditAmount ?? wo.amount ?? 0));
+  }
+
   return {
     salesIssued: fromCents(salesIssuedCents),
     creditIssued: fromCents(creditIssuedCents),
+    badDebtWrittenOff: fromCents(badDebtWrittenOffCents),
     collectedFromSales: fromCents(collectedFromSalesCents),
     cashCollectedFromSales: fromCents(collectedSalesByMethodCents.cash),
     collectedRevenue: fromCents(collectedFromSalesCents),
@@ -249,6 +256,29 @@ async function summarizeSalesAndCredit({ sales = [], repayments = [] }) {
     totalCashCollected: fromCents(totalCashCollectedCents),
     totalCollected: fromCents(totalCollectedCents)
   };
+}
+
+/**
+ * Queries immutable ADJUSTMENT bad-debt write-off ledger rows within [startDate, endDate]
+ * for a shop. Shown separately and NEVER counted as collected money.
+ */
+async function fetchCreditWriteOffs({ shopId, startDate, endDate }) {
+  const where = {
+    shopId,
+    entryType: 'ADJUSTMENT'
+  };
+
+  if (startDate && endDate) {
+    where.createdAt = { [Op.between]: [startDate, endDate] };
+  }
+
+  const rows = await CustomerCreditLedgerEntry.findAll({
+    where,
+    attributes: ['id', 'creditAmount', 'metadata', 'createdAt'],
+    raw: true
+  });
+
+  return rows.filter((row) => row.metadata && row.metadata.adjustmentSubtype === 'BAD_DEBT_WRITEOFF');
 }
 
 /**
@@ -287,5 +317,6 @@ module.exports = {
   fromCents,
   normalizeMethodBucket,
   summarizeSalesAndCredit,
-  fetchCreditRepayments
+  fetchCreditRepayments,
+  fetchCreditWriteOffs
 };
