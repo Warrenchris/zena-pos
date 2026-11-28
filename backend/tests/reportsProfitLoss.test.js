@@ -383,8 +383,8 @@ describe('Reports P&L Endpoint Tests (Profit & Loss Reconciliation & Refunds)', 
     await sequelize.query('UPDATE Sales SET createdAt = ? WHERE id = ?', {
       replacements: [new Date('2020-01-15T10:00:00Z'), sale.id]
     });
-    const CustomerCreditService = require('../src/services/CustomerCreditService');
-    const todayStr = CustomerCreditService.getCalendarDateParts(new Date(), 'Africa/Nairobi').dateStr;
+    const { getNairobiDateParts } = require('../src/utils/dateUtils');
+    const todayStr = getNairobiDateParts(new Date()).dateStr;
     const pnlCrossPeriod = await request(app)
       .get(`/api/reports/profit-loss?startDate=${todayStr}&endDate=${todayStr}`)
       .set('Authorization', adminToken);

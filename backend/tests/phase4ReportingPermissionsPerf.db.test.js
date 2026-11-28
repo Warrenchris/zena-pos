@@ -456,8 +456,8 @@ describe('Phase 4: Reporting Separation, credit.report.view RBAC, MAX(id) Ledger
     expect(entryCount).toBe(4); // 2 CREDIT_SALE + 2 REPAYMENT
 
     // 2. Verify GET /api/reports/sales-summary separates credit vs cash vs repayments cleanly
-    const CustomerCreditService = require('../src/services/CustomerCreditService');
-    const todayNairobi = CustomerCreditService.getCalendarDateParts(new Date(), 'Africa/Nairobi').dateStr;
+    const { getNairobiDateParts } = require('../src/utils/dateUtils');
+    const todayNairobi = getNairobiDateParts(new Date()).dateStr;
     const summaryRes = await request(app)
       .get(`/api/reports/sales-summary?startDate=${todayNairobi}&endDate=${todayNairobi}`)
       .set('Authorization', ownerToken());

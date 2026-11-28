@@ -611,7 +611,8 @@ describe('Phase 1 (D1): Credit & Split Sale Refund and Cancellation Integrity', 
       expect(Number(account.currentBalance)).toBe(0);
 
       // Confirm cancelled sales with paymentStatus='completed' NEVER appear in reports/stats
-      const todayStr = CustomerCreditService.getCalendarDateParts(new Date(), 'Africa/Nairobi').dateStr;
+      const { getNairobiDateParts } = require('../src/utils/dateUtils');
+      const todayStr = getNairobiDateParts(new Date()).dateStr;
       const summaryRes = await request(app)
         .get(`/api/reports/sales-summary?startDate=${todayStr}&endDate=${todayStr}`)
         .set('Authorization', ownerAToken());
