@@ -9,35 +9,47 @@ This guide describes production deployment requirements for the receipt redesign
 Production enforces strict separation between the schema-migration MySQL account (`DB_MIGRATION_USER`) and the runtime application MySQL account (`DB_USER`).
 
 ### Required Execution Order (Every Release)
-Deploy the **backend service before the web frontend and mobile OTA updates** so new API routes, enum values, and additive schema columns are live before clients consume them.
+Follow this exact production sequence: **backup → migrate → clear permission cache → provision grants → deploy backend → deploy web/OTA**. Always deploy the **backend service before the web frontend and mobile OTA updates** so new API routes, enum values, and additive schema columns are live before clients consume them.
 
-1. **Run Database Migrations (`DB_MIGRATION_USER` / `DB_MIGRATION_PASS`):**
+1. **Take a Consistent Database Backup:**
+   ```bash
+   mysqldump --single-transaction --routines --triggers -u "$DB_ADMIN_USER" -p "$DB_NAME" > "/secure/backups/${DB_NAME}_$(date -u +%Y%m%dT%H%M%SZ).sql"
+   ```
+2. **Run Database Migrations (`DB_MIGRATION_USER` / `DB_MIGRATION_PASS`):**
    ```bash
    cd backend
    NODE_ENV=production DB_MIGRATION_USER=... DB_MIGRATION_PASS=... npx sequelize-cli db:migrate
    ```
    - **Existing `MpesaIncomingPayments` Maintenance Gate (`MPESA_INCOMING_MIGRATION_MAINTENANCE`):**
      If deploying onto an older database where `MpesaIncomingPayments` already existed with narrower columns or missing constraints, migration `20261121115645-create-mpesa-incoming-payments.js` fails closed before running `ALTER TABLE` so live traffic is not stalled by unexpected metadata locks. Quiesce writes during a maintenance window and set `MPESA_INCOMING_MIGRATION_MAINTENANCE=true` for that migration run, then reset it to `false`.
-2. **Grant Least-Privilege Runtime Permissions on New Tables (`npm run db:provision-accounts`):**
+   - **Clear Role Permission Cache in Redis (`permissions:org:*`):**
+     After any migration that backfills `RolePermissions` (such as `20261127090000-add-credit-report-view-permission.js`), clear cached role permissions in Redis so existing organizations see the new permissions immediately rather than waiting for the 1-hour (`CACHE_TTL = 3600s`) cache TTL to expire:
+     ```bash
+     redis-cli --scan --pattern "permissions:org:*" | xargs -r redis-cli del
+     ```
+3. **Grant Least-Privilege Runtime Permissions on New Tables (`npm run db:provision-accounts`):**
    ```bash
    cd backend
    # Pass --no-write-env whenever .env / secrets are managed externally (CI/CD, Docker, Vault, cloud dashboards)
    DB_ADMIN_USER=... DB_ADMIN_PASS=... DB_ACCOUNT_HOST=172.28.0.% npm run db:provision-accounts -- --no-write-env
    ```
-   - Grants `SELECT, INSERT, UPDATE, DELETE` on all business tables (including any tables newly created by Step 1) and **only `SELECT, INSERT`** on `CustomerCreditLedgerEntries` (no `UPDATE` or `DELETE`).
+   - Grants `SELECT, INSERT, UPDATE, DELETE` on all business tables (including any tables newly created by Step 2) and **only `SELECT, INSERT`** on `CustomerCreditLedgerEntries` (no `UPDATE` or `DELETE`).
    - **Docker Production `DB_ACCOUNT_HOST` Guidance (Do NOT pin a single container IP):**
      - In `docker-compose.prod.yml`, `backend`, `backend-migrate`, and `mysql` communicate over the `zana-internal-net` bridge network, where individual containers receive dynamic bridge IPs across rebuilds and restarts. Never pin `DB_ACCOUNT_HOST` to a single ephemeral container IP (such as `172.18.0.4`), and never open accounts to the global `'%'` wildcard.
      - **Recommended Stable Value:** Assign an explicit IPAM subnet (e.g. `172.28.0.0/24`) to `zana-internal-net` and set `DB_ACCOUNT_HOST=172.28.0.%` (or `172.28.0.0/255.255.255.0`), or match your private bridge CIDR (e.g. `172.%.%.%` / `172.18.0.0/255.255.0.0`). This survives container recreations, covers both `backend` and `backend-migrate`, and works even when MySQL `skip-name-resolve` is enabled.
    - **Idempotent Credential Behaviour:** Re-running `npm run db:provision-accounts` **preserves existing passwords** for existing MySQL users so live `.env` / secrets-manager credentials are not invalidated. Always pass `--no-write-env` (`PROVISION_NO_WRITE_ENV=true`) when environment variables are managed externally; pass `--rotate-passwords` (`ROTATE_DB_PASSWORDS=true`) only when intentionally rotating database passwords.
-3. **Start Backend Application (`DB_USER` / `DB_PASS`):**
+4. **Deploy and Start Backend Application (`DB_USER` / `DB_PASS`):**
    - Deploy and start the updated backend before publishing web or mobile OTA updates.
    - On boot (`NODE_ENV=production`), `verifyRuntimeLedgerImmutabilityGrants` inspects `SHOW GRANTS FOR CURRENT_USER()` controlled by `CREDIT_LEDGER_GRANT_CHECK_MODE` (`'warn'` default in this release, or `'enforce'`):
      - In **`warn`** mode (default), each violation (e.g., default `zana_app` Docker account still holding `ALL PRIVILEGES ON <DB_NAME>.*` before provisioning) is logged at `error` level on startup and boot continues so existing deployments are not broken unexpectedly.
      - **Moving Production to `enforce`:**
        1. Run `sequelize-cli db:migrate` (`DB_MIGRATION_USER`).
-       2. Run `npm run db:provision-accounts` (`DB_ADMIN_USER`) to strip schema-wide privileges and grant `SELECT, INSERT` only on `CustomerCreditLedgerEntries`.
-       3. Verify `SHOW GRANTS FOR '<runtime_user>'@'<host>'` shows no `*.*` or `<DB_NAME>.*` write grants and only `SELECT, INSERT` on `CustomerCreditLedgerEntries`.
-       4. Set `CREDIT_LEDGER_GRANT_CHECK_MODE=enforce` in production `.env` / environment and restart the backend so any future grant regression fails fast (`exit 1`).
+       2. Clear `permissions:org:*` cache keys in Redis (or wait 1 hour for cache TTL expiry).
+       3. Run `npm run db:provision-accounts` (`DB_ADMIN_USER`) to strip schema-wide privileges and grant `SELECT, INSERT` only on `CustomerCreditLedgerEntries`.
+       4. Verify `SHOW GRANTS FOR '<runtime_user>'@'<host>'` shows no `*.*` or `<DB_NAME>.*` write grants and only `SELECT, INSERT` on `CustomerCreditLedgerEntries`.
+       5. Set `CREDIT_LEDGER_GRANT_CHECK_MODE=enforce` in production `.env` / environment and restart the backend so any future grant regression fails fast (`exit 1`).
+5. **Deploy Web Frontend and Mobile OTA Updates:**
+   - Publish web assets and mobile OTA bundles only after backend health checks pass.
 
 ### Optional Second-Layer Database Triggers (`BEFORE UPDATE` / `BEFORE DELETE`)
 - **MySQL 8 Binlog Constraint:** When binary logging is enabled (`log_bin = ON`, default in MySQL 8) and `log_bin_trust_function_creators = OFF` (default), `CREATE TRIGGER` requires `SUPER` / `SYSTEM_VARIABLES_ADMIN` privileges, which `DB_MIGRATION_USER` intentionally does not hold (`ER_BINLOG_CREATE_ROUTINE_NEED_SUPER`). Triggers are therefore **not** embedded in standard `sequelize-cli` migrations.
