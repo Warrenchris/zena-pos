@@ -36,7 +36,8 @@ jest.mock('../../services/api', () => ({
     allocateCreditRepayment: jest.fn(),
     recordCreditRepayment: jest.fn(),
     claimMpesaCreditRepayment: jest.fn(),
-    lookupMpesaCreditRepayment: jest.fn()
+    lookupMpesaCreditRepayment: jest.fn(),
+    writeOffCreditAccount: jest.fn()
   }
 }));
 
@@ -735,5 +736,53 @@ describe('CustomerDetailsCard: Credit Account Overview & Invoices (Gate 1)', () 
     });
     expect(screen.queryByText(/Confirm overpayment as Prepaid credit/i)).not.toBeInTheDocument();
     expect(await screen.findByText('CRP-9100')).toBeInTheDocument();
+  });
+
+  it('shows Write Off Debt button only with credit.writeoff permission and submits write-off request with Idempotency-Key', async () => {
+    mockHasPermission.mockImplementation((perm) => perm !== 'credit.writeoff');
+
+    const { rerender } = render(<CustomerDetailsCard customer={mockCustomer} onClose={jest.fn()} initialTab="credit" />);
+    await screen.findByText('Account Status');
+    expect(screen.queryByRole('button', { name: /Write Off Debt/i })).not.toBeInTheDocument();
+
+    mockHasPermission.mockReturnValue(true);
+    customersAPI.writeOffCreditAccount.mockResolvedValueOnce({
+      data: {
+        success: true,
+        writtenOffAmount: 1200,
+        previousBalance: 3200,
+        newBalance: 2000
+      }
+    });
+
+    rerender(<CustomerDetailsCard customer={mockCustomer} onClose={jest.fn()} initialTab="credit" />);
+    const writeOffBtn = await screen.findByRole('button', { name: /Write Off Debt/i });
+    fireEvent.click(writeOffBtn);
+
+    expect(await screen.findByRole('dialog', { name: /Write Off Bad Debt/i })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Write-Off Amount/i), { target: { value: '1200.00' } });
+    fireEvent.change(screen.getByLabelText(/Write-Off Reason/i), {
+      target: { value: 'Confirmed uncollectible account after 180 days' }
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Write-Off/i }));
+
+    await waitFor(() => {
+      expect(customersAPI.writeOffCreditAccount).toHaveBeenCalledTimes(1);
+    });
+
+    expect(customersAPI.writeOffCreditAccount).toHaveBeenCalledWith(
+      mockCustomer.id,
+      {
+        amount: 1200,
+        reason: 'Confirmed uncollectible account after 180 days'
+      },
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'Idempotency-Key': expect.any(String)
+        })
+      })
+    );
   });
 });

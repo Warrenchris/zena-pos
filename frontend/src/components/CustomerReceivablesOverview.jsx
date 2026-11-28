@@ -176,6 +176,10 @@ export default function CustomerReceivablesOverview({ onSelectCustomer }) {
                   <span className="text-text-secondary">Unallocated repayments</span>
                   <strong className="tabular-nums text-text-primary">{formatCurrency(reconciliation.unallocatedRepayments || 0)}</strong>
                 </div>
+                <div className="flex justify-between gap-3 text-small">
+                  <span className="text-text-secondary">Bad-debt write-offs</span>
+                  <strong className="tabular-nums text-text-primary">{formatCurrency(reconciliation.writtenOffTotal ?? summary.writtenOffTotal ?? 0)}</strong>
+                </div>
                 <div className="border-t border-border pt-3">
                   <div className="flex justify-between gap-3 text-small">
                     <span className="font-semibold text-text-primary">Residual variance</span>
@@ -187,9 +191,15 @@ export default function CustomerReceivablesOverview({ onSelectCustomer }) {
             </>
           ) : (
             <>
-              <div className="mt-4 flex justify-between gap-3 text-small">
-                <span className="text-text-secondary">Unallocated repayments in scope</span>
-                <strong className="tabular-nums text-text-primary">{formatCurrency(reconciliation.unallocatedRepayments || 0)}</strong>
+              <div className="mt-4 space-y-2 text-small">
+                <div className="flex justify-between gap-3">
+                  <span className="text-text-secondary">Unallocated repayments in scope</span>
+                  <strong className="tabular-nums text-text-primary">{formatCurrency(reconciliation.unallocatedRepayments || 0)}</strong>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-text-secondary">Bad-debt write-offs in scope</span>
+                  <strong className="tabular-nums text-text-primary">{formatCurrency(reconciliation.writtenOffTotal ?? summary.writtenOffTotal ?? 0)}</strong>
+                </div>
               </div>
               <p className="mt-4 text-caption text-text-muted">{reconciliation.note || 'Organization-wide balances are not shown for branch-scoped access.'}</p>
             </>

@@ -518,6 +518,8 @@ export const customersAPI = {
     api.get(`/api/customers/${id}/credit-account/repayments`, { params, ...config }),
   allocateCreditRepayment: (id, paymentId, payload = {}) =>
     api.post(`/api/customers/${id}/credit-account/repayments/${paymentId}/allocate`, payload),
+  writeOffCreditAccount: (id, payload = {}, config = {}) =>
+    api.post(`/api/customers/${id}/credit-account/write-off`, payload, config),
 };
 
 // Sales API
