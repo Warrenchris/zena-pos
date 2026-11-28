@@ -366,6 +366,40 @@ describe('Phase 2: C2B Webhook Auth, Claim Hardening & Startup Grant Verificatio
       expect(overValid.status).toBe(429);
     });
 
+    it('enforces MPESA_C2B_IP_ALLOWLIST on legacy unauthenticated validation and confirmation paths during the migration window and stores no MpesaIncomingPayments row', async () => {
+      await resetRateLimitKey('ratelimit:c2b_webhook_failed_auth:127.0.0.1');
+      await resetRateLimitKey('ratelimit:c2b_webhook_failed_auth:::1');
+
+      process.env.NODE_ENV = 'production';
+      process.env.MPESA_C2B_WEBHOOK_SECRET = validSecret;
+      process.env.MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS = 'true';
+      process.env.MPESA_C2B_LEGACY_DEPRECATION_DATE = '2099-12-31';
+      process.env.MPESA_C2B_IP_ALLOWLIST = '196.201.214.0/24,10.99.88.77';
+
+      const txId = `LEGACY_IP_BLK_${Date.now()}`;
+
+      const valRes = await request(app)
+        .post('/api/c2b/validation')
+        .send({ TransID: txId, TransAmount: '250.00', BusinessShortCode: shortcode });
+      expect(valRes.status).toBe(403);
+      expect(valRes.body.ResultCode).toBe('1');
+
+      const confRes = await request(app)
+        .post('/api/c2b/confirmation')
+        .send({
+          TransID: txId,
+          TransAmount: '250.00',
+          BusinessShortCode: shortcode,
+          BillRefNumber: 'LEGACY-IP-TEST',
+          MSISDN: '254708374149'
+        });
+      expect(confRes.status).toBe(403);
+      expect(confRes.body.ResultCode).toBe('1');
+
+      const stored = await MpesaIncomingPayment.findOne({ where: { transactionId: txId } });
+      expect(stored).toBeNull();
+    });
+
     it('registers /api/c2b/validation/<secret> and /api/c2b/confirmation/<secret> without "mpesa" in path and rejects missing base URL instead of trusting req.hostname', async () => {
       process.env.MPESA_C2B_WEBHOOK_SECRET = validSecret;
       delete process.env.MPESA_C2B_BASE_URL;
