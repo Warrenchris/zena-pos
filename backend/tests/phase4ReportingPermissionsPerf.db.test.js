@@ -456,9 +456,10 @@ describe('Phase 4: Reporting Separation, credit.report.view RBAC, MAX(id) Ledger
     expect(entryCount).toBe(4); // 2 CREDIT_SALE + 2 REPAYMENT
 
     // 2. Verify GET /api/reports/sales-summary separates credit vs cash vs repayments cleanly
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const CustomerCreditService = require('../src/services/CustomerCreditService');
+    const todayNairobi = CustomerCreditService.getCalendarDateParts(new Date(), 'Africa/Nairobi').dateStr;
     const summaryRes = await request(app)
-      .get(`/api/reports/sales-summary?startDate=${todayIso}&endDate=${todayIso}`)
+      .get(`/api/reports/sales-summary?startDate=${todayNairobi}&endDate=${todayNairobi}`)
       .set('Authorization', ownerToken());
     expect(summaryRes.status).toBe(200);
     expect(summaryRes.body.kpis.salesIssued).toBe(1800);
@@ -476,7 +477,7 @@ describe('Phase 4: Reporting Separation, credit.report.view RBAC, MAX(id) Ledger
 
     // 3. Verify GET /api/sales/statistics
     const statsRes = await request(app)
-      .get(`/api/sales/statistics?startDate=${todayIso}&endDate=${todayIso}&includePaymentBreakdown=true`)
+      .get(`/api/sales/statistics?startDate=${todayNairobi}&endDate=${todayNairobi}&includePaymentBreakdown=true`)
       .set('Authorization', ownerToken());
     expect(statsRes.status).toBe(200);
     expect(statsRes.body.salesIssued).toBe(1800);

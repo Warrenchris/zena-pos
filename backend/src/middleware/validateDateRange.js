@@ -2,6 +2,12 @@ const { parseDate } = require('../utils/dateUtils');
 
 const validateDateRange = (req, res, next) => {
   let { startDate, endDate, period } = req.query;
+  const rawStartDate = (typeof startDate === 'string' && !['undefined', 'null', ''].includes(startDate.trim().toLowerCase()))
+    ? startDate.trim()
+    : undefined;
+  const rawEndDate = (typeof endDate === 'string' && !['undefined', 'null', ''].includes(endDate.trim().toLowerCase()))
+    ? endDate.trim()
+    : undefined;
 
   try {
     if (startDate === 'undefined' || startDate === 'null' || startDate === '') startDate = undefined;
@@ -51,6 +57,7 @@ const validateDateRange = (req, res, next) => {
       parsedStart.setDate(parsedStart.getDate() - 30);
     }
 
+    req.rawDateRange = { startDate: rawStartDate, endDate: rawEndDate };
     req.startDate = parsedStart;
     req.endDate = parsedEnd;
     req.query.startDate = parsedStart;
