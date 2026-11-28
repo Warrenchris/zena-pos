@@ -13,7 +13,31 @@ const { getFrontendUrl } = require('../utils/frontendUrl');
 const Shop = require('../models/Shop');
 const { sequelize, Organization, OrganizationMembership, ShopAccess, Subscription, Plan } = require('../models');
 const { buildAuthPayload, resolveAuthRole } = require('../utils/serializeAuthResponse');
+const {
+  UI_AUTHORITATIVE_PERMISSIONS,
+  resolveEffectiveRole,
+  resolveEffectivePermissions
+} = require('../utils/authzRoleNormalization');
 const logger = require('../utils/logger');
+
+async function resolveAuthPermissionsSafe({ tokenRole, orgRole, rawRole, organizationId }) {
+  try {
+    const effectiveRole = resolveEffectiveRole({ tokenRole, orgRole, rawRole });
+    const permissions = await resolveEffectivePermissions({
+      effectiveRole,
+      orgRole,
+      organizationId,
+      seedIfMissing: false
+    });
+    return {
+      permissions,
+      managedPermissions: [...UI_AUTHORITATIVE_PERMISSIONS]
+    };
+  } catch (err) {
+    logger.warn('Failed to hydrate effective permissions for auth response:', err.message);
+    return { permissions: null, managedPermissions: null };
+  }
+}
 const tokenRevocationService = require('../services/tokenRevocationService');
 const { isIntegerId } = require('../utils/idKind');
 const getClientIp = require('../utils/getClientIp');
@@ -345,13 +369,22 @@ exports.login = async (req, res) => {
       }
     }
 
+    const { permissions, managedPermissions } = await resolveAuthPermissionsSafe({
+      tokenRole: resolvedRole,
+      orgRole,
+      rawRole: isEmployee ? (user.position || user.role) : user.role,
+      organizationId: orgId
+    });
+
     const authPayload = buildAuthPayload({
       user: isEmployee ? null : user,
       employee: isEmployee ? user : null,
       shop: user.Shop,
       orgRole,
       organizationId: orgId,
-      subscriptionStatus
+      subscriptionStatus,
+      permissions,
+      managedPermissions
     });
 
     res.json({
@@ -523,11 +556,21 @@ exports.getProfile = async (req, res) => {
       const empMembership = await OrganizationMembership.findOne({ where: empMembershipWhere });
       const empOrgRole = empMembership?.orgRole || 'member';
 
+      const { permissions: empPermissions, managedPermissions: empManagedPermissions } =
+        await resolveAuthPermissionsSafe({
+          tokenRole: req.user.role,
+          orgRole: empOrgRole,
+          rawRole: employee.position || req.user.role,
+          organizationId: empOrgId
+        });
+
       const payload = buildAuthPayload({
         employee,
         shop: activeShop,
         orgRole: empOrgRole,
-        organizationId: empOrgId
+        organizationId: empOrgId,
+        permissions: empPermissions,
+        managedPermissions: empManagedPermissions
       });
 
       return res.json(payload);
@@ -570,11 +613,21 @@ exports.getProfile = async (req, res) => {
     const membership = await OrganizationMembership.findOne({ where: membershipWhere });
     const orgRole = membership?.orgRole || null;
 
+    const { permissions: userPermissions, managedPermissions: userManagedPermissions } =
+      await resolveAuthPermissionsSafe({
+        tokenRole: req.user.role,
+        orgRole,
+        rawRole: user.role,
+        organizationId: orgId
+      });
+
     const payload = buildAuthPayload({
       user,
       shop: activeShop,
       orgRole,
-      organizationId: orgId
+      organizationId: orgId,
+      permissions: userPermissions,
+      managedPermissions: userManagedPermissions
     });
 
     res.json(payload);
@@ -732,12 +785,22 @@ exports.switchShop = async (req, res) => {
       }
     );
 
+    const { permissions: switchedPermissions, managedPermissions: switchedManagedPermissions } =
+      await resolveAuthPermissionsSafe({
+        tokenRole: switchedRole,
+        orgRole: membership.orgRole,
+        rawRole: req.user.isEmployee ? (employeeEntity?.position || req.user.role) : (userEntity?.role || req.user.role),
+        organizationId: orgId
+      });
+
     const authPayload = buildAuthPayload({
       user: userEntity,
       employee: employeeEntity,
       shop,
       orgRole: membership.orgRole,
-      organizationId: orgId
+      organizationId: orgId,
+      permissions: switchedPermissions,
+      managedPermissions: switchedManagedPermissions
     });
 
     return res.status(200).json({
