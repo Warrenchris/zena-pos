@@ -472,5 +472,74 @@ describe('Stage 2A: Customer Credit Account Management & Limit Governance (Datab
         CustomerCreditValidationService.validateAccountStatus(closedAccount, 'modify_limit');
       }).toThrow('Customer credit account is closed.');
     });
+
+    it('createCreditAccount throws 409 ACCOUNT_ALREADY_EXISTS on duplicate and concurrent race without changing getOrCreateCreditAccount', async () => {
+      const created = await CustomerCreditService.createCreditAccount({
+        customerId: customer1.id,
+        organizationId: org1.id,
+        originatingShopId: shop1A.id,
+        creditLimit: 5000.00,
+        paymentTermsDays: 30,
+        actor: actorUser
+      });
+      expect(created.creditLimit).toBe(5000.00);
+
+      await expect(
+        CustomerCreditService.createCreditAccount({
+          customerId: customer1.id,
+          organizationId: org1.id,
+          originatingShopId: shop1A.id,
+          creditLimit: 9000.00,
+          paymentTermsDays: 45,
+          actor: actorUser
+        })
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'ACCOUNT_ALREADY_EXISTS',
+        existingAccount: expect.objectContaining({
+          id: created.id,
+          creditLimit: 5000.00,
+          paymentTermsDays: 30
+        })
+      });
+
+      // Concurrent 2-way race on a fresh customer
+      const raceCustomer = await Customer.create({
+        organizationId: org1.id,
+        shopId: shop1A.id,
+        name: 'Stage2A Race Customer',
+        phone: `+254788${String(Date.now()).slice(-6)}`
+      });
+      const results = await Promise.allSettled([
+        CustomerCreditService.createCreditAccount({
+          customerId: raceCustomer.id,
+          organizationId: org1.id,
+          originatingShopId: shop1A.id,
+          creditLimit: 7500.00,
+          paymentTermsDays: 14,
+          actor: actorUser
+        }),
+        CustomerCreditService.createCreditAccount({
+          customerId: raceCustomer.id,
+          organizationId: org1.id,
+          originatingShopId: shop1A.id,
+          creditLimit: 7500.00,
+          paymentTermsDays: 14,
+          actor: actorUser
+        })
+      ]);
+      const fulfilled = results.filter((r) => r.status === 'fulfilled');
+      const rejected = results.filter((r) => r.status === 'rejected');
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toMatchObject({
+        statusCode: 409,
+        code: 'ACCOUNT_ALREADY_EXISTS',
+        existingAccount: expect.objectContaining({
+          creditLimit: 7500.00,
+          paymentTermsDays: 14
+        })
+      });
+    });
   });
 });

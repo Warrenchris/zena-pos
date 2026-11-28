@@ -774,13 +774,33 @@ describe('CustomerDetailsCard: Credit Account Overview & Invoices (Gate 1)', () 
     fireEvent.click(screen.getAllByRole('button', { name: /Authorize Credit Account/i }).slice(-1)[0]);
     expect(await screen.findByText(/Payment terms must be a whole number between 1 and 365 days\./i)).toBeInTheDocument();
 
-    // 409 error handling
+    // 409 ACCOUNT_ALREADY_EXISTS error handling + card refresh
     fireEvent.change(screen.getByLabelText(/Payment Terms \(days\)/i), { target: { value: '45' } });
     customersAPI.initializeCreditAccount.mockRejectedValueOnce({
-      response: { status: 409, data: { error: 'Account initialization conflict' } }
+      response: {
+        status: 409,
+        data: {
+          code: 'ACCOUNT_ALREADY_EXISTS',
+          error: 'Customer already has a credit account',
+          account: {
+            id: 10,
+            status: 'active',
+            creditLimit: 5000,
+            paymentTermsDays: 30
+          }
+        }
+      }
+    });
+    customersAPI.getCreditAccount.mockResolvedValueOnce({
+      data: { success: true, account: { ...mockCreditAccountActive, creditLimit: 5000, paymentTermsDays: 30 } }
     });
     fireEvent.click(screen.getAllByRole('button', { name: /Authorize Credit Account/i }).slice(-1)[0]);
-    expect(await screen.findByText('Account initialization conflict')).toBeInTheDocument();
+    const conflictAlert = await screen.findByText(/already has a credit account/i);
+    expect(conflictAlert).toHaveTextContent(/KES 5,000\.00/i);
+    expect(conflictAlert).toHaveTextContent(/30 days/i);
+    await waitFor(() => {
+      expect(customersAPI.getCreditAccount).toHaveBeenCalledTimes(2);
+    });
 
     // Success initializes with credit limit 0 and refreshes
     customersAPI.initializeCreditAccount.mockResolvedValueOnce({
@@ -798,7 +818,7 @@ describe('CustomerDetailsCard: Credit Account Overview & Invoices (Gate 1)', () 
       });
     });
     await waitFor(() => {
-      expect(customersAPI.getCreditAccount).toHaveBeenCalledTimes(2);
+      expect(customersAPI.getCreditAccount).toHaveBeenCalledTimes(3);
     });
   });
 

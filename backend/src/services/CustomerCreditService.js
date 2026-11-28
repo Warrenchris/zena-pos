@@ -473,6 +473,147 @@ class CustomerCreditService {
   }
 
   /**
+   * Builds a standardized 409 ACCOUNT_ALREADY_EXISTS error with existing account summary.
+   * @param {Object} existingAccount - Formatted account DTO
+   * @returns {Error}
+   */
+  static buildAccountAlreadyExistsError(existingAccount) {
+    const error = new Error('Customer already has a credit account');
+    error.statusCode = 409;
+    error.code = 'ACCOUNT_ALREADY_EXISTS';
+    if (existingAccount) {
+      error.existingAccount = {
+        id: existingAccount.id,
+        status: existingAccount.status,
+        creditLimit: existingAccount.creditLimit,
+        paymentTermsDays: existingAccount.paymentTermsDays
+      };
+    }
+    return error;
+  }
+
+  /**
+   * Explicitly creates a new customer credit account for the organization.
+   * Unlike getOrCreateCreditAccount, fails with 409 ACCOUNT_ALREADY_EXISTS
+   * (including existing creditLimit and paymentTermsDays) if an account already exists
+   * or loses a concurrent creation race.
+   *
+   * @param {Object} params
+   * @param {number} params.customerId
+   * @param {number} params.organizationId
+   * @param {number} [params.originatingShopId]
+   * @param {number|string} [params.creditLimit=0.00]
+   * @param {number} [params.paymentTermsDays=30]
+   * @param {string} [params.notes]
+   * @param {Object} params.actor - Authenticated user/employee
+   * @param {Object} [params.transaction]
+   * @returns {Promise<Object>} Newly created account DTO
+   */
+  static async createCreditAccount({
+    customerId,
+    organizationId,
+    originatingShopId = null,
+    creditLimit = 0.00,
+    paymentTermsDays = 30,
+    notes = null,
+    actor = null,
+    transaction: externalTx = null
+  }) {
+    // 1. Fail explicitly if account already exists
+    const existing = await this.getCreditAccount({
+      customerId,
+      organizationId,
+      transaction: externalTx
+    });
+    if (existing) {
+      throw this.buildAccountAlreadyExistsError(existing);
+    }
+
+    // 2. Validate customer existence and eligibility
+    const customer = await Customer.findOne({
+      where: { id: customerId, organizationId },
+      transaction: externalTx
+    });
+    CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
+    CustomerCreditValidationService.validateCustomerEligibleForCredit(customer);
+
+    // 3. Validate initial credit limit and payment terms (1..365 days)
+    const validLimit = CustomerCreditValidationService.validateCreditLimitAmount(creditLimit);
+    const validTermsDays = CustomerCreditValidationService.validatePaymentTermsDays(paymentTermsDays);
+
+    const runCreation = async (t) => {
+      const newAccount = await CustomerCreditAccount.create({
+        organizationId,
+        customerId,
+        originatingShopId,
+        creditLimit: validLimit,
+        currentBalance: 0.00,
+        status: 'active',
+        paymentTermsDays: validTermsDays,
+        notes: notes ? String(notes).trim() : null,
+        metadata: {
+          createdVia: 'api',
+          createdBy: actor ? actor.id : null,
+          createdByType: actor && actor.isEmployee ? 'employee' : 'user',
+          createdAt: new Date().toISOString()
+        }
+      }, { transaction: t });
+
+      const logShopId = originatingShopId || null;
+      if (!logShopId) {
+        const error = new Error('Branch context (shopId) is required for audit attribution during credit account initialization.');
+        error.statusCode = 400;
+        error.code = 'AUDIT_BRANCH_REQUIRED';
+        throw error;
+      }
+
+      const logData = {
+        shopId: logShopId,
+        action: 'CUSTOMER_CREDIT_ACCOUNT_CREATED',
+        entity: 'CustomerCreditAccount',
+        entityId: String(newAccount.id),
+        details: `Credit account initialized for customer ${customerId} with limit ${validLimit.toFixed(2)}`
+      };
+      if (actor && actor.isEmployee) {
+        logData.performedByEmployee = actor.id;
+        logData.userId = null;
+      } else {
+        logData.userId = actor ? actor.id : null;
+        logData.performedByEmployee = null;
+      }
+      await ActivityLog.create(logData, { transaction: t });
+
+      return this.formatAccountDTO(newAccount, 0);
+    };
+
+    if (externalTx) {
+      return await runCreation(externalTx);
+    }
+
+    try {
+      return await sequelize.transaction(runCreation);
+    } catch (err) {
+      const isConcurrencyCollision = (
+        err instanceof UniqueConstraintError ||
+        err.name === 'SequelizeUniqueConstraintError' ||
+        (typeof err.message === 'string' && err.message.includes('rollback has been called on this transaction')) ||
+        (err.parent && (err.parent.errno === 1062 || err.parent.errno === 1213 || err.parent.code === 'ER_LOCK_DEADLOCK'))
+      );
+
+      if (isConcurrencyCollision) {
+        const raceAccount = await this.getCreditAccount({
+          customerId,
+          organizationId
+        });
+        if (raceAccount) {
+          throw this.buildAccountAlreadyExistsError(raceAccount);
+        }
+      }
+      throw err;
+    }
+  }
+
+  /**
    * Transactionally updates a customer credit limit with pessimistic row locking
    * and complete audit logging.
    *

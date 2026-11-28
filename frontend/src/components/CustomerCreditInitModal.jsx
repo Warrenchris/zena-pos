@@ -11,8 +11,8 @@ const STRICT_INTEGER_PATTERN = /^\d+$/;
  * Modal for authorizing and initializing a customer credit account
  * (`POST /api/customers/:id/credit-account`, requires `credit.limit.manage`).
  */
-export default function CustomerCreditInitModal({ isOpen, customer, onClose, onSuccess }) {
-  const { getCode } = useCurrency();
+export default function CustomerCreditInitModal({ isOpen, customer, onClose, onSuccess, onConflict }) {
+  const { format: formatCurrency, getCode } = useCurrency();
   const currencySymbol = getCode?.()?.symbol || 'KSh';
   const [creditLimit, setCreditLimit] = useState('0.00');
   const [paymentTermsDays, setPaymentTermsDays] = useState('30');
@@ -76,7 +76,26 @@ export default function CustomerCreditInitModal({ isOpen, customer, onClose, onS
       const code = err.response?.data?.code;
       const serverMsg = err.response?.data?.error || err.response?.data?.message;
       if (status === 409) {
-        setError(serverMsg || 'A conflicting credit account state prevented initialization. Refresh and try again.');
+        const existingAccount = err.response?.data?.account;
+        if (code === 'ACCOUNT_ALREADY_EXISTS' || existingAccount) {
+          const limitText = existingAccount && existingAccount.creditLimit !== undefined && existingAccount.creditLimit !== null
+            ? formatCurrency(existingAccount.creditLimit)
+            : null;
+          const termsText = existingAccount && existingAccount.paymentTermsDays !== undefined && existingAccount.paymentTermsDays !== null
+            ? `${existingAccount.paymentTermsDays} days`
+            : null;
+          const details = [limitText ? `limit: ${limitText}` : null, termsText ? `terms: ${termsText}` : null]
+            .filter(Boolean)
+            .join(', ');
+          setError(
+            details
+              ? `This customer already has a credit account (${details}). The customer card has been refreshed.`
+              : 'This customer already has a credit account. The customer card has been refreshed.'
+          );
+          onConflict?.(err.response?.data);
+        } else {
+          setError(serverMsg || 'A conflicting credit account state prevented initialization. Refresh and try again.');
+        }
       } else if (code === 'CUSTOMER_INACTIVE' || code === 'CUSTOMER_INELIGIBLE') {
         setError(serverMsg || 'Customer is inactive or ineligible for a credit account.');
       } else {

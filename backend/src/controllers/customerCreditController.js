@@ -363,7 +363,7 @@ class CustomerCreditController {
       CustomerCreditValidationService.validateCustomerBelongsToOrganization(customer, organizationId);
       CustomerCreditValidationService.validateCustomerEligibleForCredit(customer);
 
-      const account = await CustomerCreditService.getOrCreateCreditAccount({
+      const account = await CustomerCreditService.createCreditAccount({
         customerId,
         organizationId,
         originatingShopId: shopId,
@@ -383,10 +383,14 @@ class CustomerCreditController {
       if (statusCode >= 500) {
         logger.error('[CustomerCreditController.createCreditAccount] Error:', err);
       }
-      return res.status(statusCode).json({
+      const payload = {
         error: err.message || 'Failed to initialize credit account',
         code: err.code || 'SERVER_ERROR'
-      });
+      };
+      if (err.existingAccount) {
+        payload.account = err.existingAccount;
+      }
+      return res.status(statusCode).json(payload);
     }
   }
 

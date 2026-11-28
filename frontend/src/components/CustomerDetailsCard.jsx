@@ -1098,6 +1098,11 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
           fetchCreditSales(customer.id, creditSalesPage, creditSalesFilter);
           fetchCreditRepayments(customer.id);
         }}
+        onConflict={() => {
+          fetchCreditAccount(customer.id);
+          fetchCreditSales(customer.id, creditSalesPage, creditSalesFilter);
+          fetchCreditRepayments(customer.id);
+        }}
       />
     </>
   );

@@ -367,6 +367,53 @@ describe('Stage 2A: Customer Credit Route Authorization Integration Tests', () =
       expect(res.body.account.availableCredit).toBe(25000.00);
     });
 
+    it('should return 409 ACCOUNT_ALREADY_EXISTS with existing limit and terms on a second POST', async () => {
+      const res = await request(app)
+        .post(`/api/customers/${customerA1.id}/credit-account`)
+        .set('Authorization', tokenOwnerA())
+        .send({ creditLimit: 99000.00, paymentTermsDays: 60 });
+
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe('ACCOUNT_ALREADY_EXISTS');
+      expect(res.body.account).toEqual(expect.objectContaining({
+        creditLimit: 25000.00,
+        paymentTermsDays: 30,
+        status: 'active'
+      }));
+    });
+
+    it('should handle concurrent double-POST race with one 201 and one 409 ACCOUNT_ALREADY_EXISTS', async () => {
+      const raceCustomer = await Customer.create({
+        organizationId: orgA.id,
+        shopId: shopA1.id,
+        name: 'Concurrent Init Customer',
+        email: `race-${Date.now()}@test.com`,
+        phone: `+254799${String(Date.now()).slice(-6)}`
+      });
+
+      const [res1, res2] = await Promise.all([
+        request(app)
+          .post(`/api/customers/${raceCustomer.id}/credit-account`)
+          .set('Authorization', tokenOwnerA())
+          .send({ creditLimit: 5000.00, paymentTermsDays: 30 }),
+        request(app)
+          .post(`/api/customers/${raceCustomer.id}/credit-account`)
+          .set('Authorization', tokenOwnerA())
+          .send({ creditLimit: 5000.00, paymentTermsDays: 30 })
+      ]);
+
+      const statuses = [res1.status, res2.status].sort((a, b) => a - b);
+      expect(statuses).toEqual([201, 409]);
+
+      const conflictRes = res1.status === 409 ? res1 : res2;
+      expect(conflictRes.body.code).toBe('ACCOUNT_ALREADY_EXISTS');
+      expect(conflictRes.body.account).toEqual(expect.objectContaining({
+        creditLimit: 5000.00,
+        paymentTermsDays: 30,
+        status: 'active'
+      }));
+    });
+
     it('should allow org admin to view credit account', async () => {
       const res = await request(app)
         .get(`/api/customers/${customerA1.id}/credit-account`)
