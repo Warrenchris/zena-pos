@@ -1,7 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { auth } = require('../middleware/auth');
-const { checkPermission } = require('../middleware/rolePermissions');
+const { auth, authzContext } = require('../middleware/auth');
 const permissionController = require('../controllers/permissionController');
 
 const checkAdminOnly = (req, res, next) => {
@@ -11,8 +10,13 @@ const checkAdminOnly = (req, res, next) => {
   next();
 };
 
-// All routes require authentication and admin role
+// All routes require authentication
 router.use(auth);
+
+// Authenticated user's own effective permissions (available to all roles)
+router.get('/me', authzContext, permissionController.getMyPermissions);
+
+// Matrix administration requires admin role
 router.use(checkAdminOnly);
 
 // Get matrix

@@ -1,7 +1,13 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit'
-import { authAPI } from '../../services/api'
+import { authAPI, permissionsAPI, resetPermissionRefreshThrottle } from '../../services/api'
 import { cacheProfile, clearCachedProfile, readCachedProfile } from '../../offline/authCache'
 import Sentry from '../../instrument'
+
+function stripPersistedPermissions(user) {
+  if (!user || typeof user !== 'object') return user;
+  const { permissions: _p, managedPermissions: _m, ...rest } = user;
+  return rest;
+}
 
 function syncSentryUser(user, shop) {
   try {
@@ -126,10 +132,43 @@ export const getCurrentUser = createAsyncThunk(
   }
 )
 
+export const refreshMyPermissions = createAsyncThunk(
+  'auth/refreshMyPermissions',
+  async (_, { rejectWithValue, getState }) => {
+    const { token, user, shop } = getState().auth;
+    if (!token || !user) {
+      return rejectWithValue('No active session');
+    }
+
+    try {
+      const response = await permissionsAPI.getMyPermissions();
+      const { permissions, managedPermissions } = response.data || {};
+      if (!Array.isArray(permissions) || !Array.isArray(managedPermissions)) {
+        return rejectWithValue('Invalid permissions payload');
+      }
+
+      const updatedUser = {
+        ...user,
+        permissions,
+        managedPermissions
+      };
+      cacheProfile(token, { user: updatedUser, shop: shop || updatedUser.shop || null });
+      return { permissions, managedPermissions };
+    } catch (error) {
+      // Fail soft: keep existing cached/static behavior without signing the user out
+      return rejectWithValue(error?.response?.data?.error || 'Failed to refresh permissions');
+    }
+  }
+);
+
 export const switchActiveShop = createAsyncThunk(
   'auth/switchActiveShop',
   async (shopId, { rejectWithValue, dispatch }) => {
     try {
+      // Clear persisted profile (including permissions/managedPermissions) before switching context
+      clearCachedProfile();
+      resetPermissionRefreshThrottle?.();
+
       const response = await authAPI.switchShop(shopId);
       const { token, user, shop } = response.data;
       
@@ -163,19 +202,37 @@ const authSlice = createSlice({
       state.error = null
       localStorage.removeItem('token')
       clearCachedProfile()
+      resetPermissionRefreshThrottle?.()
       syncSentryUser(null)
     },
     clearError: (state) => {
       state.error = null
     },
     setCredentials: (state, action) => {
-      state.user = action.payload.user || null
-      state.shop = action.payload.user?.shop || null
+      const prevOrgId = state.user?.organizationId ?? null;
+      const incomingUser = action.payload.user || null;
+      const nextOrgId = incomingUser?.organizationId ?? null;
+      const orgChanged = prevOrgId !== null && nextOrgId !== prevOrgId;
+
+      if (orgChanged) {
+        clearCachedProfile();
+        resetPermissionRefreshThrottle();
+      }
+
+      const nextUser = orgChanged && incomingUser && !Array.isArray(incomingUser.permissions)
+        ? stripPersistedPermissions(incomingUser)
+        : incomingUser;
+
+      state.user = nextUser
+      state.shop = nextUser?.shop || null
       state.token = action.payload.token || null
       if (action.payload.token) {
         localStorage.setItem('token', action.payload.token)
+        if (nextUser) {
+          cacheProfile(action.payload.token, { user: nextUser, shop: nextUser.shop || null })
+        }
       }
-      syncSentryUser(action.payload.user, action.payload.user?.shop)
+      syncSentryUser(nextUser, nextUser?.shop)
     },
   },
   extraReducers: (builder) => {
@@ -234,6 +291,15 @@ const authSlice = createSlice({
       .addCase(switchActiveShop.rejected, (state, action) => {
         state.loading = false
         state.error = action.payload
+      })
+      .addCase(refreshMyPermissions.fulfilled, (state, action) => {
+        if (state.user) {
+          state.user = {
+            ...state.user,
+            permissions: action.payload.permissions,
+            managedPermissions: action.payload.managedPermissions
+          };
+        }
       })
   },
 })

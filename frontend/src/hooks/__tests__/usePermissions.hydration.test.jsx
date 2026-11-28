@@ -1,0 +1,295 @@
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import { configureStore } from '@reduxjs/toolkit';
+import { Provider } from 'react-redux';
+import { usePermissions } from '../usePermissions';
+import authReducer, {
+  logout,
+  refreshMyPermissions,
+  setCredentials
+} from '../../store/slices/authSlice';
+import { cacheProfile, readCachedProfile } from '../../offline/authCache';
+import api, {
+  permissionsAPI,
+  registerPermissionRefreshHandler,
+  resetPermissionRefreshThrottle
+} from '../../services/api';
+
+const MANAGED_SIX = [
+  'credit.view',
+  'credit.report.view',
+  'credit.limit.manage',
+  'credit.sale',
+  'credit.repayment.collect',
+  'credit.payment.allocate'
+];
+
+function PermissionProbe({ permission }) {
+  const { hasPermission } = usePermissions();
+  return <div data-testid="result">{String(hasPermission(permission))}</div>;
+}
+
+function renderWithUser(user, permission) {
+  const store = configureStore({
+    reducer: { auth: authReducer },
+    preloadedState: {
+      auth: {
+        user,
+        shop: user?.shop || null,
+        token: user ? 'tok.test.123456789012345678901234' : null,
+        loading: false,
+        error: null
+      }
+    }
+  });
+  return render(
+    <Provider store={store}>
+      <PermissionProbe permission={permission} />
+    </Provider>
+  );
+}
+
+describe('usePermissions dynamic hydration & gradual rollout rules', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    jest.restoreAllMocks();
+    resetPermissionRefreshThrottle();
+  });
+
+  test('owner and admin always return true even when permissions array is empty', () => {
+    renderWithUser(
+      { id: 1, role: 'admin', orgRole: 'owner', permissions: [], managedPermissions: MANAGED_SIX },
+      'credit.sale'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+
+    const { unmount } = renderWithUser(
+      { id: 2, role: 'manager', orgRole: 'owner', permissions: [], managedPermissions: MANAGED_SIX },
+      'credit.limit.manage'
+    );
+    expect(screen.getAllByTestId('result')[1]).toHaveTextContent('true');
+    unmount();
+  });
+
+  test('grants a server-managed credit.* permission dynamically to cashier', () => {
+    renderWithUser(
+      {
+        id: 'emp-1',
+        role: 'cashier',
+        orgRole: 'member',
+        permissions: ['create_sales', 'credit.view', 'credit.sale'],
+        managedPermissions: MANAGED_SIX
+      },
+      'credit.sale'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+  });
+
+  test('revokes a server-managed credit.* permission dynamically even if present in static ROLE_PERMISSIONS', () => {
+    renderWithUser(
+      {
+        id: 'emp-2',
+        role: 'manager',
+        orgRole: 'member',
+        permissions: ['manage_sales'],
+        managedPermissions: MANAGED_SIX
+      },
+      'credit.sale'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('false');
+  });
+
+  test('keeps non-managed permissions (create_sales) on static ROLE_PERMISSIONS even if missing from server array', () => {
+    renderWithUser(
+      {
+        id: 'emp-3',
+        role: 'cashier',
+        orgRole: 'member',
+        permissions: ['credit.view'],
+        managedPermissions: MANAGED_SIX
+      },
+      'create_sales'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+  });
+
+  test('old cached profile without permissions or managedPermissions behaves identically to static ROLE_PERMISSIONS', () => {
+    renderWithUser(
+      { id: 'emp-4', role: 'cashier', orgRole: 'member' },
+      'create_sales'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+  });
+});
+
+describe('authSlice permission hydration, cache cleanup & offline fallback', () => {
+  const token = 'header.payload.signature_12345678901234567890';
+
+  beforeEach(() => {
+    localStorage.clear();
+    jest.restoreAllMocks();
+    resetPermissionRefreshThrottle();
+  });
+
+  test('refreshMyPermissions hydrates user permissions and updates authCache', async () => {
+    jest.spyOn(permissionsAPI, 'getMyPermissions').mockResolvedValueOnce({
+      data: {
+        success: true,
+        permissions: ['create_sales', 'credit.view', 'credit.sale'],
+        managedPermissions: MANAGED_SIX
+      }
+    });
+
+    const store = configureStore({
+      reducer: { auth: authReducer },
+      preloadedState: {
+        auth: {
+          user: { id: 'emp-1', role: 'cashier', organizationId: 1 },
+          shop: { id: 4, organizationId: 1 },
+          token,
+          loading: false,
+          error: null
+        }
+      }
+    });
+
+    await store.dispatch(refreshMyPermissions());
+
+    expect(store.getState().auth.user.permissions).toEqual(['create_sales', 'credit.view', 'credit.sale']);
+    expect(store.getState().auth.user.managedPermissions).toEqual(MANAGED_SIX);
+
+    const cached = readCachedProfile(token);
+    expect(cached.user.permissions).toEqual(['create_sales', 'credit.view', 'credit.sale']);
+    expect(cached.user.managedPermissions).toEqual(MANAGED_SIX);
+  });
+
+  test('refreshMyPermissions fails soft offline without clearing user or token', async () => {
+    jest.spyOn(permissionsAPI, 'getMyPermissions').mockRejectedValueOnce(new Error('Network Error'));
+
+    const store = configureStore({
+      reducer: { auth: authReducer },
+      preloadedState: {
+        auth: {
+          user: { id: 'emp-1', role: 'cashier', organizationId: 1 },
+          shop: { id: 4, organizationId: 1 },
+          token,
+          loading: false,
+          error: null
+        }
+      }
+    });
+
+    await store.dispatch(refreshMyPermissions());
+
+    expect(store.getState().auth.user).toEqual({ id: 'emp-1', role: 'cashier', organizationId: 1 });
+    expect(store.getState().auth.token).toBe(token);
+  });
+
+  test('logout clears persisted permissions and managedPermissions from authCache', () => {
+    cacheProfile(token, {
+      user: {
+        id: 'emp-1',
+        role: 'cashier',
+        organizationId: 1,
+        permissions: ['credit.sale'],
+        managedPermissions: MANAGED_SIX
+      },
+      shop: { id: 4, organizationId: 1 }
+    });
+    expect(readCachedProfile(token)).not.toBeNull();
+
+    const store = configureStore({
+      reducer: { auth: authReducer },
+      preloadedState: {
+        auth: {
+          user: { id: 'emp-1', role: 'cashier', organizationId: 1, permissions: ['credit.sale'], managedPermissions: MANAGED_SIX },
+          shop: { id: 4, organizationId: 1 },
+          token,
+          loading: false,
+          error: null
+        }
+      }
+    });
+
+    store.dispatch(logout());
+    expect(readCachedProfile(token)).toBeNull();
+    expect(store.getState().auth.user).toBeNull();
+  });
+
+  test('switching organizations strips stale permissions/managedPermissions and clears old cached profile', () => {
+    const newToken = 'header.payload.new_sig_98765432109876543210';
+    cacheProfile(token, {
+      user: {
+        id: 'emp-1',
+        role: 'cashier',
+        organizationId: 1,
+        permissions: ['credit.sale'],
+        managedPermissions: MANAGED_SIX
+      },
+      shop: { id: 4, organizationId: 1 }
+    });
+
+    const store = configureStore({
+      reducer: { auth: authReducer },
+      preloadedState: {
+        auth: {
+          user: {
+            id: 'emp-1',
+            role: 'cashier',
+            organizationId: 1,
+            permissions: ['credit.sale'],
+            managedPermissions: MANAGED_SIX
+          },
+          shop: { id: 4, organizationId: 1 },
+          token,
+          loading: false,
+          error: null
+        }
+      }
+    });
+
+    store.dispatch(setCredentials({
+      token: newToken,
+      user: { id: 'emp-1', role: 'cashier', organizationId: 2, shop: { id: 9, organizationId: 2 } }
+    }));
+
+    expect(readCachedProfile(token)).toBeNull();
+    expect(store.getState().auth.user.permissions).toBeUndefined();
+    expect(store.getState().auth.user.managedPermissions).toBeUndefined();
+  });
+
+  test('403 PERMISSION_DENIED refresh is throttled and never loops on /api/permissions/me', async () => {
+    const refreshSpy = jest.fn().mockResolvedValue(undefined);
+    registerPermissionRefreshHandler(refreshSpy);
+
+    const rejectedHandler = api.interceptors.response.handlers.find(
+      (h) => h && typeof h.rejected === 'function' && h.rejected.toString().includes('PERMISSION_DENIED')
+    ).rejected;
+
+    // 403 on /api/permissions/me itself must NEVER trigger refresh
+    await expect(
+      rejectedHandler({
+        config: { url: '/api/permissions/me' },
+        response: { status: 403, data: { code: 'PERMISSION_DENIED' } }
+      })
+    ).rejects.toBeDefined();
+    expect(refreshSpy).toHaveBeenCalledTimes(0);
+
+    // Burst of two 403 PERMISSION_DENIED responses triggers only ONE refresh within cooldown
+    await expect(
+      rejectedHandler({
+        config: { url: '/api/sales' },
+        response: { status: 403, data: { code: 'PERMISSION_DENIED' } }
+      })
+    ).rejects.toBeDefined();
+    await expect(
+      rejectedHandler({
+        config: { url: '/api/sales' },
+        response: { status: 403, data: { code: 'PERMISSION_DENIED' } }
+      })
+    ).rejects.toBeDefined();
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    registerPermissionRefreshHandler(null);
+  });
+});

@@ -46,7 +46,9 @@ function buildAuthPayload({
   shop = null,
   orgRole = null,
   organizationId = null,
-  subscriptionStatus = null
+  subscriptionStatus = null,
+  permissions = null,
+  managedPermissions = null
 }) {
   const entity = employee || user;
   const isEmployee = Boolean(employee) || Boolean(user?.isEmployee) || user?.role === 'employee';
@@ -92,7 +94,9 @@ function buildAuthPayload({
     shop: serializedShop,
     emailVerified: isEmployee ? true : Boolean(entity?.emailVerifiedAt || entity?.emailVerified),
     createdAt: entity?.createdAt || null,
-    ...(subscriptionStatus ? { subscriptionStatus } : {})
+    ...(subscriptionStatus ? { subscriptionStatus } : {}),
+    ...(Array.isArray(permissions) ? { permissions } : {}),
+    ...(Array.isArray(managedPermissions) ? { managedPermissions } : {})
   };
 
   return {

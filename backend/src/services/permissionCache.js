@@ -16,7 +16,8 @@ const ROLE_NORMALIZATION_MAP = {
 
 const CACHE_TTL = 3600; // 1 hour in seconds
 
-async function getRolePermissions(role, organizationId) {
+async function getRolePermissions(role, organizationId, options = {}) {
+  const { seedIfMissing = true } = options;
   if (role === 'admin') {
     return ['all'];
   }
@@ -45,9 +46,11 @@ async function getRolePermissions(role, organizationId) {
 
   logger.debug(`Permission cache MISS for org: ${organizationId}, role: ${effectiveRole}, fetching from database`);
   try {
-    // Call the seeder for this organizationId after Redis miss and before DB read
-    const { ensureOrgRolePermissionsSeeded } = require('./rolePermissionSeeder');
-    await ensureOrgRolePermissionsSeeded(organizationId);
+    if (seedIfMissing) {
+      // Call the seeder for this organizationId after Redis miss and before DB read
+      const { ensureOrgRolePermissionsSeeded } = require('./rolePermissionSeeder');
+      await ensureOrgRolePermissionsSeeded(organizationId);
+    }
 
     const { RolePermission, Permission } = require('../models');
     const rolePermissions = await RolePermission.findAll({
@@ -60,12 +63,15 @@ async function getRolePermissions(role, organizationId) {
 
     const permissions = rolePermissions.map(rp => rp.Permission ? rp.Permission.name : null).filter(Boolean);
 
-    try {
-      if (redisClient.status === 'ready') {
-        await redisClient.setex(cacheKey, CACHE_TTL, JSON.stringify(permissions));
+    // Do not cache an empty read when seedIfMissing=false on an unseeded org
+    if (seedIfMissing || permissions.length > 0) {
+      try {
+        if (redisClient.status === 'ready') {
+          await redisClient.setex(cacheKey, CACHE_TTL, JSON.stringify(permissions));
+        }
+      } catch (err) {
+        logger.warn(`Redis error saving permissions for org ${organizationId} role ${effectiveRole}:`, err);
       }
-    } catch (err) {
-      logger.warn(`Redis error saving permissions for org ${organizationId} role ${effectiveRole}:`, err);
     }
 
     return permissions;

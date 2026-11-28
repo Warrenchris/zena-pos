@@ -9,13 +9,32 @@ export const usePermissions = () => {
   const hasPermission = (permission) => {
     if (!user) return false;
 
-    // Admin has all permissions
-    if (userRole === 'admin' || ROLE_PERMISSIONS[userRole].permissions.includes('all')) {
+    const normalizedRole = String(userRole || 'cashier').toLowerCase();
+    const roleEntry = ROLE_PERMISSIONS[normalizedRole];
+    const rolePerms = Array.isArray(roleEntry?.permissions) ? roleEntry.permissions : [];
+
+    // Owner / Admin always has all permissions
+    if (
+      normalizedRole === 'admin' ||
+      user.orgRole === 'owner' ||
+      rolePerms.includes('all') ||
+      (Array.isArray(user.permissions) && user.permissions.includes('all'))
+    ) {
       return true;
     }
 
-    // Check specific permission
-    return ROLE_PERMISSIONS[userRole].permissions.includes(permission);
+    // Server-supplied array is authoritative ONLY for server-declared managedPermissions.
+    // No frontend copy of the list: without managedPermissions, behave identically to static ROLE_PERMISSIONS.
+    if (
+      Array.isArray(user.managedPermissions) &&
+      Array.isArray(user.permissions) &&
+      user.managedPermissions.includes(permission)
+    ) {
+      return user.permissions.includes(permission);
+    }
+
+    // Fallback to static ROLE_PERMISSIONS for non-managed permissions or missing server list
+    return rolePerms.includes(permission);
   };
 
   const getRoutesByRole = useCallback(() => {
