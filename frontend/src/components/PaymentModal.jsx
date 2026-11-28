@@ -350,7 +350,7 @@ export default function PaymentModal({
     }
     if (creditLegs.length === 1) {
       if (!canSellOnCredit) {
-        setLocalError('Your role is not authorized to create credit sales.');
+        setLocalError('Selling on credit requires the credit.sale permission. Ask an administrator.');
         return;
       }
       if (typeof navigator === 'undefined' || !navigator.onLine) {
@@ -1083,7 +1083,7 @@ export default function PaymentModal({
               type="button"
               aria-pressed={isCredit}
               disabled={(paymentStatus !== 'idle' && paymentStatus !== 'failed') || !canSellOnCredit}
-              title={!canSellOnCredit ? 'Only managers and administrators can create credit sales' : 'Sell on customer credit'}
+              title={!canSellOnCredit ? 'Selling on credit requires the credit.sale permission. Ask an administrator.' : 'Sell on customer credit'}
               onClick={withTrustedClick(() => {
                 if (typeof navigator !== 'undefined' && !navigator.onLine) {
                   setLocalError('Credit sales require an internet connection.');

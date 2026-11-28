@@ -3,9 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import PaymentModal from '../PaymentModal';
 import api from '../../services/api';
 
+let mockAuthUser = { role: 'manager' };
+
 jest.mock('react-redux', () => ({
   useSelector: (selector) => selector({
-    auth: { user: { role: 'manager' } },
+    auth: { user: mockAuthUser },
     settings: { settings: {} }
   })
 }));
@@ -58,6 +60,7 @@ const baseProps = {
 describe('PaymentModal customer credit checkout', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockAuthUser = { role: 'manager' };
     delete window.lastClickTime;
     api.get.mockResolvedValue({
       data: {
@@ -150,5 +153,32 @@ describe('PaymentModal customer credit checkout', () => {
     expect(screen.getByRole('button', { name: 'Complete Credit Sale' })).toBeDisabled();
     expect(api.get).not.toHaveBeenCalled();
     Object.defineProperty(window.navigator, 'onLine', { configurable: true, value: true });
+  });
+
+  test('disables the Credit button with a permission-based message when user lacks credit.sale and enables it when granted', async () => {
+    mockAuthUser = { role: 'cashier', permissions: ['credit.view'] };
+    const { rerender } = render(
+      <PaymentModal
+        {...baseProps}
+        currentSale={{ ...baseProps.currentSale, paymentMethod: 'cash' }}
+      />
+    );
+
+    const creditBtn = screen.getByRole('button', { name: 'Credit' });
+    expect(creditBtn).toBeDisabled();
+    expect(creditBtn).toHaveAttribute(
+      'title',
+      'Selling on credit requires the credit.sale permission. Ask an administrator.'
+    );
+
+    mockAuthUser = { role: 'cashier', permissions: ['credit.view', 'credit.sale'] };
+    rerender(
+      <PaymentModal
+        {...baseProps}
+        currentSale={{ ...baseProps.currentSale, paymentMethod: 'cash' }}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Credit' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Credit' })).toHaveAttribute('title', 'Sell on customer credit');
   });
 });
