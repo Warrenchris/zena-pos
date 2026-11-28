@@ -267,4 +267,96 @@ describe('Reports responsive layout', () => {
       expect(tableRegion.querySelector('table')).toHaveClass('min-w-[900px]');
     });
   });
+
+  test('preserves Cashier & Shifts KPIs across cache hits and hides Gross Profit and Tax Payable on cashier tab', async () => {
+    apiModule.reportsAPI.salesSummary.mockResolvedValue({
+      data: {
+        kpis: {
+          totalRevenue: 5200.0,
+          totalSales: 48,
+          activeCustomers: 35,
+          topProduct: 'Espresso Roast',
+        },
+        salesTrend: [{ period: '2026-10-01', revenue: 5200, sales: 48 }],
+        paymentBreakdown: [{ method: 'Cash', value: 48 }],
+        topEmployees: [{ name: 'Sample Cashier', revenue: 5200 }],
+        productPerformance: [{ product: 'Espresso Roast', sold: 10, revenue: 5200 }],
+      },
+    });
+    apiModule.reportsAPI.profitAndLoss.mockResolvedValue({
+      data: {
+        grossRevenue: 5200.0,
+        revenue: 5200.0,
+        netRevenue: 5200.0,
+        totalDiscount: 0,
+        totalRefunds: 0,
+        cogs: 3100.0,
+        grossProfit: 2100.0,
+        operatingExpenses: 500.0,
+        totalExpenses: 500.0,
+        netProfit: 1600.0,
+        totalTax: 416.0,
+      },
+    });
+    apiModule.reportsAPI.employeeSales.mockResolvedValue({
+      data: [{
+        performerId: 7,
+        performerName: 'Sample Cashier',
+        role: 'Cashier',
+        totalSales: 48,
+        totalRevenue: 5200,
+        averageSaleValue: 108.33,
+      }],
+    });
+
+    const store = createTestStore();
+    render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <Reports />
+        </MemoryRouter>
+      </Provider>
+    );
+
+    // Sales Summary shows all 6 KPI cards including Gross Profit & Tax Payable
+    expect(await screen.findByText('Gross Profit')).toBeInTheDocument();
+    expect(screen.getByText('Tax Payable')).toBeInTheDocument();
+
+    // Switch to Cashier & Shifts: Revenue stays 5,200.00; Gross Profit & Tax Payable are hidden
+    fireEvent.click(screen.getByRole('button', { name: 'Cashier & Shifts' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('cashier-report-table-scroll')).toBeInTheDocument();
+    });
+    expect(screen.getAllByText(/5,200\.00/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Espresso Roast')).toBeInTheDocument();
+    expect(screen.queryByText('Gross Profit')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tax Payable')).not.toBeInTheDocument();
+
+    const callsAfterFirstCashierLoad = apiModule.reportsAPI.salesSummary.mock.calls.length;
+
+    apiModule.reportsAPI.taxEstimate.mockResolvedValue({
+      data: { taxableRevenue: 5200, taxRate: 0.16, estimatedTax: 832 },
+    });
+
+    // Switch to Tax Reports, then back to Cashier & Shifts (hits cacheRef)
+    fireEvent.click(screen.getByRole('button', { name: 'Tax Reports' }));
+    expect(await screen.findByText('Tax Summary & Estimates')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cashier & Shifts' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('cashier-report-table-scroll')).toBeInTheDocument();
+    });
+
+    // Cache hit did not re-fetch salesSummary and preserved non-zero KPIs
+    expect(apiModule.reportsAPI.salesSummary).toHaveBeenCalledTimes(callsAfterFirstCashierLoad);
+    expect(screen.getAllByText(/5,200\.00/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Espresso Roast')).toBeInTheDocument();
+    expect(screen.queryByText('Gross Profit')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tax Payable')).not.toBeInTheDocument();
+
+    // Switching back to Sales Summary shows Gross Profit & Tax Payable again
+    fireEvent.click(screen.getByRole('button', { name: 'Sales Summary' }));
+    expect(await screen.findByText('Gross Profit')).toBeInTheDocument();
+    expect(screen.getByText('Tax Payable')).toBeInTheDocument();
+  });
 });

@@ -162,8 +162,9 @@ export default function Reports() {
         const cached = cacheRef.current.get(cacheKey);
         setData(cached.data);
         if (tab === 'sales' || tab === 'cashier') {
-          const k = cached.data?.kpis || {};
-          setKpis({ 
+          const source = tab === 'cashier' ? (cached.data?.summary || {}) : (cached.data || {});
+          const k = source.kpis || {};
+          setKpis({
             revenue: Number(k.totalRevenue || 0),
             sales: Number(k.totalSales || 0),
             activeCustomers: Number(k.activeCustomers || 0),
@@ -172,11 +173,15 @@ export default function Reports() {
             taxPayable: Number(k.taxPayable || 0)
           });
           setCharts({
-            salesTrend: cached.data?.salesTrend || [],
-            paymentBreakdown: cached.data?.paymentBreakdown || [],
-            topEmployees: cached.data?.topEmployees || [],
-            productPerformance: cached.data?.productPerformance || [],
-            customerSegments: cached.data?.customerSegments || [],
+            salesTrend: source.salesTrend || [],
+            paymentBreakdown: source.paymentBreakdown || [],
+            topEmployees: tab === 'cashier'
+              ? (Array.isArray(cached.data?.employees)
+                ? cached.data.employees.map((e) => ({ name: e.performerName || 'Cashier', revenue: Number(e.totalRevenue || 0) }))
+                : [])
+              : (source.topEmployees || []),
+            productPerformance: source.productPerformance || [],
+            customerSegments: source.customerSegments || [],
           });
         }
         return;
@@ -1179,7 +1184,7 @@ export default function Reports() {
 
       {/* KPI Cards */}
       {(tab === 'sales' || tab === 'cashier') && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${tab === 'cashier' ? 'lg:grid-cols-4' : 'lg:grid-cols-3 xl:grid-cols-6'} gap-4`}>
           <KpiCard icon="revenue" label="Total Revenue" value={formatCurrency(kpis.revenue)} color="#3b82f6">
             <MiniSpark dataKey="revenue" data={(charts.salesTrend||[]).slice(-16)} color="#3b82f6" />
           </KpiCard>
@@ -1190,8 +1195,12 @@ export default function Reports() {
             <MiniSpark dataKey="sales" data={(charts.salesTrend||[]).slice(-16)} color="#f59e0b" />
           </KpiCard>
           <KpiCard icon="product" label="Top Product" value={kpis.topProduct} color="var(--color-primary)" />
-          <KpiCard icon="gross" label="Gross Profit" value={formatCurrency(kpis.grossProfit || 0)} color="#0ea5e9" />
-          <KpiCard icon="tax" label="Tax Payable" value={formatCurrency(kpis.taxPayable || 0)} color="#ef4444" />
+          {tab !== 'cashier' && (
+            <>
+              <KpiCard icon="gross" label="Gross Profit" value={formatCurrency(kpis.grossProfit || 0)} color="#0ea5e9" />
+              <KpiCard icon="tax" label="Tax Payable" value={formatCurrency(kpis.taxPayable || 0)} color="#ef4444" />
+            </>
+          )}
         </div>
       )}
 
