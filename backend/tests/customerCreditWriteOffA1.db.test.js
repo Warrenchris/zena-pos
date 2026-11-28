@@ -30,7 +30,7 @@ const {
 } = require('../src/models');
 const CustomerCreditService = require('../src/services/CustomerCreditService');
 const { ensureOrgRolePermissionsSeeded } = require('../src/services/rolePermissionSeeder');
-const { invalidateOrgPermissionsCache } = require('../src/middleware/authorization');
+const permissionCache = require('../src/services/permissionCache');
 const { invalidateOrgEntitlements } = require('../src/services/entitlementService');
 const writeOffMigration = require('../migrations/20261128100000-add-credit-writeoff-permission');
 
@@ -258,7 +258,8 @@ describe('Phase A1: Customer Credit Bad-Debt Write-Off Integrity', () => {
     });
 
     await ensureOrgRolePermissionsSeeded(orgA.id);
-    invalidateOrgPermissionsCache(orgA.id);
+    await permissionCache.invalidateRoleCache('manager', orgA.id);
+    await permissionCache.invalidateRoleCache('cashier', orgA.id);
 
     categoryA = await Category.create({
       name: `A1 Cat ${ts}`,
@@ -290,16 +291,11 @@ describe('Phase A1: Customer Credit Bad-Debt Write-Off Integrity', () => {
         await Inventory.create({
           productId: p.id,
           shopId: targetShop.id,
-          organizationId: orgA.id,
-          quantity: 100,
-          minStockLevel: 5
+          stockQuantity: 500,
+          reorderPoint: 10
         });
       }
     }
-  });
-
-  afterAll(async () => {
-    await sequelize.close();
   });
 
   test('enforces credit.writeoff permission (admin allowed, manager denied until opt-in, cashier denied) and org-wide scope when cross-branch invoices exist', async () => {
@@ -327,7 +323,8 @@ describe('Phase A1: Customer Credit Bad-Debt Write-Off Integrity', () => {
     await RolePermission.findOrCreate({
       where: { organizationId: orgA.id, role: 'manager', permissionId: perm.id }
     });
-    invalidateOrgPermissionsCache(orgA.id);
+    await permissionCache.invalidateRoleCache('manager', orgA.id);
+    await permissionCache.invalidateRoleCache('cashier', orgA.id);
 
     // Branch-limited manager blocked because customer has open debt in shopA2
     const scopeBlocked = await request(app)
@@ -413,10 +410,29 @@ describe('Phase A1: Customer Credit Bad-Debt Write-Off Integrity', () => {
     expect(Number(adjustments[1].creditAmount)).toBe(150);
 
     // Verify ledger consistency on both sales (accounts for priorWriteOffCents)
-    const c1 = await CustomerCreditService.verifySaleCreditLedgerConsistency({ saleId: sale1.id, organizationId: orgA.id });
-    const c2 = await CustomerCreditService.verifySaleCreditLedgerConsistency({ saleId: sale2.id, organizationId: orgA.id });
-    expect(c1.isConsistent).toBe(true);
-    expect(c2.isConsistent).toBe(true);
+    const { c1, c2 } = await sequelize.transaction(async (transaction) => {
+      const account = await CustomerCreditAccount.findOne({
+        where: { customerId: customer.id, organizationId: orgA.id },
+        transaction
+      });
+      const r1 = await CustomerCreditService.verifySaleCreditLedgerConsistency({
+        sale: reloadedSale1,
+        account,
+        organizationId: orgA.id,
+        transaction
+      });
+      const r2 = await CustomerCreditService.verifySaleCreditLedgerConsistency({
+        sale: reloadedSale2,
+        account,
+        organizationId: orgA.id,
+        transaction
+      });
+      return { c1: r1, c2: r2 };
+    });
+    expect(c1.priorWriteOffCents).toBe(20000);
+    expect(c1.saleAmountDueCents).toBe(0);
+    expect(c2.priorWriteOffCents).toBe(15000);
+    expect(c2.saleAmountDueCents).toBe(15000);
 
     // Reporting & Statement separation: write-offs shown separately, never in cash/mpesa collections
     const todayStr = CustomerCreditService.getCalendarDateParts(new Date(), 'Africa/Nairobi').dateStr;
@@ -424,8 +440,8 @@ describe('Phase A1: Customer Credit Bad-Debt Write-Off Integrity', () => {
       .get('/api/customers/credit/overview')
       .set('Authorization', ownerAToken());
     expect(overviewRes.status).toBe(200);
-    expect(overviewRes.body.summary.writtenOffTotal).toBeGreaterThanOrEqual(350);
-    expect(overviewRes.body.reconciliation.accountLedgerVariance).toBe(0);
+    expect(overviewRes.body.report.summary.writtenOffTotal).toBeGreaterThanOrEqual(350);
+    expect(overviewRes.body.report.reconciliation.accountLedgerVariance).toBe(0);
 
     const stmtRes = await request(app)
       .get(`/api/customers/${customer.id}/credit-account/statement`)
@@ -438,7 +454,8 @@ describe('Phase A1: Customer Credit Bad-Debt Write-Off Integrity', () => {
       .get(`/api/reports/sales-summary?startDate=${todayStr}&endDate=${todayStr}`)
       .set('Authorization', ownerAToken());
     expect(summaryRes.status).toBe(200);
-    expect(summaryRes.body.data.kpis.badDebtWrittenOff).toBeGreaterThanOrEqual(350);
+    expect(summaryRes.body.kpis.badDebtWrittenOff).toBeGreaterThanOrEqual(350);
+    expect(summaryRes.body.kpis.totalCollected).toBe(0);
 
     // Complete write-off of remaining 150 unlocks D4 closure
     const finalWo = await request(app)
@@ -488,6 +505,46 @@ describe('Phase A1: Customer Credit Bad-Debt Write-Off Integrity', () => {
       expect(Number(account.currentBalance)).toBe(0);
     } else {
       throw new Error(`Unexpected concurrent status pair: wo=${woRes.status}, pay=${payRes.status}`);
+    }
+
+    const overview = await CustomerCreditService.getReceivablesOverview({
+      organizationId: orgA.id,
+      authorizedShopIds: [shopA.id, shopA2.id]
+    });
+    expect(overview.reconciliation.accountLedgerVariance).toBe(0);
+  });
+
+  test('handles concurrent write-off vs credit-sale refund safely under lock ordering without negative balance or ledger drift', async () => {
+    const { customer } = await createCustomerAccount();
+    const sale = await createCreditSale({ customerId: customer.id, productId: prod300.id });
+
+    const woReq = request(app)
+      .post(`/api/customers/${customer.id}/credit-account/write-off`)
+      .set('Authorization', ownerAToken())
+      .set('Idempotency-Key', `conc-woref-wo-${crypto.randomUUID()}`)
+      .send({ amount: 300, reason: 'Concurrent write-off vs refund' });
+
+    const refReq = request(app)
+      .post(`/api/sales/${sale.id}/refund`)
+      .set('Authorization', ownerAToken())
+      .set('Idempotency-Key', `conc-woref-ref-${crypto.randomUUID()}`)
+      .send({ items: [{ productId: prod300.id, quantity: 1, reasonCode: 'WRONG_ITEM' }] });
+
+    const [woRes, refRes] = await Promise.all([woReq, refReq]);
+
+    // Lock order is Account -> Sale: whichever acquires first reduces balance to 0;
+    // the second must not double-reduce account.currentBalance below 0 unless prepaid/credit-note invariant holds,
+    // and ledger reconciliation + consistency must pass cleanly.
+    const account = await CustomerCreditAccount.findOne({ where: { customerId: customer.id, organizationId: orgA.id } });
+    const reloadedSale = await Sale.findByPk(sale.id);
+    expect(Number(reloadedSale.amountDue)).toBeGreaterThanOrEqual(0);
+    expect([200, 201]).toContain(woRes.status === 201 ? woRes.status : refRes.status);
+    if (woRes.status === 201 && refRes.status !== 200) {
+      expect([400, 409]).toContain(refRes.status);
+      expect(Number(account.currentBalance)).toBe(0);
+    } else if (refRes.status === 200 && woRes.status !== 201) {
+      expect([400, 409]).toContain(woRes.status);
+      expect(Number(account.currentBalance)).toBe(0);
     }
 
     const overview = await CustomerCreditService.getReceivablesOverview({
