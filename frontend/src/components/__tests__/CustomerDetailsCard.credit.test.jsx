@@ -29,6 +29,7 @@ jest.mock('../../services/api', () => ({
   },
   customersAPI: {
     getCreditAccount: jest.fn(),
+    initializeCreditAccount: jest.fn(),
     updateCreditTerms: jest.fn(),
     getCreditSales: jest.fn(),
     getCreditStatement: jest.fn(),
@@ -325,7 +326,7 @@ describe('CustomerDetailsCard: Credit Account Overview & Invoices (Gate 1)', () 
   });
 
   it('does not expose cash repayment collection without the dedicated permission', async () => {
-    mockHasPermission.mockReturnValue(false);
+    mockHasPermission.mockImplementation((perm) => perm === 'credit.view');
 
     render(<CustomerDetailsCard customer={mockCustomer} onClose={jest.fn()} initialTab="credit" />);
 
@@ -735,5 +736,92 @@ describe('CustomerDetailsCard: Credit Account Overview & Invoices (Gate 1)', () 
     });
     expect(screen.queryByText(/Confirm overpayment as Prepaid credit/i)).not.toBeInTheDocument();
     expect(await screen.findByText('CRP-9100')).toBeInTheDocument();
+  });
+
+  it('hides the Credit Account tab and skips all credit API fetches when user lacks credit.view', async () => {
+    mockHasPermission.mockImplementation((perm) => perm !== 'credit.view');
+
+    render(<CustomerDetailsCard customer={mockCustomer} onClose={jest.fn()} initialTab="credit" />);
+
+    await screen.findByText('Top Frequently Bought Items');
+    expect(screen.queryByRole('button', { name: /Credit Account/i })).not.toBeInTheDocument();
+    expect(customersAPI.getCreditAccount).not.toHaveBeenCalled();
+    expect(customersAPI.getCreditSales).not.toHaveBeenCalled();
+    expect(customersAPI.getCreditRepayments).not.toHaveBeenCalled();
+  });
+
+  it('authorizes a new credit account from empty state with validation, prepaid 0 limit, and 409 error handling', async () => {
+    customersAPI.getCreditAccount.mockRejectedValueOnce({ response: { status: 404 } });
+    mockHasPermission.mockImplementation((perm) => perm === 'credit.view' || perm === 'credit.limit.manage');
+
+    render(<CustomerDetailsCard customer={mockCustomer} onClose={jest.fn()} initialTab="credit" />);
+
+    const openInitBtn = await screen.findByRole('button', { name: /Authorize Credit Account/i });
+    fireEvent.click(openInitBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: /Authorize Credit Account/i });
+    expect(dialog).toHaveTextContent('Grace Muthoni');
+    expect(dialog).toHaveTextContent('+254711000001');
+    expect(screen.getByText(/0 is allowed for prepaid only accounts/i)).toBeInTheDocument();
+
+    // Validation checks: > max limit and invalid days
+    fireEvent.change(screen.getByLabelText(/Credit Limit/i), { target: { value: '100000000.00' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Authorize Credit Account/i }).slice(-1)[0]);
+    expect(await screen.findByText(/Credit limit cannot exceed 99,999,999\.99\./i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Credit Limit/i), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText(/Payment Terms \(days\)/i), { target: { value: '0' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Authorize Credit Account/i }).slice(-1)[0]);
+    expect(await screen.findByText(/Payment terms must be a whole number between 1 and 365 days\./i)).toBeInTheDocument();
+
+    // 409 error handling
+    fireEvent.change(screen.getByLabelText(/Payment Terms \(days\)/i), { target: { value: '45' } });
+    customersAPI.initializeCreditAccount.mockRejectedValueOnce({
+      response: { status: 409, data: { error: 'Account initialization conflict' } }
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /Authorize Credit Account/i }).slice(-1)[0]);
+    expect(await screen.findByText('Account initialization conflict')).toBeInTheDocument();
+
+    // Success initializes with credit limit 0 and refreshes
+    customersAPI.initializeCreditAccount.mockResolvedValueOnce({
+      data: { success: true, account: { ...mockCreditAccountActive, creditLimit: 0, currentBalance: 0 } }
+    });
+    customersAPI.getCreditAccount.mockResolvedValueOnce({
+      data: { success: true, account: { ...mockCreditAccountActive, creditLimit: 0, currentBalance: 0 } }
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: /Authorize Credit Account/i }).slice(-1)[0]);
+
+    await waitFor(() => {
+      expect(customersAPI.initializeCreditAccount).toHaveBeenLastCalledWith(mockCustomer.id, {
+        creditLimit: 0,
+        paymentTermsDays: 45
+      });
+    });
+    await waitFor(() => {
+      expect(customersAPI.getCreditAccount).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('warns when customer has no phone and blocks submission when customer is inactive', async () => {
+    const inactiveNoPhone = { ...mockCustomer, id: 43, phone: '', active: false };
+    api.get.mockResolvedValueOnce({
+      data: {
+        customer: inactiveNoPhone,
+        stats: { totalSpend: 0, totalOrders: 0, averageOrderValue: 0 },
+        orderHistory: [],
+        pagination: { currentPage: 1, totalPages: 1, totalOrders: 0 },
+        favorites: []
+      }
+    });
+    customersAPI.getCreditAccount.mockRejectedValueOnce({ response: { status: 404 } });
+    mockHasPermission.mockImplementation((perm) => perm === 'credit.view' || perm === 'credit.limit.manage');
+
+    render(<CustomerDetailsCard customer={inactiveNoPhone} onClose={jest.fn()} initialTab="credit" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Authorize Credit Account/i }));
+
+    expect(await screen.findByText(/M-Pesa repayment claims for this customer will require a manager override/i)).toBeInTheDocument();
+    expect(screen.getByText(/This customer is inactive and ineligible for a credit account/i)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Authorize Credit Account/i }).slice(-1)[0]).toBeDisabled();
   });
 });

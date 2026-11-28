@@ -27,6 +27,7 @@ import SaleDetailModal from './SaleDetailModal';
 import CustomerCreditRepaymentModal from './CustomerCreditRepaymentModal';
 import CustomerCreditMpesaClaimModal from './CustomerCreditMpesaClaimModal';
 import CustomerCreditStatementModal from './CustomerCreditStatementModal';
+import CustomerCreditInitModal from './CustomerCreditInitModal';
 import { resolveBusinessIdentity } from '../utils/businessIdentity';
 import { usePermissions } from '../hooks/usePermissions';
 import Badge from './ui/Badge';
@@ -34,6 +35,7 @@ import Badge from './ui/Badge';
 export default function CustomerDetailsCard({ customer, onClose, initialTab = 'overview' }) {
   const { format: formatCurrency } = useCurrency();
   const { hasPermission } = usePermissions();
+  const canViewCredit = hasPermission('credit.view');
   const navigate = useNavigate();
   const authState = useSelector((state) => state.auth || {});
   const settingsState = useSelector((state) => state.settings || {});
@@ -61,6 +63,7 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
   const [showRepaymentModal, setShowRepaymentModal] = useState(false);
   const [showMpesaClaimModal, setShowMpesaClaimModal] = useState(false);
   const [showCreditStatementModal, setShowCreditStatementModal] = useState(false);
+  const [showInitCreditModal, setShowInitCreditModal] = useState(false);
   const [editingTerms, setEditingTerms] = useState(false);
   const [termsInput, setTermsInput] = useState('30');
   const [savingTerms, setSavingTerms] = useState(false);
@@ -80,8 +83,8 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
   const [creditRepaymentsError, setCreditRepaymentsError] = useState(null);
 
   useEffect(() => {
-    setActiveTab(initialTab || 'overview');
-  }, [customer?.id, initialTab]);
+    setActiveTab(canViewCredit ? (initialTab || 'overview') : 'overview');
+  }, [customer?.id, initialTab, canViewCredit]);
 
   useEffect(() => {
     const onEsc = (e) => { if (e.key === 'Escape') onClose(); };
@@ -92,6 +95,7 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
   // 1. Fetch standard customer profile & order history
   useEffect(() => {
     if (!customer?.id) return;
+    setProfileData(null);
 
     const fetchCustomerProfile = async () => {
       setLoading(true);
@@ -154,10 +158,14 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
   }, []);
 
   useEffect(() => {
-    if (customer?.id) {
+    if (customer?.id && canViewCredit) {
       fetchCreditAccount(customer.id);
+    } else {
+      setCreditAccount(null);
+      setHasCreditAccount(false);
+      setCreditError(null);
     }
-  }, [customer?.id, fetchCreditAccount]);
+  }, [customer?.id, canViewCredit, fetchCreditAccount]);
 
   const fetchCreditRepayments = useCallback(async (customerId) => {
     if (!customerId) return;
@@ -199,11 +207,11 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
   };
 
   useEffect(() => {
-    if (customer?.id && activeTab === 'credit') {
+    if (customer?.id && canViewCredit && activeTab === 'credit') {
       fetchCreditSales(customer.id, creditSalesPage, creditSalesFilter);
       fetchCreditRepayments(customer.id);
     }
-  }, [customer?.id, activeTab, creditSalesPage, creditSalesFilter, fetchCreditSales, fetchCreditRepayments]);
+  }, [customer?.id, canViewCredit, activeTab, creditSalesPage, creditSalesFilter, fetchCreditSales, fetchCreditRepayments]);
 
   if (!customer) return null;
 
@@ -385,23 +393,25 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
                       <ShoppingBagIcon className="h-4 w-4" />
                       <span>Overview & Orders</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('credit')}
-                      className={`pb-3 px-1 text-sm font-semibold transition-colors border-b-2 flex items-center gap-2 ${
-                        activeTab === 'credit'
-                          ? 'border-primary text-primary'
-                          : 'border-transparent text-text-secondary hover:text-text-primary'
-                      }`}
-                    >
-                      <CreditCardIcon className="h-4 w-4" />
-                      <span>Credit Account</span>
-                      {creditAccount && Number(creditAccount.currentBalance) > 0 && (
-                        <Badge variant="danger" size="sm" className="ml-1">
-                          {formatCurrency(creditAccount.currentBalance)}
-                        </Badge>
-                      )}
-                    </button>
+                    {canViewCredit && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('credit')}
+                        className={`pb-3 px-1 text-sm font-semibold transition-colors border-b-2 flex items-center gap-2 ${
+                          activeTab === 'credit'
+                            ? 'border-primary text-primary'
+                            : 'border-transparent text-text-secondary hover:text-text-primary'
+                        }`}
+                      >
+                        <CreditCardIcon className="h-4 w-4" />
+                        <span>Credit Account</span>
+                        {creditAccount && Number(creditAccount.currentBalance) > 0 && (
+                          <Badge variant="danger" size="sm" className="ml-1">
+                            {formatCurrency(creditAccount.currentBalance)}
+                          </Badge>
+                        )}
+                      </button>
+                    )}
                   </div>
 
                   {/* TAB 1: Overview & Orders */}
@@ -523,7 +533,7 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
                   )}
 
                   {/* TAB 2: Customer Credit Account & Invoices */}
-                  {activeTab === 'credit' && (
+                  {activeTab === 'credit' && canViewCredit && (
                     <div className="space-y-6">
                       {loadingCredit ? (
                         <div className="py-12 text-center text-text-secondary text-sm">
@@ -553,6 +563,18 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
                               This customer does not have a credit account established yet. Credit accounts can be authorized and initialized by a store manager.
                             </p>
                           </div>
+                          {hasPermission('credit.limit.manage') && (
+                            <div className="pt-2">
+                              <button
+                                type="button"
+                                onClick={() => setShowInitCreditModal(true)}
+                                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                              >
+                                <CreditCardIcon className="h-4 w-4" />
+                                Authorize Credit Account
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <div className="space-y-6">
@@ -1060,6 +1082,17 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
         customer={activeCustomer}
         account={creditAccount}
         onClose={() => setShowRepaymentModal(false)}
+        onSuccess={() => {
+          fetchCreditAccount(customer.id);
+          fetchCreditSales(customer.id, creditSalesPage, creditSalesFilter);
+          fetchCreditRepayments(customer.id);
+        }}
+      />
+
+      <CustomerCreditInitModal
+        isOpen={showInitCreditModal}
+        customer={activeCustomer}
+        onClose={() => setShowInitCreditModal(false)}
         onSuccess={() => {
           fetchCreditAccount(customer.id);
           fetchCreditSales(customer.id, creditSalesPage, creditSalesFilter);
