@@ -3440,7 +3440,8 @@ class CustomerCreditService {
         'paymentStatus',
         'paymentMethod',
         'shopId',
-        'cashierName'
+        'cashierName',
+        'metadata'
       ],
       include: [
         {
@@ -3488,6 +3489,7 @@ class CustomerCreditService {
       total: parseFloat(s.total || 0),
       amountPaid: parseFloat(s.amountPaid || 0),
       amountDue: parseFloat(s.amountDue || 0),
+      writtenOffAmount: parseFloat(s.metadata?.writtenOffAmount || 0),
       paymentStatus: s.paymentStatus,
       paymentMethod: s.paymentMethod,
       cashierName: s.cashierName,

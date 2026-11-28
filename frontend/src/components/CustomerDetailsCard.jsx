@@ -952,13 +952,25 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
                                             <td className="px-4 py-3 text-right font-mono font-bold text-red-600 dark:text-red-400 whitespace-nowrap">
                                               {formatCurrency(sale.amountDue)}
                                             </td>
-                                            <td className="px-4 py-3 whitespace-nowrap">
-                                              <Badge
-                                                variant={sale.paymentStatus === 'completed' ? 'success' : (sale.paymentStatus === 'partially_paid' ? 'warning' : 'danger')}
-                                                size="sm"
-                                              >
-                                                {sale.paymentStatus === 'completed' ? 'PAID' : (sale.paymentStatus === 'partially_paid' ? 'PARTIAL' : 'UNPAID')}
-                                              </Badge>
+                                             <td className="px-4 py-3 whitespace-nowrap">
+                                              {(() => {
+                                                const writtenOffAmt = Number(sale.writtenOffAmount || 0);
+                                                const remainingDue = Number(sale.amountDue || 0);
+                                                if (writtenOffAmt > 0 && remainingDue <= 0) {
+                                                  return <Badge variant="neutral" size="sm">WRITTEN OFF</Badge>;
+                                                }
+                                                if (writtenOffAmt > 0 && remainingDue > 0) {
+                                                  return <Badge variant="warning" size="sm">PARTIAL WRITE-OFF</Badge>;
+                                                }
+                                                return (
+                                                  <Badge
+                                                    variant={sale.paymentStatus === 'completed' ? 'success' : (sale.paymentStatus === 'partially_paid' ? 'warning' : 'danger')}
+                                                    size="sm"
+                                                  >
+                                                    {sale.paymentStatus === 'completed' ? 'PAID' : (sale.paymentStatus === 'partially_paid' ? 'PARTIAL' : 'UNPAID')}
+                                                  </Badge>
+                                                );
+                                              })()}
                                             </td>
                                             <td className="px-4 py-3 text-right whitespace-nowrap">
                                               <button

@@ -785,4 +785,84 @@ describe('CustomerDetailsCard: Credit Account Overview & Invoices (Gate 1)', () 
       })
     );
   });
+
+  it('renders WRITTEN OFF and PARTIAL WRITE-OFF status badges cleanly without mislabeling written-off invoices as PAID', async () => {
+    customersAPI.getCreditSales.mockResolvedValue({
+      data: {
+        success: true,
+        sales: [
+          {
+            id: 201,
+            invoiceNumber: 'INV-WO-FULL',
+            createdAt: '2026-11-26T10:00:00.000Z',
+            total: 500,
+            amountPaid: 0,
+            amountDue: 0,
+            writtenOffAmount: 500,
+            paymentStatus: 'completed',
+            paymentMethod: 'credit',
+            shop: { id: 1, name: 'Main Branch' }
+          },
+          {
+            id: 202,
+            invoiceNumber: 'INV-WO-PART',
+            createdAt: '2026-11-26T10:00:00.000Z',
+            total: 500,
+            amountPaid: 0,
+            amountDue: 200,
+            writtenOffAmount: 300,
+            paymentStatus: 'unpaid',
+            paymentMethod: 'credit',
+            shop: { id: 1, name: 'Main Branch' }
+          },
+          {
+            id: 203,
+            invoiceNumber: 'INV-PAID',
+            createdAt: '2026-11-26T10:00:00.000Z',
+            total: 400,
+            amountPaid: 400,
+            amountDue: 0,
+            writtenOffAmount: 0,
+            paymentStatus: 'completed',
+            paymentMethod: 'credit',
+            shop: { id: 1, name: 'Main Branch' }
+          },
+          {
+            id: 204,
+            invoiceNumber: 'INV-PARTIAL',
+            createdAt: '2026-11-26T10:00:00.000Z',
+            total: 400,
+            amountPaid: 150,
+            amountDue: 250,
+            writtenOffAmount: 0,
+            paymentStatus: 'partially_paid',
+            paymentMethod: 'credit',
+            shop: { id: 1, name: 'Main Branch' }
+          },
+          {
+            id: 205,
+            invoiceNumber: 'INV-UNPAID',
+            createdAt: '2026-11-26T10:00:00.000Z',
+            total: 400,
+            amountPaid: 0,
+            amountDue: 400,
+            writtenOffAmount: 0,
+            paymentStatus: 'unpaid',
+            paymentMethod: 'credit',
+            shop: { id: 1, name: 'Main Branch' }
+          }
+        ],
+        pagination: { page: 1, limit: 5, total: 5, totalPages: 1 },
+        summary: { totalOutstanding: 850, totalSalesCount: 3 }
+      }
+    });
+
+    render(<CustomerDetailsCard customer={mockCustomer} onClose={jest.fn()} initialTab="credit" />);
+
+    expect(await screen.findByText('WRITTEN OFF')).toBeInTheDocument();
+    expect(screen.getByText('PARTIAL WRITE-OFF')).toBeInTheDocument();
+    expect(screen.getByText('PAID')).toBeInTheDocument();
+    expect(screen.getByText('PARTIAL')).toBeInTheDocument();
+    expect(screen.getByText('UNPAID')).toBeInTheDocument();
+  });
 });

@@ -450,6 +450,18 @@ describe('Phase A1: Customer Credit Bad-Debt Write-Off Integrity', () => {
     expect(stmtRes.body.statement.summary.totalWrittenOff).toBe(350);
     expect(stmtRes.body.statement.transactions.filter((t) => t.type === 'BAD_DEBT_WRITEOFF')).toHaveLength(2);
 
+    // Credit sales DTO exposes top-level writtenOffAmount without leaking raw metadata
+    const salesDtoRes = await request(app)
+      .get(`/api/customers/${customer.id}/credit-account/sales?status=all`)
+      .set('Authorization', ownerAToken());
+    expect(salesDtoRes.status).toBe(200);
+    const dtoSale1 = salesDtoRes.body.sales.find((s) => Number(s.id) === Number(sale1.id));
+    const dtoSale2 = salesDtoRes.body.sales.find((s) => Number(s.id) === Number(sale2.id));
+    expect(dtoSale1.writtenOffAmount).toBe(200);
+    expect(dtoSale2.writtenOffAmount).toBe(150);
+    expect(dtoSale1.metadata).toBeUndefined();
+    expect(dtoSale2.metadata).toBeUndefined();
+
     const summaryRes = await request(app)
       .get(`/api/reports/sales-summary?startDate=${todayStr}&endDate=${todayStr}`)
       .set('Authorization', ownerAToken());
