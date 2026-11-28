@@ -319,4 +319,82 @@ describe('Permission Hydration: GET /api/permissions/me, login/profile, role par
     expect(afterRevokeA.status).toBe(200);
     expect(afterRevokeA.body.permissions).not.toContain('credit.sale');
   });
+
+  it('fresh org with zero RolePermissions rows: login writes nothing to DB, and GET /api/permissions/me lazily seeds and returns manager permissions', async () => {
+    const ts = Date.now();
+    const orgFresh = await Organization.create({
+      name: `PermMe Fresh Org ${ts}`,
+      slug: `permme-fresh-org-${ts}`,
+      status: 'active'
+    });
+    createdOrgs.push(orgFresh);
+
+    const shopFresh = await Shop.create({
+      name: `PermMe Fresh Shop ${ts}`,
+      organizationId: orgFresh.id,
+      active: true
+    });
+
+    const managerFresh = await Employee.create({
+      firstName: 'Fresh',
+      lastName: 'Manager',
+      email: `permme_fresh_mgr_${ts}@test.com`,
+      password: 'Password123!',
+      position: 'manager',
+      salary: 50000,
+      shopId: shopFresh.id,
+      status: 'active'
+    });
+    await OrganizationMembership.create({
+      organizationId: orgFresh.id,
+      employeeId: managerFresh.id,
+      orgRole: 'member',
+      status: 'active'
+    });
+
+    try {
+      // Confirm brand-new org starts with 0 RolePermissions rows
+      const countBefore = await RolePermission.count({ where: { organizationId: orgFresh.id } });
+      expect(countBefore).toBe(0);
+
+      // 1. Login returns permissions + managedPermissions WITHOUT writing to RolePermissions
+      const loginRes = await request(app)
+        .post('/api/auth/login')
+        .send({ email: managerFresh.email, password: 'Password123!' });
+
+      expect(loginRes.status).toBe(200);
+      expect(Array.isArray(loginRes.body.user.permissions)).toBe(true);
+      expect(loginRes.body.user.permissions.length).toBeGreaterThan(0);
+      expect(loginRes.body.user.managedPermissions).toEqual([...UI_AUTHORITATIVE_PERMISSIONS]);
+
+      const countAfterLogin = await RolePermission.count({ where: { organizationId: orgFresh.id } });
+      expect(countAfterLogin).toBe(0);
+
+      // 2. Boot hydration (GET /api/permissions/me) lazily seeds the org and returns seeded manager permissions
+      const meRes = await request(app)
+        .get('/api/permissions/me')
+        .set('Authorization', `Bearer ${loginRes.body.token}`);
+
+      expect(meRes.status).toBe(200);
+      expect(meRes.body.role).toBe('manager');
+      expect(meRes.body.organizationId).toBe(orgFresh.id);
+      expect(meRes.body.managedPermissions).toEqual([...UI_AUTHORITATIVE_PERMISSIONS]);
+
+      const countAfterMe = await RolePermission.count({ where: { organizationId: orgFresh.id } });
+      expect(countAfterMe).toBeGreaterThan(0);
+
+      // Verify returned permissions match the manager's seeded DB RolePermissions rows
+      const dbManagerRows = await RolePermission.findAll({
+        where: { organizationId: orgFresh.id, role: 'manager' },
+        include: [{ model: Permission, attributes: ['name'] }]
+      });
+      const dbManagerPerms = dbManagerRows.map((r) => r.Permission.name).sort();
+      expect([...meRes.body.permissions].sort()).toEqual(dbManagerPerms);
+    } finally {
+      await RolePermission.destroy({ where: { organizationId: orgFresh.id } }).catch(() => {});
+      await OrganizationMembership.destroy({ where: { organizationId: orgFresh.id } }).catch(() => {});
+      await Employee.destroy({ where: { shopId: shopFresh.id } }).catch(() => {});
+      await Shop.destroy({ where: { organizationId: orgFresh.id } }).catch(() => {});
+    }
+  });
 });

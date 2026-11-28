@@ -292,4 +292,111 @@ describe('authSlice permission hydration, cache cleanup & offline fallback', () 
     expect(refreshSpy).toHaveBeenCalledTimes(1);
     registerPermissionRefreshHandler(null);
   });
+
+  test('after boot hydration (GET /api/permissions/me), manager credit permissions are in Redux and hasPermission returns true for all six', async () => {
+    jest.spyOn(permissionsAPI, 'getMyPermissions').mockResolvedValueOnce({
+      data: {
+        success: true,
+        role: 'manager',
+        organizationId: 1,
+        permissions: ['view_dashboard', 'manage_sales', ...MANAGED_SIX],
+        managedPermissions: MANAGED_SIX
+      }
+    });
+
+    const store = configureStore({
+      reducer: { auth: authReducer },
+      preloadedState: {
+        auth: {
+          user: { id: 'mgr-1', role: 'manager', orgRole: 'member', organizationId: 1 },
+          shop: { id: 4, organizationId: 1 },
+          token,
+          loading: false,
+          error: null
+        }
+      }
+    });
+
+    await store.dispatch(refreshMyPermissions());
+
+    expect(store.getState().auth.user.permissions).toEqual(expect.arrayContaining(MANAGED_SIX));
+    expect(store.getState().auth.user.managedPermissions).toEqual(MANAGED_SIX);
+
+    function ManagerCreditProbe() {
+      const { hasPermission } = usePermissions();
+      return (
+        <div>
+          {MANAGED_SIX.map((perm) => (
+            <span key={perm} data-testid={`perm-${perm}`}>
+              {String(hasPermission(perm))}
+            </span>
+          ))}
+        </div>
+      );
+    }
+
+    render(
+      <Provider store={store}>
+        <ManagerCreditProbe />
+      </Provider>
+    );
+
+    for (const perm of MANAGED_SIX) {
+      expect(screen.getByTestId(`perm-${perm}`)).toHaveTextContent('true');
+    }
+  });
+
+  test('user never loses UI access to non-credit screens when permissions is empty or GET /api/permissions/me fails', async () => {
+    jest.spyOn(permissionsAPI, 'getMyPermissions').mockRejectedValueOnce(new Error('503 Service Unavailable'));
+
+    const store = configureStore({
+      reducer: { auth: authReducer },
+      preloadedState: {
+        auth: {
+          user: {
+            id: 'cashier-1',
+            role: 'cashier',
+            orgRole: 'member',
+            organizationId: 1,
+            permissions: [],
+            managedPermissions: MANAGED_SIX
+          },
+          shop: { id: 4, organizationId: 1 },
+          token,
+          loading: false,
+          error: null
+        }
+      }
+    });
+
+    // Even when boot refresh fails AND permissions array is empty:
+    await store.dispatch(refreshMyPermissions());
+
+    function NonCreditAccessProbe() {
+      const { hasPermission, getRoutesByRole } = usePermissions();
+      const routePaths = getRoutesByRole().map((r) => r.path);
+      return (
+        <div>
+          <span data-testid="create-sales">{String(hasPermission('create_sales'))}</span>
+          <span data-testid="access-pos">{String(hasPermission('access_pos'))}</span>
+          <span data-testid="view-own-sales">{String(hasPermission('view_own_sales'))}</span>
+          <span data-testid="view-products">{String(hasPermission('view_products'))}</span>
+          <span data-testid="routes">{routePaths.join(',')}</span>
+        </div>
+      );
+    }
+
+    render(
+      <Provider store={store}>
+        <NonCreditAccessProbe />
+      </Provider>
+    );
+
+    expect(screen.getByTestId('create-sales')).toHaveTextContent('true');
+    expect(screen.getByTestId('access-pos')).toHaveTextContent('true');
+    expect(screen.getByTestId('view-own-sales')).toHaveTextContent('true');
+    expect(screen.getByTestId('view-products')).toHaveTextContent('true');
+    expect(screen.getByTestId('routes').textContent).toContain('/dashboard');
+    expect(screen.getByTestId('routes').textContent).toContain('/customers');
+  });
 });
