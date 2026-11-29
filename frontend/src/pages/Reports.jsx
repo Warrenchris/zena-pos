@@ -18,6 +18,9 @@ import { generateExcel } from '../utils/excelGenerator';
 import { downloadCSV } from '../utils/csv';
 import { resolveBusinessIdentity } from '../utils/businessIdentity';
 import { PrintableDocumentContainer } from '../components/documents/PrintableDocumentContainer';
+import { usePermissions } from '../hooks/usePermissions';
+import CustomerReceivablesOverview from '../components/CustomerReceivablesOverview';
+import CustomerDetailsCard from '../components/CustomerDetailsCard';
 import { toast } from '../utils/toast';
 import {
   SparklesIcon,
@@ -59,6 +62,9 @@ export default function Reports() {
   const [exporting, setExporting] = useState(null);
   const user = auth?.user;
   const { categories = [] } = useSelector((state) => state.categories || { categories: [] });
+  const { hasPermission } = usePermissions();
+  const canViewCreditReport = hasPermission('credit.report.view');
+  const [selectedCreditCustomer, setSelectedCreditCustomer] = useState(null);
   const [tab, setTab] = useState('sales');
   const [range, setRange] = useState('monthly');
   const [quick, setQuick] = useState('month'); // today | week | month | year | custom
@@ -139,6 +145,11 @@ export default function Reports() {
   }, [quick]);
 
   const load = async () => {
+    if (tab === 'receivables') {
+      setLoading(false);
+      setError(null);
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
@@ -1115,10 +1126,15 @@ export default function Reports() {
               <TabButton active={tab === 'pl'} onClick={() => setTab('pl')}>Profit & Loss</TabButton>
               <TabButton active={tab === 'tax'} onClick={() => setTab('tax')}>Tax Reports</TabButton>
               <TabButton active={tab === 'insights'} onClick={() => setTab('insights')}>Trends & Insights</TabButton>
+              {canViewCreditReport && (
+                <TabButton active={tab === 'receivables'} onClick={() => setTab('receivables')}>Receivables</TabButton>
+              )}
             </div>
           </div>
 
-          <div data-testid="reports-quick-filters" className="w-full flex flex-wrap items-center gap-1.5 bg-surface-2/70 p-1 rounded-xl border border-border-default">
+          {tab !== 'receivables' && (
+            <>
+              <div data-testid="reports-quick-filters" className="w-full flex flex-wrap items-center gap-1.5 bg-surface-2/70 p-1 rounded-xl border border-border-default">
             <QuickFilter label="Today" value="today" current={quick} setCurrent={setQuick} />
             <QuickFilter label="This Week" value="week" current={quick} setCurrent={setQuick} />
             <QuickFilter label="Month" value="month" current={quick} setCurrent={setQuick} />
@@ -1174,6 +1190,8 @@ export default function Reports() {
               <IconButton title="Print" onClick={printReport} icon="print" disabled={Boolean(exporting)} loading={exporting === 'print'} />
             </div>
           </div>
+            </>
+          )}
         </div>
       </Card>
 
@@ -1588,6 +1606,10 @@ export default function Reports() {
                 </div>
               </div>
             )}
+
+            {tab === 'receivables' && canViewCreditReport && (
+              <CustomerReceivablesOverview onSelectCustomer={setSelectedCreditCustomer} />
+            )}
           </div>
         )}
       </div>
@@ -1869,6 +1891,14 @@ export default function Reports() {
           )}
         </PrintableDocumentContainer>
       </div>
+
+      {selectedCreditCustomer && (
+        <CustomerDetailsCard
+          customer={selectedCreditCustomer}
+          initialTab="credit"
+          onClose={() => setSelectedCreditCustomer(null)}
+        />
+      )}
     </div>
   );
 }

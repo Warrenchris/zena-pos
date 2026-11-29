@@ -21,7 +21,13 @@ const DEFAULT_PERMISSIONS = [
   { name: 'view_products', description: 'View Products' },
   { name: 'manage_coupons', description: 'Manage Coupons & Promo Codes' },
   { name: 'manage_discounts', description: 'Manage Store Discount Rules' },
-  { name: 'manage_held_carts', description: 'Branch-wide Held Cart Management' }
+  { name: 'manage_held_carts', description: 'Branch-wide Held Cart Management' },
+  { name: 'credit.view', description: 'View Customer Credit Accounts & Receivables' },
+  { name: 'credit.report.view', description: 'View Portfolio-Wide Customer Receivables Overview and Ageing Reports' },
+  { name: 'credit.limit.manage', description: 'Manage Customer Credit Limits & Status' },
+  { name: 'credit.sale', description: 'Authorize & Issue Customer Credit Sales' },
+  { name: 'credit.repayment.collect', description: 'Collect Cash and Verified M-Pesa Repayments Against Customer Credit Accounts' },
+  { name: 'credit.payment.allocate', description: 'Allocate Customer Credit Repayments to Outstanding Invoices' }
 ];
 
 const managerPermNames = [
@@ -38,10 +44,22 @@ const managerPermNames = [
   'process_refunds',
   'manage_coupons',
   'manage_discounts',
-  'manage_held_carts'
+  'manage_held_carts',
+  'credit.view',
+  'credit.report.view',
+  'credit.limit.manage',
+  'credit.sale',
+  'credit.repayment.collect',
+  'credit.payment.allocate'
 ];
 
-const cashierPermNames = ['access_pos', 'create_sales', 'view_products', 'view_own_sales'];
+const cashierPermNames = [
+  'access_pos',
+  'create_sales',
+  'view_products',
+  'view_own_sales',
+  'credit.view'
+];
 
 /**
  * Ensure default permissions exist globally and default role-permission mappings

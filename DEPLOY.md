@@ -4,16 +4,76 @@ This guide describes production deployment requirements for the receipt redesign
 
 ---
 
-## 1. Database Migrations (In Execution Order)
+## 1. Database Migrations, Account Provisioning & Required Boot Order
 
-Run the following migrations via Sequelize CLI:
+Production enforces strict separation between the schema-migration MySQL account (`DB_MIGRATION_USER`) and the runtime application MySQL account (`DB_USER`).
 
-```bash
-cd backend
-npx sequelize-cli db:migrate
-```
+### Required Execution Order (Every Release)
+Follow this exact production sequence: **backup → migrate → clear permission cache → provision grants → deploy backend → deploy web/OTA**. Always deploy the **backend service before the web frontend and mobile OTA updates** so new API routes, enum values, and additive schema columns are live before clients consume them.
 
-The migrations executed in sequence:
+1. **Take a Consistent Database Backup:**
+   ```bash
+   mysqldump --single-transaction --routines --triggers -u "$DB_ADMIN_USER" -p "$DB_NAME" > "/secure/backups/${DB_NAME}_$(date -u +%Y%m%dT%H%M%SZ).sql"
+   ```
+2. **Run Database Migrations (`DB_MIGRATION_USER` / `DB_MIGRATION_PASS`):**
+   ```bash
+   cd backend
+   NODE_ENV=production DB_MIGRATION_USER=... DB_MIGRATION_PASS=... npx sequelize-cli db:migrate
+   ```
+   - **Existing `MpesaIncomingPayments` Maintenance Gate (`MPESA_INCOMING_MIGRATION_MAINTENANCE`):**
+     If deploying onto an older database where `MpesaIncomingPayments` already existed with narrower columns or missing constraints, migration `20261121115645-create-mpesa-incoming-payments.js` fails closed before running `ALTER TABLE` so live traffic is not stalled by unexpected metadata locks. Quiesce writes during a maintenance window and set `MPESA_INCOMING_MIGRATION_MAINTENANCE=true` for that migration run, then reset it to `false`.
+   - **Clear Role Permission Cache in Redis (`permissions:org:*`):**
+     After any migration that backfills `RolePermissions` (such as `20261127090000-add-credit-report-view-permission.js`), clear cached role permissions in Redis so existing organizations see the new permissions immediately rather than waiting for the 1-hour (`CACHE_TTL = 3600s`) cache TTL to expire:
+     ```bash
+     redis-cli --scan --pattern "permissions:org:*" | xargs -r redis-cli del
+     ```
+3. **Grant Least-Privilege Runtime Permissions on New Tables (`npm run db:provision-accounts`):**
+   ```bash
+   cd backend
+   # Pass --no-write-env whenever .env / secrets are managed externally (CI/CD, Docker, Vault, cloud dashboards)
+   DB_ADMIN_USER=... DB_ADMIN_PASS=... DB_ACCOUNT_HOST=172.28.0.% npm run db:provision-accounts -- --no-write-env
+   ```
+   - Grants `SELECT, INSERT, UPDATE, DELETE` on all business tables (including any tables newly created by Step 2) and **only `SELECT, INSERT`** on `CustomerCreditLedgerEntries` (no `UPDATE` or `DELETE`).
+   - **Docker Production `DB_ACCOUNT_HOST` Guidance (Do NOT pin a single container IP):**
+     - In `docker-compose.prod.yml`, `backend`, `backend-migrate`, and `mysql` communicate over the `zana-internal-net` bridge network, where individual containers receive dynamic bridge IPs across rebuilds and restarts. Never pin `DB_ACCOUNT_HOST` to a single ephemeral container IP (such as `172.18.0.4`), and never open accounts to the global `'%'` wildcard.
+     - **Recommended Stable Value:** Assign an explicit IPAM subnet (e.g. `172.28.0.0/24`) to `zana-internal-net` and set `DB_ACCOUNT_HOST=172.28.0.%` (or `172.28.0.0/255.255.255.0`), or match your private bridge CIDR (e.g. `172.%.%.%` / `172.18.0.0/255.255.0.0`). This survives container recreations, covers both `backend` and `backend-migrate`, and works even when MySQL `skip-name-resolve` is enabled.
+   - **Idempotent Credential Behaviour:** Re-running `npm run db:provision-accounts` **preserves existing passwords** for existing MySQL users so live `.env` / secrets-manager credentials are not invalidated. Always pass `--no-write-env` (`PROVISION_NO_WRITE_ENV=true`) when environment variables are managed externally; pass `--rotate-passwords` (`ROTATE_DB_PASSWORDS=true`) only when intentionally rotating database passwords.
+4. **Deploy and Start Backend Application (`DB_USER` / `DB_PASS`):**
+   - Deploy and start the updated backend before publishing web or mobile OTA updates.
+   - On boot (`NODE_ENV=production`), `verifyRuntimeLedgerImmutabilityGrants` inspects `SHOW GRANTS FOR CURRENT_USER()` controlled by `CREDIT_LEDGER_GRANT_CHECK_MODE` (`'warn'` default in this release, or `'enforce'`):
+     - In **`warn`** mode (default), each violation (e.g., default `zana_app` Docker account still holding `ALL PRIVILEGES ON <DB_NAME>.*` before provisioning) is logged at `error` level on startup and boot continues so existing deployments are not broken unexpectedly.
+     - **Moving Production to `enforce`:**
+       1. Run `sequelize-cli db:migrate` (`DB_MIGRATION_USER`).
+       2. Clear `permissions:org:*` cache keys in Redis (or wait 1 hour for cache TTL expiry).
+       3. Run `npm run db:provision-accounts` (`DB_ADMIN_USER`) to strip schema-wide privileges and grant `SELECT, INSERT` only on `CustomerCreditLedgerEntries`.
+       4. Verify `SHOW GRANTS FOR '<runtime_user>'@'<host>'` shows no `*.*` or `<DB_NAME>.*` write grants and only `SELECT, INSERT` on `CustomerCreditLedgerEntries`.
+       5. Set `CREDIT_LEDGER_GRANT_CHECK_MODE=enforce` in production `.env` / environment and restart the backend so any future grant regression fails fast (`exit 1`).
+5. **Deploy Web Frontend and Mobile OTA Updates:**
+   - Publish web assets and mobile OTA bundles only after backend health checks pass.
+
+### Optional Second-Layer Database Triggers (`BEFORE UPDATE` / `BEFORE DELETE`)
+- **MySQL 8 Binlog Constraint:** When binary logging is enabled (`log_bin = ON`, default in MySQL 8) and `log_bin_trust_function_creators = OFF` (default), `CREATE TRIGGER` requires `SUPER` / `SYSTEM_VARIABLES_ADMIN` privileges, which `DB_MIGRATION_USER` intentionally does not hold (`ER_BINLOG_CREATE_ROUTINE_NEED_SUPER`). Triggers are therefore **not** embedded in standard `sequelize-cli` migrations.
+- **DBA Hardening Script (Optional Second Layer):** A DBA (`DB_ADMIN_USER`) can apply engine-level immutability triggers on `CustomerCreditLedgerEntries` (and `CustomerCreditPaymentAllocations`, which are also append-only in normal operation):
+  ```sql
+  DELIMITER $$
+  CREATE TRIGGER trg_forbid_credit_ledger_update
+  BEFORE UPDATE ON CustomerCreditLedgerEntries
+  FOR EACH ROW
+  BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CustomerCreditLedgerEntries is append-only; UPDATE is forbidden';
+  END$$
+
+  CREATE TRIGGER trg_forbid_credit_ledger_delete
+  BEFORE DELETE ON CustomerCreditLedgerEntries
+  FOR EACH ROW
+  BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CustomerCreditLedgerEntries is append-only; DELETE is forbidden';
+  END$$
+  DELIMITER ;
+  ```
+
+### Historical Receipt & Credit Note Migrations (Reference)
+The receipt/credit-note migrations executed in sequence:
 
 1. **`20261023000000-create-invoice-sequences-table.js`**
    - Creates the `InvoiceSequences` table.
@@ -37,8 +97,32 @@ The migrations executed in sequence:
 
 ## 2. Required Environment Variables
 
-### Backend (`backend/.env`)
-- `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`: Redis connection for distributed rate limiting (30 req/min/IP on `/api/public/receipts/:token`).
+### Backend (`backend/.env` / `.env.prod`)
+- `DB_ACCOUNT_HOST`: MySQL client host/subnet mask used by `npm run db:provision-accounts`. Set to `127.0.0.1` for local host deployments, or the internal Docker bridge subnet (e.g. `172.28.0.%` / `172.28.0.0/255.255.255.0` matching `zana-internal-net`) in production Docker Compose. Never pin a single ephemeral container IP or use `'%'`.
+- `DB_USER`, `DB_PASS`: Least-privilege runtime MySQL account (`SELECT, INSERT` only on `CustomerCreditLedgerEntries`).
+- `CREDIT_LEDGER_GRANT_CHECK_MODE`: `'warn'` (default in this release) or `'enforce'`. Set to `'enforce'` after running `npm run db:provision-accounts` so startup fails fast if `DB_USER` holds `UPDATE`/`DELETE` or schema-wide write grants.
+- `DB_MIGRATION_USER`, `DB_MIGRATION_PASS`: Schema migration MySQL account used by `backend-migrate` (`sequelize-cli db:migrate` under `NODE_ENV=production`).
+- `TEST_DB_NAME`, `TEST_DB_USER`, `TEST_DB_PASS`: Dedicated test database and credentials (never point tests at `DB_NAME`).
+- `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`: Redis connection for distributed rate limiting (`30 req/min/IP` on `/api/public/receipts/:token`, `1000 req/min/IP` valid-secret vs `60 req/min/IP` failed-auth on C2B webhooks).
+- **Safaricom Daraja C2B Webhook Security & Zero-Downtime Cutover:**
+  - `MPESA_C2B_WEBHOOK_SECRET`: Generate a 64-character hex secret (`openssl rand -hex 32`).
+  - `MPESA_C2B_BASE_URL` *(optional)*: Explicit HTTPS origin (e.g. `https://api.example.com`) used by `POST /api/c2b/register` (and `/api/mpesa/c2b/register`). If omitted, `POST /api/c2b/register` derives the base URL from `MPESA_CALLBACK_URL` (requiring one of those env vars and never falling back to `req.hostname`).
+  - `MPESA_C2B_IP_ALLOWLIST` *(optional)*: Comma-separated Safaricom Daraja callback egress IPs/CIDRs (e.g. `196.201.214.200,196.201.214.206,196.201.213.114,196.201.214.207,196.201.214.208,196.201.213.44,196.201.212.127/25`).
+  - `MPESA_C2B_VALID_RATE_LIMIT_PER_MIN`: Configurable per-IP limit for callbacks presenting a valid `MPESA_C2B_WEBHOOK_SECRET` (default `1000` req/min/IP so valid callbacks are never dropped).
+  - `MPESA_C2B_FAILED_AUTH_RATE_LIMIT_PER_MIN` / `MPESA_C2B_RATE_LIMIT_PER_MIN`: Strict per-IP limit for failed-auth / unauthenticated attempts (default `60` req/min/IP) in an isolated bucket so failed attempts never exhaust valid-callback quota.
+  - `MPESA_C2B_VERIFY_TRANSACTION_STATUS`: Defaults to `false`. Set to `true` (alongside `MPESA_INITIATOR_NAME`, `MPESA_SECURITY_CREDENTIAL`, `MPESA_TRANSACTION_STATUS_RESULT_URL`) to verify receipts via Daraja Transaction Status API before claim.
+  - **Safaricom Daraja C2B Callback URL Registration & Secret Rotation:**
+    - **Keyword Restriction (Avoid `"mpesa"` / `"safaricom"`):** Safaricom Daraja callback registration may reject URLs containing keywords such as `"mpesa"` or `"safaricom"`. Always register the `/api/c2b/...` endpoints mounted by the backend:
+      - `ValidationURL`: `https://<API_DOMAIN>/api/c2b/validation/<MPESA_C2B_WEBHOOK_SECRET>`
+      - `ConfirmationURL`: `https://<API_DOMAIN>/api/c2b/confirmation/<MPESA_C2B_WEBHOOK_SECRET>`
+    - **Using `POST /api/c2b/register` (or `POST /api/mpesa/c2b/register`):** This admin-only endpoint requires `MPESA_C2B_WEBHOOK_SECRET` (>= 32 chars) and `MPESA_C2B_BASE_URL` (or `MPESA_CALLBACK_URL`), never trusts `req.hostname`, and submits `/api/c2b/validation/<secret>` and `/api/c2b/confirmation/<secret>` (no `"mpesa"` in the callback path) to Daraja.
+    - **Single-Registration Constraint in Production Daraja:** Production Daraja may allow a `ValidationURL`/`ConfirmationURL` pair to be registered **only once per shortcode**; modifying it afterward can require **Safaricom support / Daraja portal intervention**. Preserve `MPESA_C2B_WEBHOOK_SECRET` stably in external secret management (do not regenerate it on routine deploys).
+    - **Zero-Downtime Legacy Cutover (from unauthenticated paths):**
+      1. Deploy backend with `MPESA_C2B_WEBHOOK_SECRET=<secret>`, `MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS=true`, and `MPESA_C2B_LEGACY_DEPRECATION_DATE=<YYYY-MM-DD>` (UTC cutoff) while Daraja points to `/api/c2b/validation/<secret>` and `/api/c2b/confirmation/<secret>`.
+      2. Confirm live C2B callbacks arrive on `/api/c2b/validation/<secret>` and `/api/c2b/confirmation/<secret>`, then set `MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS=false` (legacy paths also close automatically after `MPESA_C2B_LEGACY_DEPRECATION_DATE`).
+    - **Secret-Rotation Procedure (once locked on secret paths):**
+      1. Generate `<NEW_SECRET>` (`openssl rand -hex 32`) and schedule the `ValidationURL` / `ConfirmationURL` change in the Safaricom Daraja portal (or Safaricom support ticket) for the affected shortcode(s).
+      2. Because the backend validates against a single `MPESA_C2B_WEBHOOK_SECRET` value (`verifyC2bWebhookAuth`), coordinate the cutover window when Safaricom switches to `<NEW_SECRET>` — either switch `MPESA_C2B_WEBHOOK_SECRET=<NEW_SECRET>` and restart the backend in lockstep with Safaricom's update, or place a temporary reverse-proxy rewrite mapping `/api/c2b/(validation|confirmation)/<NEW_SECRET>` (or `<OLD_SECRET>`) during switchover before retiring the old secret.
   
 > [!NOTE]
 > **In-Memory Rate Limiter Caveat**: If Redis is temporarily unreachable or offline, the endpoint automatically fails closed using a local in-memory Map fallback enforcing 30 req/min/IP. In multi-instance or load-balanced environments with multiple Node.js worker processes, each worker enforces this limit independently while Redis is disconnected. Once Redis reconnects, rate tracking resumes globally across all cluster nodes.
@@ -161,3 +245,20 @@ npx sequelize-cli db:migrate:undo
 ### Rollback Caveats
 - If any sales were recorded using the new `receiptNumber` format, dropping the column will not destroy sales transactions (`id` and `invoiceNumber` remain preserved).
 - Offline queued transactions synced during deployment will have recorded `receiptNumber` mappings in their local IndexedDB. Reverting backend validation will fall back gracefully to invoice numbering.
+
+---
+
+## 6. Known Limitations (Customer Credit & Receivables Release)
+
+- **Role Permission Matrix vs. Frontend UI Controls:** Changes made in **Settings → Role Permissions** immediately update backend enforcement and invalidate the Redis permission cache, but the frontend currently renders controls based on the static default role list (`frontend/src/constants/roles.js`). Granting `credit.sale` to the `cashier` role therefore authorizes backend requests immediately, but does **not** enable the POS `Credit` button for cashiers until frontend permission hydration ships.
+- **Manager `/pos` Route:** Store managers do not have a `/pos` route by design; POS credit sales are rung up by administrators/org admins (or authorized POS roles once permission hydration ships).
+- **Deferred Credit Operations:** Bad-debt write-off (`credit.writeoff`), prepaid balance refund, and repayment reversal are **not** included in this release and will ship separately.
+
+---
+
+## 7. Ingress and Proxy (C2B Webhooks)
+
+- **Secret-Path Exposure in Access Logs:** The C2B webhook secret is carried in the request path (`/api/c2b/validation/<secret>` and `/api/c2b/confirmation/<secret>`). Reverse proxies, CDNs, and load balancers (Nginx, Cloudflare, Render, ALB, etc.) log request paths by default — restrict access to ingress/CDN access logs and configure path redaction for `/api/c2b/(validation|confirmation)/.*` where supported.
+- **`trust proxy` & Real Client IP (`MPESA_C2B_IP_ALLOWLIST`):** Configure Express `trust proxy` (`TRUST_PROXY` hop count, default `1`) to match the exact number of trusted proxies/CDNs in front of the backend. If misconfigured, `MPESA_C2B_IP_ALLOWLIST` and C2B rate limiters will either see the proxy's internal IP (blocking legitimate callbacks) or trust spoofable `X-Forwarded-For` headers.
+- **Safaricom Egress IPs (Do Not Invent a List):** Always obtain the authoritative Safaricom Daraja callback egress IPs/CIDRs directly from Safaricom's official documentation, Daraja portal, or support for your target environment before setting `MPESA_C2B_IP_ALLOWLIST`. Do not hardcode or guess an unverified IP list.
+- **Sandbox vs. Production URL Registration:** Daraja **sandbox** permits re-registering `ValidationURL` and `ConfirmationURL` repeatedly on test shortcodes, making it safe to test legacy and secret paths in sequence. Daraja **production** may allow only a **single registration per live shortcode**, where subsequent changes require Safaricom portal/support intervention — verify the exact HTTPS secret URLs in sandbox first and keep `MPESA_C2B_WEBHOOK_SECRET` stable across production deploys.

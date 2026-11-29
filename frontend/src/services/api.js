@@ -494,6 +494,32 @@ export const customersAPI = {
     api.put(`/api/customers/${id}/loyalty-points`, { points, reason }),
   getStatistics: (params) =>
     api.get('/api/customers/statistics', { params }),
+  getCreditAccount: (id, config) =>
+    api.get(`/api/customers/${id}/credit-account`, config),
+  initializeCreditAccount: (id, payload = {}) =>
+    api.post(`/api/customers/${id}/credit-account`, payload),
+  updateCreditTerms: (id, payload) =>
+    api.patch(`/api/customers/${id}/credit-account/terms`, payload),
+  getCreditSales: (id, params, config) =>
+    api.get(`/api/customers/${id}/credit-account/sales`, { params, ...config }),
+  getCreditStatement: (id, params, config) =>
+    api.get(`/api/customers/${id}/credit-account/statement`, { params, ...config }),
+  getReceivablesOverview: (params, config) =>
+    api.get('/api/customers/credit/overview', { params, ...config }),
+  getReceivablesAgeing: (params, config) =>
+    api.get('/api/customers/credit/ageing', { params, ...config }),
+  recordCreditRepayment: (id, payload, idempotencyKey) =>
+    api.post(`/api/customers/${id}/credit-account/repayments`, payload, {
+      headers: { 'Idempotency-Key': idempotencyKey }
+    }),
+  lookupMpesaCreditRepayment: (id, transactionId, config) =>
+    api.get(`/api/customers/${id}/credit-account/repayments/mpesa/${encodeURIComponent(transactionId)}`, config),
+  claimMpesaCreditRepayment: (id, transactionId, payload = {}) =>
+    api.post(`/api/customers/${id}/credit-account/repayments/mpesa/${encodeURIComponent(transactionId)}/claim`, payload),
+  getCreditRepayments: (id, params, config) =>
+    api.get(`/api/customers/${id}/credit-account/repayments`, { params, ...config }),
+  allocateCreditRepayment: (id, paymentId, payload = {}) =>
+    api.post(`/api/customers/${id}/credit-account/repayments/${paymentId}/allocate`, payload),
 };
 
 // Sales API

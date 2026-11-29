@@ -125,7 +125,7 @@ const validateSale = [
   // Payment fields validation  
   body('paymentMethod')
     .optional()
-    .isIn(['cash', 'card', 'mobile', 'mobile_money', 'check', 'store_credit'])
+    .isIn(['cash', 'card', 'mobile', 'mobile_money', 'check', 'store_credit', 'credit'])
     .withMessage('Invalid payment method'),
   body('paymentAmount')
     .optional()
@@ -333,6 +333,39 @@ router.get('/:id',
     }
   }),
   saleController.getSaleById
+);
+
+// Guard against offline-originated non-cash or split-payment sales
+const enforceOfflineCashOnly = (req, res, next) => {
+  if (req.isOfflineSync) {
+    const rawMethod = req.body?.paymentMethod;
+    const paymentMethod = typeof rawMethod === 'string' ? rawMethod.trim().toLowerCase() : null;
+    const payments = req.body?.payments;
+
+    const isSingleCash = paymentMethod === 'cash' && (!payments || (Array.isArray(payments) && payments.length === 0));
+
+    if (!isSingleCash) {
+      return res.status(400).json({
+        error: 'Offline synchronization only supports cash sales. Non-cash and split payments are forbidden.',
+        code: 'OFFLINE_PAYMENT_METHOD_UNSUPPORTED'
+      });
+    }
+
+    req.body.paymentMethod = 'cash';
+  }
+  next();
+};
+
+// Synchronize queued offline sales - Cashiers can only sync sales for their shop
+router.post('/sync',
+  (req, res, next) => {
+    req.isOfflineSync = true;
+    next();
+  },
+  authorize({ permission: 'create_sales', shopScope: 'current' }),
+  enforceOfflineCashOnly,
+  validateSale,
+  saleController.createSale
 );
 
 // Create new sale - Cashiers can only create sales for their shop

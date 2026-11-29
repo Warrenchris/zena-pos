@@ -390,7 +390,7 @@ describe('Gate 3F: Reports, Analytics, Dashboard & Derived Data Authorization Ve
       total: 5000,
       paymentAmount: 5000,
       paymentMethod: 'cash',
-      paymentStatus: 'paid',
+      paymentStatus: 'completed',
       saleStatus: 'completed'
     });
 
@@ -413,7 +413,7 @@ describe('Gate 3F: Reports, Analytics, Dashboard & Derived Data Authorization Ve
       total: 10000,
       paymentAmount: 10000,
       paymentMethod: 'mpesa',
-      paymentStatus: 'paid',
+      paymentStatus: 'completed',
       saleStatus: 'completed'
     });
 
@@ -435,7 +435,7 @@ describe('Gate 3F: Reports, Analytics, Dashboard & Derived Data Authorization Ve
       total: 15000,
       paymentAmount: 15000,
       paymentMethod: 'cash',
-      paymentStatus: 'paid',
+      paymentStatus: 'completed',
       saleStatus: 'completed'
     });
 

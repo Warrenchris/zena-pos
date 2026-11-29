@@ -18,7 +18,13 @@ const SalePayment = require('../models/SalePayment');
 const SystemSettings = require('../models/SystemSettings');
 const Inventory = require('../models/Inventory');
 const StockMovement = require('../models/StockMovement');
-const { Shop } = require('../models');
+const {
+  Shop,
+  CustomerCreditAccount,
+  CustomerCreditLedgerEntry,
+  CustomerCreditPayment,
+  CustomerCreditPaymentAllocation
+} = require('../models');
 const RefundIdempotency = require('../models/RefundIdempotency');
 const logger = require('../utils/logger');
 const { parseDate } = require('../utils/dateUtils');
@@ -27,6 +33,7 @@ const { discountRequiresApproval, verifyDiscountApprovalIfNeeded } = require('..
 const { invalidateAnalyticsCache } = require('../utils/analyticsCache');
 const { invalidateShopProductCache } = require('../services/productCache');
 const { invalidateShopInsightsCache } = require('../services/insightsCacheService');
+const CustomerCreditService = require('../services/CustomerCreditService');
 const {
   normalizeIdempotencyKey,
   generateSaleFingerprint,
@@ -36,10 +43,46 @@ const {
 } = require('../utils/idempotencyUtils');
 const { isIntegerId } = require('../utils/idKind');
 const { REALIZED_SALE_FILTER, withSaleFilter } = require('../constants/saleFilters');
+const { summarizeSalesAndCredit, fetchCreditRepayments } = require('../utils/salesCashCreditSummary');
 const { generateNextInvoiceNumber } = require('../utils/invoiceSequence');
 const { aggregateAndLockInventory, decrementAggregatedInventory } = require('../utils/inventoryHelpers');
 
 const round2 = (num) => Math.round((parseFloat(num || 0) + Number.EPSILON) * 100) / 100;
+
+// Helper to classify retryable MySQL concurrency errors (1213 deadlock & 1205 timeout)
+// Explicitly excludes duplicate-key collisions (handled via idempotency recovery, never retried)
+const isRetryableConcurrencyError = (err) => {
+  if (!err) return false;
+  if (isIdempotencyUniqueError(err)) return false;
+
+  const code = err.code || err.original?.code || err.parent?.code;
+  const errno = err.errno || err.original?.errno || err.parent?.errno;
+  const sqlState = err.sqlState || err.original?.sqlState || err.parent?.sqlState;
+
+  if (code === 'ER_LOCK_DEADLOCK' || errno === 1213 || sqlState === '40001') return true;
+  if (code === 'ER_LOCK_WAIT_TIMEOUT' || errno === 1205) return true;
+  if (err.name === 'SequelizeTimeoutError' || err.name === 'SequelizeConnectionTimedOutError') return true;
+
+  return false;
+};
+
+// Bounded retry wrapper for checkout-owned transactions
+const executeWithBoundedRetry = async (fn, maxAttempts = 3) => {
+  let attempt = 0;
+  while (attempt < maxAttempts) {
+    attempt += 1;
+    try {
+      return await sequelize.transaction(fn);
+    } catch (err) {
+      if (attempt < maxAttempts && isRetryableConcurrencyError(err)) {
+        const backoffMs = Math.min(50 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 50), 500);
+        await new Promise(resolve => setTimeout(resolve, backoffMs));
+        continue;
+      }
+      throw err;
+    }
+  }
+};
 
 const fetchCompleteSaleByIdempotencyKey = async (idempotencyKey, shopId) => {
   return Sale.findOne({
@@ -131,7 +174,453 @@ exports.getAllSales = async (req, res) => {
   }
 };
 
-const reverseSaleFinancialsIfNeeded = async (sale, processedRefunds, reqUser, shopId, resolvedOrgId, t) => {
+const centsToCurrency = (cents) => CustomerCreditService.toCurrency(cents);
+const amountToCents = (val, label = 'Amount') => CustomerCreditService.parseMonetaryToCents(val, label);
+
+const createDomainError = (message, statusCode = 400, code = null, details = null) => {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  if (code) err.code = code;
+  if (details) err.details = details;
+  return err;
+};
+
+const resolveAuthorizedScope = async (req, transaction = null) => {
+  const authzOrgId = req?.authz?.tenant?.organizationId;
+  const authzShopId = req?.authz?.scope?.activeShopId;
+
+  const shopId = authzShopId || req?.shopId || req?.user?.shopId || null;
+  let organizationId = authzOrgId || req?.organizationId || req?.user?.organizationId || null;
+
+  if (!organizationId && shopId) {
+    const shop = await Shop.findByPk(shopId, {
+      attributes: ['organizationId'],
+      ...(transaction ? { transaction } : {})
+    });
+    organizationId = shop?.organizationId || null;
+  }
+
+  return {
+    shopId: shopId !== null && shopId !== undefined ? Number(shopId) : null,
+    organizationId: organizationId !== null && organizationId !== undefined ? Number(organizationId) : null
+  };
+};
+
+const hasCreditSaleMarkers = (sale) => {
+  if (!sale) return false;
+  const pm = String(sale.paymentMethod || '').trim().toLowerCase();
+  if (pm === 'credit') return true;
+  if (sale.creditApprovedBy !== null && sale.creditApprovedBy !== undefined && String(sale.creditApprovedBy).trim() !== '') {
+    return true;
+  }
+  if (['unpaid', 'partially_paid'].includes(String(sale.paymentStatus || '').trim().toLowerCase())) {
+    return true;
+  }
+  if (sale.amountDue !== null && sale.amountDue !== undefined && Number(sale.amountDue) > 0) {
+    return true;
+  }
+  if (pm === 'split' && Array.isArray(sale.metadata?.splitPaymentBreakdown)) {
+    if (sale.metadata.splitPaymentBreakdown.some((leg) => String(leg?.paymentMethod || '').trim().toLowerCase() === 'credit')) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const detectCreditBackedSale = async (sale, transaction = null) => {
+  if (!sale) return false;
+  if (hasCreditSaleMarkers(sale)) return true;
+  if (!sale.id || !sale.customerId) return false;
+  const ledgerCount = await CustomerCreditLedgerEntry.count({
+    where: { saleId: sale.id, entryType: 'CREDIT_SALE' },
+    ...(transaction ? { transaction } : {})
+  });
+  return ledgerCount > 0;
+};
+
+const mapRealMethodInfo = (rawMethod) => {
+  const m = String(rawMethod || '').trim().toLowerCase();
+  if (m === 'cash') {
+    return {
+      rawMethod: 'cash',
+      salePaymentMethod: 'cash',
+      refundEnumMethod: 'cash',
+      manualPayoutRequired: false
+    };
+  }
+  if (m === 'card' || m === 'bank') {
+    return {
+      rawMethod: 'card',
+      salePaymentMethod: 'card',
+      refundEnumMethod: 'card',
+      manualPayoutRequired: true
+    };
+  }
+  if (m === 'mpesa') {
+    return {
+      rawMethod: 'mpesa',
+      salePaymentMethod: 'mpesa',
+      refundEnumMethod: 'mobile_money',
+      manualPayoutRequired: true
+    };
+  }
+  if (m === 'mobile' || m === 'mobile_money') {
+    return {
+      rawMethod: 'mobile_money',
+      salePaymentMethod: 'mobile_money',
+      refundEnumMethod: 'mobile_money',
+      manualPayoutRequired: true
+    };
+  }
+  if (m === 'store_credit') {
+    return {
+      rawMethod: 'store_credit',
+      salePaymentMethod: 'store_credit',
+      refundEnumMethod: 'store_credit',
+      manualPayoutRequired: false
+    };
+  }
+  throw createDomainError(
+    `Unsupported or non-real payment method '${rawMethod}' encountered while reversing paid funds. Fallback to cash is forbidden.`,
+    409,
+    'INVALID_REAL_REFUND_METHOD'
+  );
+};
+
+/**
+ * Deterministic LIFO funding planner for Part 2 (genuinely paid money) on
+ * credit and credit-split sales:
+ *   1. Allocated repayments ordered by payment.paidAt DESC, allocation.createdAt DESC, allocation.id DESC
+ *   2. Initial real SalePayment checkout legs ordered by paidAt DESC, id DESC
+ *
+ * Tracks already-reversed cents per (sale, source) so no source can ever be
+ * refunded more than once or above its paid/allocated amount.
+ */
+const collectAndPlanRealPaymentReversals = async ({
+  sale,
+  shopId,
+  organizationId,
+  allocations = [],
+  part2Cents,
+  transaction
+}) => {
+  const allSalePayments = await SalePayment.findAll({
+    where: { saleId: sale.id, shopId },
+    order: [['id', 'ASC']],
+    lock: transaction.LOCK.UPDATE,
+    transaction
+  });
+
+  const paymentIds = [...new Set(
+    allocations
+      .map((a) => Number(a.paymentId))
+      .filter((id) => Number.isSafeInteger(id) && id > 0)
+  )].sort((a, b) => a - b);
+
+  const lockedCreditPayments = paymentIds.length > 0
+    ? await CustomerCreditPayment.findAll({
+      where: { id: { [Op.in]: paymentIds }, organizationId },
+      order: [['id', 'ASC']],
+      lock: transaction.LOCK.UPDATE,
+      transaction
+    })
+    : [];
+  const creditPaymentById = new Map(lockedCreditPayments.map((p) => [Number(p.id), p]));
+
+  for (const alloc of allocations) {
+    const cp = creditPaymentById.get(Number(alloc.paymentId));
+    if (!cp || cp.status !== 'completed') {
+      throw createDomainError(
+        `Originating credit repayment ${alloc.paymentId} for allocation ${alloc.id} is missing or not completed.`,
+        409,
+        'CREDIT_LEDGER_SALE_DISCREPANCY'
+      );
+    }
+  }
+
+  const reversedByAllocId = new Map();
+  const reversedBySalePaymentId = new Map();
+  const unattributedBySaleMethod = new Map();
+
+  for (const sp of allSalePayments) {
+    if (sp.status !== 'completed') continue;
+    const spCents = amountToCents(sp.amount, 'SalePayment amount');
+    if (spCents >= 0) continue;
+
+    const absCents = Number.isSafeInteger(sp.metadata?.reversedCents)
+      ? sp.metadata.reversedCents
+      : Math.abs(spCents);
+    const srcAllocId = sp.metadata?.sourceAllocationId ? Number(sp.metadata.sourceAllocationId) : null;
+    const srcSpId = sp.metadata?.sourceSalePaymentId ? Number(sp.metadata.sourceSalePaymentId) : null;
+
+    if (srcAllocId) {
+      reversedByAllocId.set(srcAllocId, (reversedByAllocId.get(srcAllocId) || 0) + absCents);
+    } else if (srcSpId) {
+      reversedBySalePaymentId.set(srcSpId, (reversedBySalePaymentId.get(srcSpId) || 0) + absCents);
+    } else {
+      const mKey = String(sp.paymentMethod || '').trim().toLowerCase();
+      if (mKey && mKey !== 'credit') {
+        unattributedBySaleMethod.set(mKey, (unattributedBySaleMethod.get(mKey) || 0) + absCents);
+      }
+    }
+  }
+
+  // Cross-check originating CustomerCreditPayment.metadata.refundReversals
+  for (const alloc of allocations) {
+    const cp = creditPaymentById.get(Number(alloc.paymentId));
+    const revList = Array.isArray(cp?.metadata?.refundReversals) ? cp.metadata.refundReversals : [];
+    const metaReversedCents = revList
+      .filter((r) => Number(r.saleId) === Number(sale.id) && Number(r.allocationId) === Number(alloc.id))
+      .reduce((sum, r) => sum + (
+        Number.isSafeInteger(r.refundedAmountCents)
+          ? r.refundedAmountCents
+          : amountToCents(r.refundedAmount ?? r.amount ?? 0, 'Recorded payment refund reversal')
+      ), 0);
+    const spRecorded = reversedByAllocId.get(Number(alloc.id)) || 0;
+    if (metaReversedCents > spRecorded) {
+      reversedByAllocId.set(Number(alloc.id), metaReversedCents);
+    }
+  }
+
+  const allocationSources = [...allocations]
+    .map((alloc) => {
+      const cp = creditPaymentById.get(Number(alloc.paymentId));
+      const methodInfo = mapRealMethodInfo(cp.paymentMethod);
+      const capacityCents = amountToCents(alloc.allocatedAmount, 'Allocation amount');
+      const alreadyReversedCents = reversedByAllocId.get(Number(alloc.id)) || 0;
+      const availableCents = Math.max(0, capacityCents - alreadyReversedCents);
+      const paidAtMs = cp.paidAt ? new Date(cp.paidAt).getTime() : 0;
+      const allocCreatedMs = alloc.createdAt ? new Date(alloc.createdAt).getTime() : 0;
+      return {
+        sourceType: 'credit_payment_allocation',
+        sourceKey: `alloc_${alloc.id}`,
+        allocationId: Number(alloc.id),
+        paymentId: Number(cp.id),
+        salePaymentId: null,
+        paymentRecord: cp,
+        gatewayRef: cp.paymentMethod === 'mpesa' ? (cp.paymentReference || null) : null,
+        methodInfo,
+        capacityCents,
+        alreadyReversedCents,
+        availableCents,
+        paidAtMs: Number.isFinite(paidAtMs) ? paidAtMs : 0,
+        createdMs: Number.isFinite(allocCreatedMs) ? allocCreatedMs : 0,
+        sortId: Number(alloc.id)
+      };
+    })
+    .sort((a, b) => (b.paidAtMs - a.paidAtMs) || (b.createdMs - a.createdMs) || (b.sortId - a.sortId));
+
+  const salePaymentSources = allSalePayments
+    .filter((sp) => {
+      if (sp.status !== 'completed') return false;
+      const c = amountToCents(sp.amount, 'SalePayment amount');
+      if (c <= 0) return false;
+      return String(sp.paymentMethod || '').trim().toLowerCase() !== 'credit';
+    })
+    .map((sp) => {
+      const methodInfo = mapRealMethodInfo(sp.paymentMethod);
+      const capacityCents = amountToCents(sp.amount, 'SalePayment amount');
+      const alreadyReversedCents = reversedBySalePaymentId.get(Number(sp.id)) || 0;
+      const availableCents = Math.max(0, capacityCents - alreadyReversedCents);
+      const paidAtMs = sp.paidAt
+        ? new Date(sp.paidAt).getTime()
+        : (sp.createdAt ? new Date(sp.createdAt).getTime() : 0);
+      return {
+        sourceType: 'sale_payment',
+        sourceKey: `sp_${sp.id}`,
+        allocationId: null,
+        paymentId: null,
+        salePaymentId: Number(sp.id),
+        paymentRecord: null,
+        gatewayRef: sp.gatewayRef || sp.paymentReference || null,
+        methodInfo,
+        capacityCents,
+        alreadyReversedCents,
+        availableCents,
+        paidAtMs: Number.isFinite(paidAtMs) ? paidAtMs : 0,
+        sortId: Number(sp.id)
+      };
+    })
+    .sort((a, b) => (b.paidAtMs - a.paidAtMs) || (b.sortId - a.sortId));
+
+  const sources = [...allocationSources, ...salePaymentSources];
+
+  // Deduct any legacy unattributed negative SalePayment rows conservatively
+  for (const [mKey, unattrCents] of unattributedBySaleMethod.entries()) {
+    let rem = unattrCents;
+    for (const src of sources) {
+      if (rem <= 0) break;
+      if (src.methodInfo.salePaymentMethod === mKey || src.methodInfo.rawMethod === mKey) {
+        const deduct = Math.min(rem, src.availableCents);
+        src.availableCents -= deduct;
+        rem -= deduct;
+      }
+    }
+    for (const src of sources) {
+      if (rem <= 0) break;
+      const deduct = Math.min(rem, src.availableCents);
+      src.availableCents -= deduct;
+      rem -= deduct;
+    }
+  }
+
+  const totalAvailableRealCents = sources.reduce((sum, s) => sum + s.availableCents, 0);
+  const saleAmountPaidCents = amountToCents(sale.amountPaid ?? 0, 'Sale amountPaid');
+  const effectivePaidCeilingCents = Math.min(totalAvailableRealCents, saleAmountPaidCents);
+
+  if (part2Cents > effectivePaidCeilingCents) {
+    throw createDomainError(
+      `Refund real-money portion (${centsToCurrency(part2Cents).toFixed(2)}) exceeds amount actually paid and refundable (${centsToCurrency(effectivePaidCeilingCents).toFixed(2)}).`,
+      409,
+      'REFUND_EXCEEDS_PAID_AMOUNT',
+      {
+        requestedRealRefund: centsToCurrency(part2Cents),
+        refundablePaidAmount: centsToCurrency(effectivePaidCeilingCents),
+        saleAmountPaid: centsToCurrency(saleAmountPaidCents),
+        sourceAvailableAmount: centsToCurrency(totalAvailableRealCents)
+      }
+    );
+  }
+
+  let remainingPart2Cents = part2Cents;
+  const draws = [];
+  for (const src of sources) {
+    if (remainingPart2Cents <= 0) break;
+    if (src.availableCents <= 0) continue;
+    const drawCents = Math.min(remainingPart2Cents, src.availableCents);
+    draws.push({
+      ...src,
+      drawCents
+    });
+    remainingPart2Cents -= drawCents;
+  }
+
+  if (remainingPart2Cents > 0) {
+    throw createDomainError(
+      'Unable to fund real-money refund portion from verified payment sources.',
+      409,
+      'REFUND_EXCEEDS_PAID_AMOUNT'
+    );
+  }
+
+  return {
+    allSalePayments,
+    sources,
+    draws,
+    totalAvailableRealCents,
+    saleAmountPaidCents
+  };
+};
+
+const executeRealPaymentDraws = async ({
+  draws,
+  sale,
+  shopId,
+  processedBy,
+  refundedBy,
+  managerApprovalId = null,
+  creditNoteNumber = null,
+  refundIds = [],
+  isCancellation = false,
+  transaction
+}) => {
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const dirtyPayments = new Map();
+  const createdReversalPayments = [];
+
+  for (const draw of draws) {
+    if (draw.drawCents <= 0) continue;
+
+    const refSuffix = creditNoteNumber || (refundIds.length > 0 ? `RF${refundIds.join('_')}` : `${now.getTime()}`);
+    const paymentRef = isCancellation
+      ? `CANCEL-${sale.invoiceNumber || sale.id}-${draw.sourceKey}`
+      : `REFUND-${sale.id}-${refSuffix}-${draw.sourceKey}`;
+
+    const negPayment = await SalePayment.create({
+      saleId: sale.id,
+      shopId,
+      amount: centsToCurrency(-draw.drawCents),
+      paymentMethod: draw.methodInfo.salePaymentMethod,
+      gatewayRef: draw.gatewayRef || null,
+      paymentReference: String(paymentRef).slice(0, 255),
+      paymentProvider: draw.methodInfo.manualPayoutRequired
+        ? 'Manual Payout Required'
+        : (isCancellation ? 'System Cancellation Reversal' : 'System Refund Reversal'),
+      status: 'completed',
+      processedBy,
+      paidAt: now,
+      metadata: {
+        isRefundReversal: !isCancellation,
+        isCancelReversal: Boolean(isCancellation),
+        sourceType: draw.sourceType,
+        sourceKey: draw.sourceKey,
+        sourceSalePaymentId: draw.sourceType === 'sale_payment' ? draw.salePaymentId : null,
+        sourceCreditPaymentId: draw.sourceType === 'credit_payment_allocation' ? draw.paymentId : null,
+        sourceAllocationId: draw.sourceType === 'credit_payment_allocation' ? draw.allocationId : null,
+        reversedCents: draw.drawCents,
+        manualPayoutRequired: draw.methodInfo.manualPayoutRequired,
+        ...(draw.methodInfo.manualPayoutRequired ? {
+          manualPayoutMethod: draw.methodInfo.rawMethod,
+          manualPayoutAmountCents: draw.drawCents,
+          manualPayoutAmount: centsToCurrency(draw.drawCents),
+          manualPayoutStatus: 'pending'
+        } : {}),
+        refundedBy: String(refundedBy || ''),
+        ...(isCancellation ? { cancelledBy: String(refundedBy || '') } : {}),
+        managerApprovalId: managerApprovalId || null,
+        creditNoteNumber: creditNoteNumber || null,
+        refundIds
+      }
+    }, { transaction });
+
+    createdReversalPayments.push(negPayment);
+
+    if (draw.sourceType === 'credit_payment_allocation' && draw.paymentRecord) {
+      const cp = draw.paymentRecord;
+      const prevMeta = cp.metadata || {};
+      const prevReversals = Array.isArray(prevMeta.refundReversals) ? [...prevMeta.refundReversals] : [];
+      const prevTotalCents = Number.isSafeInteger(prevMeta.totalRefundedFromPaymentCents)
+        ? prevMeta.totalRefundedFromPaymentCents
+        : prevReversals.reduce((sum, r) => sum + (
+          Number.isSafeInteger(r.refundedAmountCents)
+            ? r.refundedAmountCents
+            : amountToCents(r.refundedAmount ?? r.amount ?? 0, 'Previous payment refund reversal')
+        ), 0);
+      const nextTotalCents = prevTotalCents + draw.drawCents;
+
+      prevReversals.push({
+        saleId: sale.id,
+        invoiceNumber: sale.invoiceNumber || null,
+        allocationId: draw.allocationId,
+        refundIds,
+        creditNoteNumber: creditNoteNumber || null,
+        reversalType: isCancellation ? 'sale_cancellation' : 'sale_refund',
+        refundedAmountCents: draw.drawCents,
+        refundedAmount: centsToCurrency(draw.drawCents),
+        paymentMethod: draw.methodInfo.rawMethod,
+        manualPayoutRequired: draw.methodInfo.manualPayoutRequired,
+        refundedAt: nowIso
+      });
+
+      cp.metadata = {
+        ...prevMeta,
+        refundReversals: prevReversals,
+        totalRefundedFromPaymentCents: nextTotalCents,
+        totalRefundedFromPayment: centsToCurrency(nextTotalCents)
+      };
+      dirtyPayments.set(Number(cp.id), cp);
+    }
+  }
+
+  for (const cp of dirtyPayments.values()) {
+    await cp.save({ transaction });
+  }
+
+  return createdReversalPayments;
+};
+
+const reverseSaleFinancialsIfNeeded = async (sale, processedRefunds, reqUser, shopId, resolvedOrgId, t, preLockedCreditAccount = null) => {
   if (
     sale.saleStatus === 'cancelled' ||
     sale.status === 'cancelled' ||
@@ -143,20 +632,172 @@ const reverseSaleFinancialsIfNeeded = async (sale, processedRefunds, reqUser, sh
     return;
   }
 
-  const isUnfulfilledStatus =
-    ['pending', 'confirmed', 'processing'].includes(sale.saleStatus) ||
-    sale.status === 'pending' ||
-    sale.fulfillmentStatus === 'failed';
+  const isCreditBacked = Boolean(preLockedCreditAccount) || await detectCreditBackedSale(sale, t);
 
-  if (isUnfulfilledStatus && sale.paymentStatus !== 'completed') {
+  if (!isCreditBacked) {
+    const isUnfulfilledStatus =
+      ['pending', 'confirmed', 'processing'].includes(sale.saleStatus) ||
+      sale.status === 'pending' ||
+      sale.fulfillmentStatus === 'failed';
+
+    if (isUnfulfilledStatus && sale.paymentStatus !== 'completed') {
+      return;
+    }
+
+    const saleTotal = round2(Math.max(0, parseFloat(sale.total || 0)));
+    if (saleTotal <= 0) {
+      return;
+    }
+
+    const refundsList = Array.isArray(processedRefunds)
+      ? processedRefunds
+      : await SaleRefund.findAll({
+          where: { saleId: sale.id, status: 'processed' },
+          lock: t.LOCK.UPDATE,
+          transaction: t
+        });
+
+    const alreadyRefundedAmount = round2(
+      refundsList.reduce((sum, sr) => sum + parseFloat(sr.amount || 0), 0)
+    );
+
+    const existingPayments = await SalePayment.findAll({
+      where: { saleId: sale.id, shopId },
+      lock: t.LOCK.UPDATE,
+      transaction: t
+    });
+
+    const alreadyCancelReversedAmount = round2(
+      existingPayments
+        .filter(p => p.metadata?.isCancelReversal === true || String(p.paymentReference || '').startsWith('CANCEL-'))
+        .reduce((sum, p) => sum + Math.abs(parseFloat(p.amount || 0)), 0)
+    );
+
+    const remainingAmountToReverse = round2(
+      Math.max(0, saleTotal - alreadyRefundedAmount - alreadyCancelReversedAmount)
+    );
+
+    if (remainingAmountToReverse <= 0) {
+      return;
+    }
+
+    const paymentMethod = (sale.paymentMethod === 'mobile' || sale.paymentMethod === 'mobile_money')
+      ? 'mobile_money'
+      : (sale.paymentMethod || 'cash');
+
+    const rawPerformerId = String(reqUser?.id || '');
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawPerformerId);
+    const processedBy = (reqUser?.isEmployee && isUuid) ? rawPerformerId : null;
+
+    await SalePayment.create({
+      saleId: sale.id,
+      shopId,
+      amount: -remainingAmountToReverse,
+      paymentMethod,
+      paymentReference: `CANCEL-${sale.invoiceNumber || sale.id}`,
+      paymentProvider: 'System Cancellation Reversal',
+      status: 'completed',
+      processedBy,
+      paidAt: new Date(),
+      metadata: {
+        isCancelReversal: true,
+        cancelledBy: rawPerformerId
+      }
+    }, { transaction: t });
+
+    if (sale.customerId) {
+      const customerWhere = resolvedOrgId
+        ? { id: sale.customerId, [Op.or]: [{ organizationId: resolvedOrgId }, { shopId }] }
+        : { id: sale.customerId };
+
+      const customerRecord = await Customer.findOne({
+        where: customerWhere,
+        lock: t.LOCK.UPDATE,
+        transaction: t
+      });
+
+      if (customerRecord) {
+        const refundPaymentReversals = existingPayments.filter(p => p.metadata?.isRefundReversal === true);
+        const pointsDeductedByPaymentRows = refundPaymentReversals.reduce(
+          (sum, p) => sum + Math.floor(Math.abs(parseFloat(p.amount || 0))),
+          0
+        );
+        const alreadyDeductedPoints =
+          Math.max(pointsDeductedByPaymentRows, Math.floor(alreadyRefundedAmount)) +
+          Math.floor(alreadyCancelReversedAmount);
+        const pointsToReverse = Math.max(0, Math.floor(saleTotal) - alreadyDeductedPoints);
+
+        const newTotalPurchases = round2(
+          Math.max(0, parseFloat(customerRecord.totalPurchases || 0) - remainingAmountToReverse)
+        );
+        const newLoyaltyPoints = Math.max(
+          0,
+          (parseInt(customerRecord.loyaltyPoints || 0, 10) || 0) - pointsToReverse
+        );
+
+        await customerRecord.update({
+          totalPurchases: newTotalPurchases,
+          loyaltyPoints: newLoyaltyPoints
+        }, { transaction: t });
+      }
+    }
     return;
   }
 
-  const saleTotal = round2(Math.max(0, parseFloat(sale.total || 0)));
-  if (saleTotal <= 0) {
-    return;
+  // Credit-backed / split-credit sale cancellation financial reversal (D1)
+  if (!resolvedOrgId) {
+    throw createDomainError(
+      'Organization context is required to cancel a credit-backed sale.',
+      403,
+      'AUTHZ_CONTEXT_REQUIRED'
+    );
+  }
+  if (!sale.customerId) {
+    throw createDomainError(
+      'Credit-backed sale is missing customer attribution; cancellation refused.',
+      409,
+      'CREDIT_LEDGER_SALE_DISCREPANCY'
+    );
   }
 
+  const lockedAccount = preLockedCreditAccount || await CustomerCreditAccount.findOne({
+    where: { customerId: sale.customerId, organizationId: resolvedOrgId },
+    lock: t.LOCK.UPDATE,
+    transaction: t
+  });
+  if (!lockedAccount) {
+    throw createDomainError(
+      'Credit account not found for credit-backed sale; cancellation refused.',
+      409,
+      'CREDIT_LEDGER_ENTRY_MISSING'
+    );
+  }
+  if (
+    Number(sale.customerId) !== Number(lockedAccount.customerId) ||
+    Number(lockedAccount.organizationId) !== Number(resolvedOrgId)
+  ) {
+    throw createDomainError(
+      'Concurrent customer or organization modification detected during cancellation.',
+      409,
+      'CONCURRENT_MODIFICATION_DETECTED'
+    );
+  }
+
+  const consistency = await CustomerCreditService.verifySaleCreditLedgerConsistency({
+    sale,
+    account: lockedAccount,
+    organizationId: resolvedOrgId,
+    transaction: t
+  });
+
+  await CustomerCreditService.assertNoBlockingUnallocatedRepayments({
+    account: lockedAccount,
+    organizationId: resolvedOrgId,
+    hasOpenSaleAmountDue: consistency.saleAmountDueCents > 0,
+    transaction: t
+  });
+
+  const saleTotalCents = amountToCents(sale.total || 0, 'Sale total');
   const refundsList = Array.isArray(processedRefunds)
     ? processedRefunds
     : await SaleRefund.findAll({
@@ -165,78 +806,111 @@ const reverseSaleFinancialsIfNeeded = async (sale, processedRefunds, reqUser, sh
         transaction: t
       });
 
-  const alreadyRefundedAmount = round2(
-    refundsList.reduce((sum, sr) => sum + parseFloat(sr.amount || 0), 0)
+  const alreadyRefundedCents = refundsList.reduce(
+    (sum, sr) => sum + amountToCents(sr.amount || 0, 'Processed refund amount'),
+    0
   );
+  const remainingToReverseCents = Math.max(0, saleTotalCents - alreadyRefundedCents);
 
-  const existingPayments = await SalePayment.findAll({
-    where: { saleId: sale.id, shopId },
-    lock: t.LOCK.UPDATE,
+  const accountBalanceCents = amountToCents(lockedAccount.currentBalance, 'Account currentBalance');
+  const part1Cents = Math.min(
+    remainingToReverseCents,
+    consistency.saleAmountDueCents,
+    Math.max(0, accountBalanceCents)
+  );
+  const part2Cents = remainingToReverseCents - part1Cents;
+
+  const reversalPlan = await collectAndPlanRealPaymentReversals({
+    sale,
+    shopId,
+    organizationId: resolvedOrgId,
+    allocations: consistency.allocations,
+    part2Cents,
     transaction: t
   });
-
-  const alreadyCancelReversedAmount = round2(
-    existingPayments
-      .filter(p => p.metadata?.isCancelReversal === true || String(p.paymentReference || '').startsWith('CANCEL-'))
-      .reduce((sum, p) => sum + Math.abs(parseFloat(p.amount || 0)), 0)
-  );
-
-  const remainingAmountToReverse = round2(
-    Math.max(0, saleTotal - alreadyRefundedAmount - alreadyCancelReversedAmount)
-  );
-
-  if (remainingAmountToReverse <= 0) {
-    return;
-  }
-
-  const paymentMethod = (sale.paymentMethod === 'mobile' || sale.paymentMethod === 'mobile_money')
-    ? 'mobile_money'
-    : (sale.paymentMethod || 'cash');
 
   const rawPerformerId = String(reqUser?.id || '');
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawPerformerId);
   const processedBy = (reqUser?.isEmployee && isUuid) ? rawPerformerId : null;
 
-  await SalePayment.create({
-    saleId: sale.id,
-    shopId,
-    amount: -remainingAmountToReverse,
-    paymentMethod,
-    paymentReference: `CANCEL-${sale.invoiceNumber || sale.id}`,
-    paymentProvider: 'System Cancellation Reversal',
-    status: 'completed',
-    processedBy,
-    paidAt: new Date(),
+  let creditRefundResult = null;
+  if (part1Cents > 0) {
+    creditRefundResult = await CustomerCreditService.recordCreditRefund({
+      account: lockedAccount,
+      sale,
+      creditRefundCents: part1Cents,
+      organizationId: resolvedOrgId,
+      shopId,
+      refundIdempotencyKey: null,
+      refundIds: [],
+      creditNoteNumber: null,
+      reason: `Credit receivable reversed on sale cancellation (${sale.invoiceNumber || sale.id})`,
+      isCancellation: true,
+      actor: reqUser,
+      transaction: t
+    });
+  }
+
+  if (part2Cents > 0) {
+    await executeRealPaymentDraws({
+      draws: reversalPlan.draws,
+      sale,
+      shopId,
+      processedBy,
+      refundedBy: rawPerformerId,
+      managerApprovalId: null,
+      creditNoteNumber: null,
+      refundIds: [],
+      isCancellation: true,
+      transaction: t
+    });
+  }
+
+  const nextAmountDueCents = consistency.saleAmountDueCents - part1Cents;
+  // Requirement 7: Cancellation preserves historical sale.amountPaid (never zeroes it);
+  // real payments are reversed via negative SalePayment rows. When nextAmountDueCents == 0,
+  // paymentStatus becomes 'completed' alongside saleStatus = 'cancelled'.
+  const preservedPaidCents = amountToCents(sale.amountPaid, 'Sale amountPaid');
+  const nextPaymentStatus = nextAmountDueCents === 0
+    ? 'completed'
+    : (preservedPaidCents > 0 ? 'partially_paid' : 'unpaid');
+
+  const manualPayoutCents = reversalPlan.draws
+    .filter((d) => d.methodInfo.manualPayoutRequired)
+    .reduce((sum, d) => sum + d.drawCents, 0);
+
+  await sale.update({
+    amountDue: centsToCurrency(nextAmountDueCents),
+    paymentStatus: nextPaymentStatus,
     metadata: {
-      isCancelReversal: true,
-      cancelledBy: rawPerformerId
+      ...(sale.metadata || {}),
+      creditReceivableReversal: {
+        reversedAt: new Date().toISOString(),
+        creditReversedCents: part1Cents,
+        creditReversed: centsToCurrency(part1Cents),
+        realPaymentsReversedCents: part2Cents,
+        realPaymentsReversed: centsToCurrency(part2Cents),
+        ledgerEntryId: creditRefundResult?.ledgerEntry?.id || null,
+        manualPayoutRequired: manualPayoutCents > 0,
+        manualPayoutAmountCents: manualPayoutCents,
+        manualPayoutAmount: centsToCurrency(manualPayoutCents)
+      }
     }
   }, { transaction: t });
 
-  if (sale.customerId) {
-    const customerWhere = resolvedOrgId
-      ? { id: sale.customerId, [Op.or]: [{ organizationId: resolvedOrgId }, { shopId }] }
-      : { id: sale.customerId };
-
+  if (sale.customerId && remainingToReverseCents > 0) {
     const customerRecord = await Customer.findOne({
-      where: customerWhere,
+      where: { id: sale.customerId, organizationId: resolvedOrgId },
       lock: t.LOCK.UPDATE,
       transaction: t
     });
 
     if (customerRecord) {
-      const refundPaymentReversals = existingPayments.filter(p => p.metadata?.isRefundReversal === true);
-      const pointsDeductedByPaymentRows = refundPaymentReversals.reduce(
-        (sum, p) => sum + Math.floor(Math.abs(parseFloat(p.amount || 0))),
-        0
-      );
-      const alreadyDeductedPoints =
-        Math.max(pointsDeductedByPaymentRows, Math.floor(alreadyRefundedAmount)) +
-        Math.floor(alreadyCancelReversedAmount);
-      const pointsToReverse = Math.max(0, Math.floor(saleTotal) - alreadyDeductedPoints);
-
-      const newTotalPurchases = round2(
-        Math.max(0, parseFloat(customerRecord.totalPurchases || 0) - remainingAmountToReverse)
+      const alreadyDeductedPoints = Math.floor(alreadyRefundedCents / 100);
+      const pointsToReverse = Math.max(0, Math.floor(saleTotalCents / 100) - alreadyDeductedPoints);
+      const currentPurchasesCents = Math.max(
+        0,
+        Math.round(parseFloat(customerRecord.totalPurchases || 0) * 100) - remainingToReverseCents
       );
       const newLoyaltyPoints = Math.max(
         0,
@@ -244,14 +918,14 @@ const reverseSaleFinancialsIfNeeded = async (sale, processedRefunds, reqUser, sh
       );
 
       await customerRecord.update({
-        totalPurchases: newTotalPurchases,
+        totalPurchases: centsToCurrency(currentPurchasesCents),
         loyaltyPoints: newLoyaltyPoints
       }, { transaction: t });
     }
   }
 };
 
-const restoreSaleInventoryIfNeeded = async (sale, reqUser, shopId, organizationId, t) => {
+const restoreSaleInventoryIfNeeded = async (sale, reqUser, shopId, organizationId, t, preLockedCreditAccount = null) => {
   if (
     sale.saleStatus === 'cancelled' ||
     sale.status === 'cancelled' ||
@@ -268,11 +942,14 @@ const restoreSaleInventoryIfNeeded = async (sale, reqUser, shopId, organizationI
     resolvedOrgId = shopRecord?.organizationId;
   }
 
+  const isCreditBacked = Boolean(preLockedCreditAccount) || await detectCreditBackedSale(sale, t);
+
   const isUnfulfilledStatus =
     ['pending', 'confirmed', 'processing'].includes(sale.saleStatus) ||
     sale.status === 'pending' ||
     sale.fulfillmentStatus === 'failed';
 
+  let shouldRestoreStock = true;
   if (isUnfulfilledStatus) {
     const saleRefs = [sale.invoiceNumber, String(sale.id)].filter(Boolean);
     const saleDeductionCount = await StockMovement.count({
@@ -284,7 +961,10 @@ const restoreSaleInventoryIfNeeded = async (sale, reqUser, shopId, organizationI
       transaction: t
     });
     if (saleDeductionCount === 0) {
-      return;
+      if (!isCreditBacked) {
+        return;
+      }
+      shouldRestoreStock = false;
     }
   }
 
@@ -294,13 +974,15 @@ const restoreSaleInventoryIfNeeded = async (sale, reqUser, shopId, organizationI
     transaction: t
   });
 
-  const saleItems = await SaleItem.findAll({
-    where: { saleId: sale.id },
-    lock: t.LOCK.SHARE,
-    transaction: t
-  });
+  const saleItems = shouldRestoreStock
+    ? await SaleItem.findAll({
+        where: { saleId: sale.id },
+        lock: t.LOCK.SHARE,
+        transaction: t
+      })
+    : [];
 
-  if (saleItems && saleItems.length > 0) {
+  if (shouldRestoreStock && saleItems && saleItems.length > 0) {
     const soldByProduct = new Map();
     for (const si of saleItems) {
       const prev = soldByProduct.get(si.productId) || 0;
@@ -395,30 +1077,81 @@ const restoreSaleInventoryIfNeeded = async (sale, reqUser, shopId, organizationI
     }
   }
 
-  await reverseSaleFinancialsIfNeeded(sale, processedRefunds, reqUser, shopId, resolvedOrgId, t);
+  await reverseSaleFinancialsIfNeeded(sale, processedRefunds, reqUser, shopId, resolvedOrgId, t, preLockedCreditAccount);
 };
 
 // Update sale status and notes
 exports.updateSale = async (req, res) => {
-  const t = await sequelize.transaction();
+  let t = null;
   try {
     const { id } = req.params;
     const { status, saleStatus: requestedSaleStatus, notes } = req.body;
-    const shopId = req.shopId || req.user?.shopId;
-    const organizationId = req.organizationId || req.user?.organizationId;
+    const { shopId, organizationId } = await resolveAuthorizedScope(req);
 
     const disallowedDirectRefundStatuses = ['refunded', 'partially_refunded', 'partial_refund'];
     if (
       disallowedDirectRefundStatuses.includes(status) ||
       disallowedDirectRefundStatuses.includes(requestedSaleStatus)
     ) {
-      await t.rollback();
       return res.status(400).json({
         error: 'Cannot set sale status to refunded directly. Please use the refund endpoint.'
       });
     }
 
-    // Find and lock the sale
+    const effectiveRequestedStatus = requestedSaleStatus || status;
+    const isCancelling = effectiveRequestedStatus === 'cancelled';
+
+    // Unlocked pre-read so credit-backed cancellations lock CustomerCreditAccount BEFORE Sale
+    const preReadSale = await Sale.findOne({
+      where: { id, shopId }
+    });
+    if (!preReadSale) {
+      return res.status(404).json({ error: 'Sale not found' });
+    }
+
+    const isCreditBacked = isCancelling ? await detectCreditBackedSale(preReadSale) : false;
+
+    if (isCancelling && isCreditBacked) {
+      if (!organizationId) {
+        return res.status(403).json({
+          error: 'Organization context is required to cancel a credit-backed sale.',
+          code: 'AUTHZ_CONTEXT_REQUIRED'
+        });
+      }
+      if (!preReadSale.customerId) {
+        return res.status(409).json({
+          error: 'Credit-backed sale is missing customer attribution; cancellation refused.',
+          code: 'CREDIT_LEDGER_SALE_DISCREPANCY'
+        });
+      }
+      const shopCheck = await Shop.findOne({
+        where: { id: shopId, organizationId },
+        attributes: ['id']
+      });
+      if (!shopCheck) {
+        return res.status(404).json({ error: 'Sale not found' });
+      }
+    }
+
+    t = await sequelize.transaction();
+
+    let lockedCreditAccount = null;
+    if (isCancelling && isCreditBacked) {
+      lockedCreditAccount = await CustomerCreditAccount.findOne({
+        where: { customerId: preReadSale.customerId, organizationId },
+        lock: t.LOCK.UPDATE,
+        transaction: t
+      });
+      if (!lockedCreditAccount) {
+        await t.rollback();
+        return res.status(409).json({
+          error: 'Credit account not found for credit-backed sale; cancellation refused.',
+          code: 'CREDIT_LEDGER_ENTRY_MISSING'
+        });
+      }
+    }
+
+    // Find and lock the sale (AFTER CustomerCreditAccount when cancelling a credit-backed sale)
     const sale = await Sale.findOne({
       where: {
         id,
@@ -433,8 +1166,26 @@ exports.updateSale = async (req, res) => {
       return res.status(404).json({ error: 'Sale not found' });
     }
 
-    const effectiveRequestedStatus = requestedSaleStatus || status;
-    const isCancelling = effectiveRequestedStatus === 'cancelled';
+    if (isCancelling) {
+      if (isCreditBacked) {
+        if (
+          Number(sale.customerId) !== Number(lockedCreditAccount.customerId) ||
+          Number(lockedCreditAccount.organizationId) !== Number(organizationId)
+        ) {
+          await t.rollback();
+          return res.status(409).json({
+            error: 'Sale customer or organization changed concurrently.',
+            code: 'CONCURRENT_MODIFICATION_DETECTED'
+          });
+        }
+      } else if (await detectCreditBackedSale(sale, t)) {
+        await t.rollback();
+        return res.status(409).json({
+          error: 'Sale transitioned to credit concurrently; retry cancellation.',
+          code: 'CONCURRENT_MODIFICATION_DETECTED'
+        });
+      }
+    }
 
     if (
       (sale.saleStatus === 'cancelled' || sale.status === 'cancelled' || sale.metadata?.isDeleted === true) &&
@@ -448,7 +1199,7 @@ exports.updateSale = async (req, res) => {
     }
 
     if (isCancelling) {
-      await restoreSaleInventoryIfNeeded(sale, req.user, shopId, organizationId, t);
+      await restoreSaleInventoryIfNeeded(sale, req.user, shopId, organizationId, t, lockedCreditAccount);
     }
 
     const validLegacyStatuses = ['pending', 'completed', 'cancelled'];
@@ -503,22 +1254,78 @@ exports.updateSale = async (req, res) => {
 
     res.json(updatedSale);
   } catch (error) {
-    await t.rollback();
+    if (t && !t.finished) {
+      await t.rollback();
+    }
     console.error('Error updating sale:', error);
-    res.status(500).json({ error: 'Failed to update sale' });
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      error: statusCode >= 500 ? 'Failed to update sale' : error.message,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.details ? { details: error.details } : {})
+    });
   }
 };
 
 // Delete a sale (soft delete)
 exports.deleteSale = async (req, res) => {
-  const t = await sequelize.transaction();
+  let t = null;
 
   try {
     const { id } = req.params;
-    const shopId = req.shopId || req.user?.shopId;
-    const organizationId = req.organizationId || req.user?.organizationId;
+    const { shopId, organizationId } = await resolveAuthorizedScope(req);
 
-    // Find and lock the sale
+    // Unlocked pre-read so credit-backed deletions lock CustomerCreditAccount BEFORE Sale
+    const preReadSale = await Sale.findOne({
+      where: { id, shopId }
+    });
+    if (!preReadSale) {
+      return res.status(404).json({ error: 'Sale not found' });
+    }
+
+    const isCreditBacked = await detectCreditBackedSale(preReadSale);
+
+    if (isCreditBacked) {
+      if (!organizationId) {
+        return res.status(403).json({
+          error: 'Organization context is required to delete a credit-backed sale.',
+          code: 'AUTHZ_CONTEXT_REQUIRED'
+        });
+      }
+      if (!preReadSale.customerId) {
+        return res.status(409).json({
+          error: 'Credit-backed sale is missing customer attribution; deletion refused.',
+          code: 'CREDIT_LEDGER_SALE_DISCREPANCY'
+        });
+      }
+      const shopCheck = await Shop.findOne({
+        where: { id: shopId, organizationId },
+        attributes: ['id']
+      });
+      if (!shopCheck) {
+        return res.status(404).json({ error: 'Sale not found' });
+      }
+    }
+
+    t = await sequelize.transaction();
+
+    let lockedCreditAccount = null;
+    if (isCreditBacked) {
+      lockedCreditAccount = await CustomerCreditAccount.findOne({
+        where: { customerId: preReadSale.customerId, organizationId },
+        lock: t.LOCK.UPDATE,
+        transaction: t
+      });
+      if (!lockedCreditAccount) {
+        await t.rollback();
+        return res.status(409).json({
+          error: 'Credit account not found for credit-backed sale; deletion refused.',
+          code: 'CREDIT_LEDGER_ENTRY_MISSING'
+        });
+      }
+    }
+
+    // Find and lock the sale (AFTER CustomerCreditAccount when credit-backed)
     const sale = await Sale.findOne({
       where: {
         id,
@@ -533,7 +1340,26 @@ exports.deleteSale = async (req, res) => {
       return res.status(404).json({ error: 'Sale not found' });
     }
 
-    await restoreSaleInventoryIfNeeded(sale, req.user, shopId, organizationId, t);
+    if (isCreditBacked) {
+      if (
+        Number(sale.customerId) !== Number(lockedCreditAccount.customerId) ||
+        Number(lockedCreditAccount.organizationId) !== Number(organizationId)
+      ) {
+        await t.rollback();
+        return res.status(409).json({
+          error: 'Sale customer or organization changed concurrently.',
+          code: 'CONCURRENT_MODIFICATION_DETECTED'
+        });
+      }
+    } else if (await detectCreditBackedSale(sale, t)) {
+      await t.rollback();
+      return res.status(409).json({
+        error: 'Sale transitioned to credit concurrently; retry deletion.',
+        code: 'CONCURRENT_MODIFICATION_DETECTED'
+      });
+    }
+
+    await restoreSaleInventoryIfNeeded(sale, req.user, shopId, organizationId, t, lockedCreditAccount);
 
     const now = new Date();
     // Mark sale as cancelled/deleted using valid ENUM values and store audit metadata
@@ -568,9 +1394,16 @@ exports.deleteSale = async (req, res) => {
     await invalidateShopProductCache(sale.shopId || shopId);
     res.json({ message: 'Sale deleted successfully' });
   } catch (error) {
-    await t.rollback();
+    if (t && !t.finished) {
+      await t.rollback();
+    }
     console.error('Error deleting sale:', error);
-    res.status(500).json({ error: 'Failed to delete sale' });
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      error: statusCode >= 500 ? 'Failed to delete sale' : error.message,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.details ? { details: error.details } : {})
+    });
   }
 };
 
@@ -656,38 +1489,111 @@ exports.createSale = async (req, res) => {
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const rawKey = req.header('Idempotency-Key') || req.header('idempotency-key') || req.body?.idempotencyKey;
-    const idempotencyKey = normalizeIdempotencyKey(rawKey);
+    if (req.isOfflineSync) {
+      const rawMethod = req.body?.paymentMethod;
+      const paymentMethod = typeof rawMethod === 'string' ? rawMethod.trim().toLowerCase() : null;
+      const payments = req.body?.payments;
 
-    const shopId = req.shopId || req.user?.shopId;
-    const organizationId = req.organizationId || req.user?.organizationId;
+      const isSingleCash = paymentMethod === 'cash' && (!payments || (Array.isArray(payments) && payments.length === 0));
 
-    const paymentMethod = req.body?.paymentMethod || 'cash';
-    let methodKey = null;
-    if (paymentMethod === 'cash') {
-      methodKey = 'cash';
-    } else if (paymentMethod === 'mobile' || paymentMethod === 'mobile_money') {
-      methodKey = 'mobile';
-    } else if (paymentMethod === 'card' || paymentMethod === 'bank') {
-      methodKey = 'bank';
+      if (!isSingleCash) {
+        return res.status(400).json({
+          error: 'Offline synchronization only supports cash sales. Non-cash and split payments are forbidden.',
+          code: 'OFFLINE_PAYMENT_METHOD_UNSUPPORTED'
+        });
+      }
+
+      req.body.paymentMethod = 'cash';
     }
 
-    if (shopId && methodKey) {
-      const settings = await SystemSettings.findOne({
-        where: { shopId },
-        attributes: ['enabledPaymentMethods']
-      });
-      const enabledPaymentMethods = settings?.enabledPaymentMethods;
-      if (enabledPaymentMethods && enabledPaymentMethods[methodKey] === false) {
+    const rawPaymentMethod = req.body?.paymentMethod;
+    const paymentMethod = typeof rawPaymentMethod === 'string' ? rawPaymentMethod.trim().toLowerCase() : 'cash';
+    const isCredit = paymentMethod === 'credit';
+
+    let idempotencyKey = null;
+    let shopId;
+    let organizationId;
+
+    if (isCredit) {
+      const rawHeaderKey = req.header('Idempotency-Key') || req.header('idempotency-key');
+      if (!rawHeaderKey || typeof rawHeaderKey !== 'string' || rawHeaderKey.trim().length === 0) {
         return res.status(400).json({
-          error: `Payment method '${paymentMethod}' is disabled for this shop`
+          error: 'Idempotency-Key header is required for credit sales.',
+          code: 'IDEMPOTENCY_KEY_REQUIRED_FOR_CREDIT'
         });
+      }
+      idempotencyKey = normalizeIdempotencyKey(rawHeaderKey);
+
+      organizationId = req.authz?.tenant?.organizationId;
+      shopId = req.authz?.scope?.activeShopId;
+
+      if (!organizationId || !shopId) {
+        return res.status(403).json({
+          error: 'Authoritative tenant authorization context is required for credit sales.',
+          code: 'AUTHZ_CONTEXT_REQUIRED'
+        });
+      }
+
+      if (!req.authz?.permissions?.has || !req.authz.permissions.has('credit.sale')) {
+        return res.status(403).json({
+          error: 'User lacks credit.sale permission to create credit sales.',
+          code: 'CREDIT_SALE_UNAUTHORIZED'
+        });
+      }
+
+      const reqCustomerId = req.body?.customerId;
+      if (!reqCustomerId || !isIntegerId(reqCustomerId)) {
+        return res.status(400).json({
+          error: 'A registered customer is required for credit sales.',
+          code: 'CUSTOMER_REQUIRED_FOR_CREDIT'
+        });
+      }
+
+      const dueDate = req.body?.dueDate;
+      const creditDueDate = req.body?.creditDueDate;
+      if (dueDate !== undefined && creditDueDate !== undefined && dueDate !== creditDueDate) {
+        return res.status(400).json({
+          error: 'Conflicting due date aliases: dueDate and creditDueDate must match if both are provided.',
+          code: 'CONFLICTING_DUE_DATE_ALIASES'
+        });
+      }
+    } else {
+      const rawKey = req.header('Idempotency-Key') || req.header('idempotency-key') || req.body?.idempotencyKey;
+      idempotencyKey = normalizeIdempotencyKey(rawKey);
+
+      shopId = req.shopId || req.user?.shopId;
+      organizationId = req.organizationId || req.user?.organizationId;
+
+      let methodKey = null;
+      if (paymentMethod === 'cash') {
+        methodKey = 'cash';
+      } else if (paymentMethod === 'mobile' || paymentMethod === 'mobile_money') {
+        methodKey = 'mobile';
+      } else if (paymentMethod === 'card' || paymentMethod === 'bank') {
+        methodKey = 'bank';
+      }
+
+      if (shopId && methodKey) {
+        const settings = await SystemSettings.findOne({
+          where: { shopId },
+          attributes: ['enabledPaymentMethods']
+        });
+        const enabledPaymentMethods = settings?.enabledPaymentMethods;
+        if (enabledPaymentMethods && enabledPaymentMethods[methodKey] === false) {
+          return res.status(400).json({
+            error: `Payment method '${paymentMethod}' is disabled for this shop`
+          });
+        }
       }
     }
 
     const salePayload = {
       ...req.body,
-      idempotencyKey
+      paymentMethod,
+      idempotencyKey,
+      organizationId,
+      shopId,
+      isCredit
     };
 
     const completeSale = await exports.createSaleInternal(salePayload, shopId, req.user, organizationId);
@@ -707,17 +1613,41 @@ exports.createSale = async (req, res) => {
     console.error('Sale creation error:', error);
     const statusCode = error.statusCode || 500;
     res.status(statusCode).json({
-      error: statusCode === 500 ? 'Failed to create sale' : error.message
+      error: statusCode === 500 ? 'Failed to create sale' : error.message,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.details ? { details: error.details } : {})
     });
   }
 };
 
 exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existingTransaction = null) => {
-  let organizationId = orgId || user?.organizationId || saleData.organizationId;
-  if (!organizationId && shopId) {
-    const Shop = require('../models/Shop');
-    const shop = await Shop.findByPk(shopId, { attributes: ['organizationId'] });
-    organizationId = shop?.organizationId;
+  const rawMethod = saleData.paymentMethod;
+  const isCredit = (typeof rawMethod === 'string' && rawMethod.trim().toLowerCase() === 'credit') || Boolean(saleData.isCredit);
+
+  // Blocker 1: External-transaction guard placed FIRST, before early replay detection
+  if (isCredit && existingTransaction) {
+    const err = new Error('External transactions are forbidden for credit sales.');
+    err.statusCode = 400;
+    err.code = 'CREDIT_SALE_EXTERNAL_TRANSACTION_FORBIDDEN';
+    throw err;
+  }
+
+  let organizationId;
+  if (isCredit) {
+    organizationId = orgId || saleData.organizationId;
+    if (!organizationId || !shopId) {
+      const err = new Error('Authoritative tenant context is required for credit sales.');
+      err.statusCode = 403;
+      err.code = 'AUTHZ_CONTEXT_REQUIRED';
+      throw err;
+    }
+  } else {
+    organizationId = orgId || user?.organizationId || saleData.organizationId;
+    if (!organizationId && shopId) {
+      const Shop = require('../models/Shop');
+      const shop = await Shop.findByPk(shopId, { attributes: ['organizationId'] });
+      organizationId = shop?.organizationId;
+    }
   }
 
   const {
@@ -751,6 +1681,32 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
     throw err;
   }
 
+  const cleanIdempotencyKey = normalizeIdempotencyKey(idempotencyKey);
+
+  if (isCredit) {
+    if (!cleanIdempotencyKey) {
+      const err = new Error('Idempotency-Key header is required for credit sales.');
+      err.statusCode = 400;
+      err.code = 'IDEMPOTENCY_KEY_REQUIRED_FOR_CREDIT';
+      throw err;
+    }
+    if (!customerId || !isIntegerId(customerId)) {
+      const err = new Error('A registered customer is required for credit sales.');
+      err.statusCode = 400;
+      err.code = 'CUSTOMER_REQUIRED_FOR_CREDIT';
+      throw err;
+    }
+    const dueDate = saleData.dueDate;
+    const creditDueDate = saleData.creditDueDate;
+    if (dueDate !== undefined && creditDueDate !== undefined && dueDate !== creditDueDate) {
+      const err = new Error('Conflicting due date aliases: dueDate and creditDueDate must match if both are provided.');
+      err.statusCode = 400;
+      err.code = 'CONFLICTING_DUE_DATE_ALIASES';
+      throw err;
+    }
+  }
+  const canonicalDueDate = isCredit ? (saleData.dueDate || saleData.creditDueDate || null) : null;
+
   // Server-side discount authorization check. The client (DiscountModal.jsx)
   // already gates this in the UI, but that is only a UX convenience — it does
   // not stop a request built by hand or a compromised client from submitting
@@ -767,7 +1723,6 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
   });
   const cartDiscountNeedsApproval = discountRequiresApproval(discountType, discountValue);
 
-  const cleanIdempotencyKey = normalizeIdempotencyKey(idempotencyKey);
   const requestHash = generateSaleFingerprint(saleData, shopId);
 
   const RECEIPT_NUMBER_REGEX = /^R-[A-Za-z0-9]{4}-\d{6}$/;
@@ -781,7 +1736,7 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
     if (existingByReceipt) {
       if (cleanIdempotencyKey && existingByReceipt.idempotencyKey === cleanIdempotencyKey) {
         const existingHash = existingByReceipt.metadata?.requestHash;
-        if (existingHash && existingHash !== requestHash) {
+        if (!existingHash || existingHash !== requestHash) {
           const err = new Error('The idempotency key was already used with a different request.');
           err.statusCode = 409;
           err.code = 'IDEMPOTENCY_KEY_REUSED';
@@ -809,7 +1764,7 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
     if (existingByToken) {
       if (cleanIdempotencyKey && existingByToken.idempotencyKey === cleanIdempotencyKey) {
         const existingHash = existingByToken.metadata?.requestHash;
-        if (existingHash && existingHash !== requestHash) {
+        if (!existingHash || existingHash !== requestHash) {
           const err = new Error('The idempotency key was already used with a different request.');
           err.statusCode = 409;
           err.code = 'IDEMPOTENCY_KEY_REUSED';
@@ -830,7 +1785,7 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
 
     if (existingSale) {
       const existingHash = existingSale.metadata?.requestHash;
-      if (existingHash && existingHash !== requestHash) {
+      if (!existingHash || existingHash !== requestHash) {
         const err = new Error('The idempotency key was already used with a different request.');
         err.statusCode = 409;
         err.code = 'IDEMPOTENCY_KEY_REUSED';
@@ -839,8 +1794,6 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       return existingSale;
     }
   }
-
-  const round2 = (num) => Math.round((parseFloat(num || 0) + Number.EPSILON) * 100) / 100;
 
   // Retrieve shop settings for tax rate and tax-inclusive setting
   const shopSettings = await SystemSettings.findOne({ where: { shopId } });
@@ -958,14 +1911,14 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       throw err;
     }
 
-    if (paymentAmount !== undefined && parseFloat(paymentAmount) < serverTotal) {
+    if (!isCredit && paymentAmount !== undefined && parseFloat(paymentAmount) < serverTotal) {
       const err = new Error('Insufficient payment amount.');
       err.statusCode = 400;
       throw err;
     }
 
     const total = serverTotal;
-    const change = paymentAmount ? parseFloat(paymentAmount) - total : 0;
+    const change = (!isCredit && paymentAmount) ? parseFloat(paymentAmount) - total : 0;
 
     const invoiceNumber = await generateNextInvoiceNumber({
       shopId,
@@ -989,7 +1942,7 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       taxAmount: totalServerTax,
       taxInclusive: isTaxInclusive,
       changeAmount: change > 0 ? change : 0,
-      idempotencyKey: idempotencyKey || null,
+      idempotencyKey: cleanIdempotencyKey || null,
       subtotal: finalSaleSubtotal,
       tax: totalServerTax,
       taxRate: shopTaxRate,
@@ -997,10 +1950,14 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       discountType: discountType || null,
       discountValue: discountValue ? parseFloat(discountValue) : null,
       total,
-      paymentMethod,
-      paymentAmount: paymentAmount ? parseFloat(paymentAmount) : null,
+      paymentMethod: isCredit ? 'credit' : paymentMethod,
+      paymentAmount: isCredit ? 0.00 : (paymentAmount ? parseFloat(paymentAmount) : null),
       change: change > 0 ? change : 0,
-      paymentStatus: 'completed',
+      paymentStatus: isCredit ? 'unpaid' : 'completed',
+      amountPaid: isCredit ? 0.00 : total,
+      amountDue: isCredit ? total : 0.00,
+      creditApprovedBy: isCredit ? String(user?.id || '') : null,
+      creditDueDate: null,
       customerName: customer?.name || WALK_IN_CUSTOMER_NAME,
       customerLocation: customer?.location || null,
       customerPhone: customer?.phone || null,
@@ -1055,16 +2012,35 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
       transaction: t
     });
 
-    const SalePayment = require('../models/SalePayment');
-    await SalePayment.create({
-      saleId:        sale.id,
-      shopId:        shopId,
-      paymentMethod: paymentMethod,
-      amount:        total,
-      gatewayRef:    saleData.gatewayRef || paymentReference || null,
-      paidAt:        new Date(),
-      processedBy:   user?.isEmployee ? user.id : null,
-    }, { transaction: t });
+    if (!isCredit) {
+      const SalePayment = require('../models/SalePayment');
+      await SalePayment.create({
+        saleId:        sale.id,
+        shopId:        shopId,
+        paymentMethod: paymentMethod,
+        amount:        total,
+        gatewayRef:    saleData.gatewayRef || paymentReference || null,
+        paidAt:        new Date(),
+        processedBy:   user?.isEmployee ? user.id : null,
+      }, { transaction: t });
+    }
+
+    if (isCredit) {
+      const creditResult = await CustomerCreditService.applyCreditSaleTransaction({
+        sale,
+        creditAmount: total,
+        customerId,
+        organizationId,
+        shopId,
+        actor: user,
+        dueDate: canonicalDueDate,
+        transaction: t
+      });
+
+      await sale.update({
+        creditDueDate: creditResult.creditDueDate
+      }, { transaction: t });
+    }
 
     const resolvedCustomerId = customerId || customer?.id || null;
     let finalCustomerId = resolvedCustomerId;
@@ -1135,14 +2111,18 @@ exports.createSaleInternal = async (saleData, shopId, user, orgId = null, existi
   try {
     saleResult = existingTransaction
       ? await executeSaleCreation(existingTransaction)
-      : await sequelize.transaction(executeSaleCreation);
+      : await executeWithBoundedRetry(executeSaleCreation, 3);
   } catch (err) {
     // If unique constraint collision happened on (shopId, idempotencyKey) due to concurrent duplicate
     if (cleanIdempotencyKey && isIdempotencyUniqueError(err)) {
-      const concurrentSale = await fetchCompleteSaleByIdempotencyKey(cleanIdempotencyKey, shopId);
+      let concurrentSale = await fetchCompleteSaleByIdempotencyKey(cleanIdempotencyKey, shopId);
+      if (!concurrentSale) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        concurrentSale = await fetchCompleteSaleByIdempotencyKey(cleanIdempotencyKey, shopId);
+      }
       if (concurrentSale) {
         const existingHash = concurrentSale.metadata?.requestHash;
-        if (existingHash && existingHash !== requestHash) {
+        if (!existingHash || existingHash !== requestHash) {
           const conflictErr = new Error('The idempotency key was already used with a different request.');
           conflictErr.statusCode = 409;
           conflictErr.code = 'IDEMPOTENCY_KEY_REUSED';
@@ -1248,6 +2228,7 @@ exports.getCashierStats = async (req, res) => {
       attributes: [
         'id',
         'total',
+        'paymentMethod',
         'createdAt',
         'employeeId',
         'userId'
@@ -1318,21 +2299,64 @@ exports.getCashierStats = async (req, res) => {
     const weekTotal = weekSales.reduce((sum, sale) => sum + getNetSaleTotal(sale), 0);
     const weekCount = weekSales.length;
 
+    const actorScopeId = (req.user.role === 'cashier' || req.user.role === 'employee')
+      ? req.user.id
+      : (employeeId || null);
+    const repaymentStart = start < weekStart ? start : weekStart;
+    const repaymentEnd = end > todayEnd ? end : todayEnd;
+    const allRepayments = await fetchCreditRepayments({
+      shopId: req.user.shopId,
+      startDate: repaymentStart,
+      endDate: repaymentEnd,
+      actorId: actorScopeId
+    });
+    const filterRepayments = (winStart, winEnd) => allRepayments.filter((r) => {
+      const paidAt = new Date(r.paidAt);
+      return paidAt >= winStart && paidAt <= winEnd;
+    });
+
+    const [periodSplit, todaySplit, weekSplit] = await Promise.all([
+      summarizeSalesAndCredit({ sales, repayments: filterRepayments(start, end) }),
+      summarizeSalesAndCredit({ sales: todaySales, repayments: filterRepayments(todayStart, todayEnd) }),
+      summarizeSalesAndCredit({ sales: weekSales, repayments: filterRepayments(weekStart, weekEnd) })
+    ]);
+
     res.json({
       today: {
         totalSales: todayTotal,
         orderCount: todayCount,
-        itemCount: todayItemCount
+        itemCount: todayItemCount,
+        salesIssued: todaySplit.salesIssued,
+        creditIssued: todaySplit.creditIssued,
+        cashCollectedFromSales: todaySplit.cashCollectedFromSales,
+        collectedFromSales: todaySplit.collectedFromSales,
+        creditRepaymentsCollected: todaySplit.creditRepaymentsCollected,
+        totalCashCollected: todaySplit.totalCashCollected,
+        totalCollected: todaySplit.totalCollected
       },
       week: {
         totalSales: weekTotal,
-        orderCount: weekCount
+        orderCount: weekCount,
+        salesIssued: weekSplit.salesIssued,
+        creditIssued: weekSplit.creditIssued,
+        cashCollectedFromSales: weekSplit.cashCollectedFromSales,
+        collectedFromSales: weekSplit.collectedFromSales,
+        creditRepaymentsCollected: weekSplit.creditRepaymentsCollected,
+        totalCashCollected: weekSplit.totalCashCollected,
+        totalCollected: weekSplit.totalCollected
       },
       period: {
         totalSales,
         orderCount,
         startDate: start,
-        endDate: end
+        endDate: end,
+        salesIssued: periodSplit.salesIssued,
+        creditIssued: periodSplit.creditIssued,
+        cashCollectedFromSales: periodSplit.cashCollectedFromSales,
+        collectedFromSales: periodSplit.collectedFromSales,
+        creditRepaymentsCollected: periodSplit.creditRepaymentsCollected,
+        totalCashCollected: periodSplit.totalCashCollected,
+        totalCollected: periodSplit.totalCollected
       },
       sales: sales.slice(0, 10)
     });
@@ -1362,7 +2386,7 @@ exports.getCashierStats = async (req, res) => {
 // Get sales statistics
 exports.getSalesStatistics = async (req, res) => {
   try {
-    const { startDate, endDate, cashierId, paymentStatus, paymentMethod, search, includePaymentBreakdown } = req.query;
+    const { startDate, endDate, cashierId, paymentStatus, paymentMethod, search, includePaymentBreakdown, includeCreditSplit } = req.query;
 
     const baseWhere = {
       shopId: req.user.shopId
@@ -1472,6 +2496,7 @@ exports.getSalesStatistics = async (req, res) => {
     });
 
     const shouldIncludeBreakdown = includePaymentBreakdown === 'true' || includePaymentBreakdown === true;
+    const shouldIncludeCreditSplit = shouldIncludeBreakdown || includeCreditSplit === 'true' || includeCreditSplit === true;
 
     let statsResult;
     let totalOrders;
@@ -1507,12 +2532,44 @@ exports.getSalesStatistics = async (req, res) => {
       averageTicket
     };
 
+    if (shouldIncludeCreditSplit) {
+      const [realizedSalesForSplit, statsRepayments] = await Promise.all([
+        Sale.findAll({
+          where: whereClause,
+          attributes: ['id', 'total', 'paymentMethod'],
+          raw: true
+        }),
+        fetchCreditRepayments({
+          shopId: req.user.shopId,
+          startDate: baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[0] : null,
+          endDate: baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[1] : null,
+          actorId: cashierId || null
+        })
+      ]);
+      const creditSplitSummary = await summarizeSalesAndCredit({
+        sales: realizedSalesForSplit,
+        repayments: statsRepayments
+      });
+
+      response.salesIssued = creditSplitSummary.salesIssued;
+      response.creditIssued = creditSplitSummary.creditIssued;
+      response.cashCollectedFromSales = creditSplitSummary.cashCollectedFromSales;
+      response.collectedFromSales = creditSplitSummary.collectedFromSales;
+      response.collectedRevenue = creditSplitSummary.collectedRevenue;
+      response.collectedSalesByMethod = creditSplitSummary.collectedSalesByMethod;
+      response.creditRepaymentsCollected = creditSplitSummary.creditRepaymentsCollected;
+      response.totalCashCollected = creditSplitSummary.totalCashCollected;
+      response.totalCollected = creditSplitSummary.totalCollected;
+    }
+
     if (shouldIncludeBreakdown) {
       response.totalOrders = totalOrders;
       const paymentBreakdown = {
         cash: 0,
         mobile: 0,
         card: 0,
+        credit: 0,
+        split: 0,
         completed: 0,
         pending: 0,
         refunded: 0
@@ -1525,7 +2582,11 @@ exports.getSalesStatistics = async (req, res) => {
           const saleStatus = (row.saleStatus || '').toLowerCase();
           const status = (row.status || '').toLowerCase();
 
-          if (method.includes('CASH')) {
+          if (method === 'CREDIT') {
+            paymentBreakdown.credit += count;
+          } else if (method === 'SPLIT') {
+            paymentBreakdown.split += count;
+          } else if (method.includes('CASH')) {
             paymentBreakdown.cash += count;
           } else if (method.includes('CARD')) {
             paymentBreakdown.card += count;
@@ -1907,12 +2968,9 @@ exports.processRefund = async (req, res) => {
   const { saleId } = req.params;
   const { items, managerApprovalId, managerPassword, adminOverride } = req.body || {};
   const refundedBy = String(req.user.id);
-  const shopId = req.shopId || req.user.shopId;
-  let organizationId = req.organizationId || req.user?.organizationId;
-  if (!organizationId && shopId) {
-    const shop = await Shop.findByPk(shopId, { attributes: ['organizationId'] });
-    organizationId = shop?.organizationId;
-  }
+  const resolvedScope = await resolveAuthorizedScope(req);
+  const shopId = resolvedScope.shopId;
+  let organizationId = resolvedScope.organizationId;
 
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Refund items are required' });
@@ -1956,6 +3014,35 @@ exports.processRefund = async (req, res) => {
     : null;
 
   try {
+    // Unlocked pre-read of Sale to determine if credit-backed before opening transaction
+    const preReadSale = await Sale.findOne({ where: { id: saleId, shopId } });
+    if (!preReadSale) {
+      return res.status(404).json({ error: 'Sale not found' });
+    }
+    const isCreditBacked = await detectCreditBackedSale(preReadSale);
+
+    if (isCreditBacked) {
+      if (!organizationId) {
+        return res.status(403).json({
+          error: 'Organization context is required to refund a credit-backed sale.',
+          code: 'AUTHZ_CONTEXT_REQUIRED'
+        });
+      }
+      if (!preReadSale.customerId) {
+        return res.status(409).json({
+          error: 'Credit-backed sale is missing customer attribution; refund refused.',
+          code: 'CREDIT_LEDGER_SALE_DISCREPANCY'
+        });
+      }
+      const shopCheck = await Shop.findOne({
+        where: { id: shopId, organizationId },
+        attributes: ['id']
+      });
+      if (!shopCheck) {
+        return res.status(404).json({ error: 'Sale not found' });
+      }
+    }
+
     // Fetch system settings for return policy & approval thresholds
     const systemSettings = await SystemSettings.findOne({ where: { shopId } });
     const returnWindowDays = systemSettings?.returnWindowDays !== undefined ? systemSettings.returnWindowDays : 30;
@@ -1964,7 +3051,26 @@ exports.processRefund = async (req, res) => {
     const t = await sequelize.transaction();
 
     try {
-      // 1. Lock the parent Sale row first (serializes concurrent refunds and cancellations on this sale)
+      // 1. Lock order: for credit-backed sales, lock CustomerCreditAccount FIRST, then Sale,
+      //    then re-verify customerId/organizationId unchanged. Non-credit sales keep current lock order.
+      //    No non-locking SELECT runs inside `t` prior to these FOR UPDATE locks so InnoDB
+      //    REPEATABLE READ opens its consistent snapshot strictly after acquiring the mutex.
+      let lockedCreditAccount = null;
+      if (isCreditBacked) {
+        lockedCreditAccount = await CustomerCreditAccount.findOne({
+          where: { customerId: preReadSale.customerId, organizationId },
+          lock: t.LOCK.UPDATE,
+          transaction: t
+        });
+        if (!lockedCreditAccount) {
+          await t.rollback();
+          return res.status(409).json({
+            error: 'Credit account not found for credit-backed sale; refund refused.',
+            code: 'CREDIT_LEDGER_ENTRY_MISSING'
+          });
+        }
+      }
+
       const sale = await Sale.findOne({
         where: { id: saleId, shopId },
         lock: t.LOCK.UPDATE,
@@ -1976,7 +3082,26 @@ exports.processRefund = async (req, res) => {
         return res.status(404).json({ error: 'Sale not found' });
       }
 
-      // 2. Idempotency check under the Sale row lock
+      if (isCreditBacked) {
+        if (
+          Number(sale.customerId) !== Number(lockedCreditAccount.customerId) ||
+          Number(lockedCreditAccount.organizationId) !== Number(organizationId)
+        ) {
+          await t.rollback();
+          return res.status(409).json({
+            error: 'Sale customer or organization changed concurrently.',
+            code: 'CONCURRENT_MODIFICATION_DETECTED'
+          });
+        }
+      } else if (await detectCreditBackedSale(sale, t)) {
+        await t.rollback();
+        return res.status(409).json({
+          error: 'Sale transitioned to credit concurrently; retry refund.',
+          code: 'CONCURRENT_MODIFICATION_DETECTED'
+        });
+      }
+
+      // 2. Idempotency check under the locks
       if (cleanIdempotencyKey) {
         // Primary check: dedicated database-level RefundIdempotency table
         const existingTableRecord = await RefundIdempotency.findOne({
@@ -2015,6 +3140,7 @@ exports.processRefund = async (req, res) => {
 
           await t.commit();
           return res.status(200).json({
+            ...cachedPayload,
             refunds: duplicateRefunds.length > 0 ? duplicateRefunds : (cachedPayload.refunds || []),
             saleStatus: existingTableRecord.saleStatus || sale.saleStatus,
             totalRefundAmount: parseFloat(existingTableRecord.totalRefundAmount || cachedPayload.totalRefundAmount || 0),
@@ -2072,6 +3198,23 @@ exports.processRefund = async (req, res) => {
       ) {
         await t.rollback();
         return res.status(400).json({ error: 'Cannot process refund for an uncompleted or failed sale' });
+      }
+
+      // 3b. Credit-backed consistency & unallocated-repayment guard (after account + sale lock)
+      let creditConsistency = null;
+      if (isCreditBacked) {
+        creditConsistency = await CustomerCreditService.verifySaleCreditLedgerConsistency({
+          sale,
+          account: lockedCreditAccount,
+          organizationId,
+          transaction: t
+        });
+        await CustomerCreditService.assertNoBlockingUnallocatedRepayments({
+          account: lockedCreditAccount,
+          organizationId,
+          hasOpenSaleAmountDue: creditConsistency.saleAmountDueCents > 0,
+          transaction: t
+        });
       }
 
       // Return Window Eligibility Check
@@ -2331,13 +3474,133 @@ exports.processRefund = async (req, res) => {
         verifiedManagerId = String(managerApprovalId);
       }
 
-      // Determine refund method
-      const refundMethod = (sale.paymentMethod === 'mobile' || sale.paymentMethod === 'mobile_money')
-        ? 'mobile_money'
-        : (['cash', 'card', 'store_credit'].includes(sale.paymentMethod) ? sale.paymentMethod : 'cash');
-
+      // Determine refund method & credit/real split (D1)
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(refundedBy);
       const processedBy = isUuid ? refundedBy : null;
+
+      let legacyRefundMethod = null;
+      let creditPart1Cents = 0;
+      let creditPart2Cents = 0;
+      let creditTotalRefundCents = 0;
+      let creditReversalPlan = null;
+      let perItemSplitPlans = null;
+      let effectiveTotalRefundAmount = totalRefundAmount;
+
+      if (!isCreditBacked) {
+        legacyRefundMethod = (sale.paymentMethod === 'mobile' || sale.paymentMethod === 'mobile_money')
+          ? 'mobile_money'
+          : (['cash', 'card', 'store_credit'].includes(sale.paymentMethod) ? sale.paymentMethod : 'cash');
+      } else {
+        for (const it of itemsWithNetPrice) {
+          it.lineRefundCents = amountToCents(Number(it.lineRefundAmount).toFixed(2), 'Line refund amount');
+        }
+        creditTotalRefundCents = itemsWithNetPrice.reduce((sum, it) => sum + it.lineRefundCents, 0);
+        effectiveTotalRefundAmount = centsToCurrency(creditTotalRefundCents);
+
+        const saleTotalCents = amountToCents(sale.total, 'Sale total');
+        const previousRefundedCents = previousRefunds.reduce(
+          (sum, pr) => sum + amountToCents(pr.amount, 'Previous refund amount'),
+          0
+        );
+        const maxRemainingSaleCents = Math.max(0, saleTotalCents - previousRefundedCents);
+        if (creditTotalRefundCents > maxRemainingSaleCents) {
+          throw createDomainError(
+            `Refund total (${centsToCurrency(creditTotalRefundCents).toFixed(2)}) exceeds remaining unrefunded sale total (${centsToCurrency(maxRemainingSaleCents).toFixed(2)}).`,
+            400,
+            'REFUND_EXCEEDS_SALE_TOTAL'
+          );
+        }
+
+        const accountBalanceCents = amountToCents(lockedCreditAccount.currentBalance, 'Account currentBalance');
+        creditPart1Cents = Math.min(
+          creditTotalRefundCents,
+          creditConsistency.saleAmountDueCents,
+          Math.max(0, accountBalanceCents)
+        );
+        creditPart2Cents = creditTotalRefundCents - creditPart1Cents;
+
+        creditReversalPlan = await collectAndPlanRealPaymentReversals({
+          sale,
+          shopId,
+          organizationId,
+          allocations: creditConsistency.allocations,
+          part2Cents: creditPart2Cents,
+          transaction: t
+        });
+
+        let remCreditCents = creditPart1Cents;
+        const drawCursors = creditReversalPlan.draws.map((d) => ({
+          ...d,
+          remCents: d.drawCents
+        }));
+
+        perItemSplitPlans = itemsWithNetPrice.map((it) => {
+          const rowCreditCents = Math.min(it.lineRefundCents, remCreditCents);
+          remCreditCents -= rowCreditCents;
+          const rowRealCents = it.lineRefundCents - rowCreditCents;
+
+          const rowRealBreakdowns = [];
+          let needRealCents = rowRealCents;
+          for (const dc of drawCursors) {
+            if (needRealCents <= 0) break;
+            if (dc.remCents <= 0) continue;
+            const takeCents = Math.min(needRealCents, dc.remCents);
+            dc.remCents -= takeCents;
+            needRealCents -= takeCents;
+            rowRealBreakdowns.push({
+              method: dc.methodInfo.rawMethod,
+              refundMethod: dc.methodInfo.refundEnumMethod,
+              amountCents: takeCents,
+              amount: centsToCurrency(takeCents),
+              manualPayoutRequired: dc.methodInfo.manualPayoutRequired,
+              sourceType: dc.sourceType
+            });
+          }
+
+          if (rowRealCents === 0) {
+            return {
+              rowRefundMethod: 'credit',
+              rowMethodMeta: 'credit',
+              rowCreditCents,
+              rowRealCents: 0,
+              rowRealBreakdowns: [],
+              manualPayoutRequired: false,
+              manualPayoutCents: 0
+            };
+          }
+
+          const byEnum = new Map();
+          for (const b of rowRealBreakdowns) {
+            const existing = byEnum.get(b.refundMethod) || {
+              refundMethod: b.refundMethod,
+              rawMethod: b.method,
+              cents: 0
+            };
+            existing.cents += b.amountCents;
+            byEnum.set(b.refundMethod, existing);
+          }
+          let dominant = null;
+          for (const candidate of byEnum.values()) {
+            if (!dominant || candidate.cents > dominant.cents) {
+              dominant = candidate;
+            }
+          }
+
+          const rowManualPayoutCents = rowRealBreakdowns
+            .filter((b) => b.manualPayoutRequired)
+            .reduce((sum, b) => sum + b.amountCents, 0);
+
+          return {
+            rowRefundMethod: dominant.refundMethod,
+            rowMethodMeta: dominant.rawMethod,
+            rowCreditCents,
+            rowRealCents,
+            rowRealBreakdowns,
+            manualPayoutRequired: rowManualPayoutCents > 0,
+            manualPayoutCents: rowManualPayoutCents
+          };
+        });
+      }
 
       // Pre-lock Inventory rows in deterministic ascending productId order for restock items
       const restockProductIds = [...new Set(
@@ -2367,7 +3630,9 @@ exports.processRefund = async (req, res) => {
 
       const createdRefunds = [];
 
-      for (const item of itemsWithNetPrice) {
+      for (let itemIdx = 0; itemIdx < itemsWithNetPrice.length; itemIdx += 1) {
+        const item = itemsWithNetPrice[itemIdx];
+        const rowPlan = isCreditBacked ? perItemSplitPlans[itemIdx] : null;
         const disposition = ['restock', 'damaged_writeoff', 'return_to_supplier'].includes(item.disposition)
           ? item.disposition
           : 'restock';
@@ -2377,21 +3642,27 @@ exports.processRefund = async (req, res) => {
           ? item.reasonCode
           : (validReasonCodes.includes(item.reason) ? item.reason : 'OTHER');
 
-        const reasonNotes = item.reasonNotes || item.reason || 'Customer Return';
+        const baseReasonNotes = item.reasonNotes || item.reason || 'Customer Return';
+        const reasonNotes = (rowPlan && rowPlan.manualPayoutRequired)
+          ? `${baseReasonNotes} [Manual payout required: ${centsToCurrency(rowPlan.manualPayoutCents).toFixed(2)}]`
+          : baseReasonNotes;
+
+        const rowRefundMethod = isCreditBacked ? rowPlan.rowRefundMethod : legacyRefundMethod;
+        const rowAmount = isCreditBacked ? centsToCurrency(item.lineRefundCents) : item.lineRefundAmount;
 
         // a. Insert row into SaleRefunds
         const refundRow = await SaleRefund.create({
           saleId: parseInt(saleId, 10),
           productId: item.productId,
           quantity: item.quantity,
-          amount: item.lineRefundAmount,
-          refundAmount: item.lineRefundAmount,
+          amount: rowAmount,
+          refundAmount: rowAmount,
           reason: reasonNotes,
           reasonCode,
           reasonNotes,
           disposition,
           managerApprovalId: verifiedManagerId || managerApprovalId || null,
-          refundMethod,
+          refundMethod: rowRefundMethod,
           processedBy,
           refundedBy,
           status: 'processed',
@@ -2405,6 +3676,20 @@ exports.processRefund = async (req, res) => {
             taxRate: item.lineTaxRate,
             taxCategory: item.effectiveTaxCategory,
             netAmount: item.linePreTaxNetRefund,
+            ...(isCreditBacked ? {
+              creditPortionCents: rowPlan.rowCreditCents,
+              creditPortion: centsToCurrency(rowPlan.rowCreditCents),
+              realPortionCents: rowPlan.rowRealCents,
+              realPortion: centsToCurrency(rowPlan.rowRealCents),
+              method: rowPlan.rowMethodMeta,
+              realMethods: rowPlan.rowRealBreakdowns,
+              manualPayoutRequired: rowPlan.manualPayoutRequired,
+              ...(rowPlan.manualPayoutRequired ? {
+                manualPayoutAmountCents: rowPlan.manualPayoutCents,
+                manualPayoutAmount: centsToCurrency(rowPlan.manualPayoutCents),
+                manualPayoutStatus: 'pending'
+              } : {})
+            } : {}),
             ...(cleanIdempotencyKey ? { idempotencyKey: cleanIdempotencyKey } : {})
           }
         }, { transaction: t });
@@ -2472,23 +3757,57 @@ exports.processRefund = async (req, res) => {
         }
       }
 
-      // c. Negative payment ledger entry in SalePayment to record cash/method reversal
-      await SalePayment.create({
-        saleId: parseInt(saleId, 10),
-        amount: -totalRefundAmount,
-        paymentMethod: refundMethod,
-        paymentReference: `REFUND-${saleId}-${Date.now()}`,
-        paymentProvider: 'System Refund Reversal',
-        status: 'completed',
-        processedBy,
-        shopId,
-        paidAt: new Date(),
-        metadata: {
-          isRefundReversal: true,
-          refundedBy,
-          managerApprovalId: managerApprovalId || null
+      // c. Post REFUND_CREDIT ledger entry for Part 1 and/or negative SalePayment row(s) for Part 2
+      if (!isCreditBacked) {
+        await SalePayment.create({
+          saleId: parseInt(saleId, 10),
+          amount: -effectiveTotalRefundAmount,
+          paymentMethod: legacyRefundMethod,
+          paymentReference: `REFUND-${saleId}-${Date.now()}`,
+          paymentProvider: 'System Refund Reversal',
+          status: 'completed',
+          processedBy,
+          shopId,
+          paidAt: new Date(),
+          metadata: {
+            isRefundReversal: true,
+            refundedBy,
+            managerApprovalId: managerApprovalId || null
+          }
+        }, { transaction: t });
+      } else {
+        const createdRefundIds = createdRefunds.map((r) => r.id);
+        if (creditPart1Cents > 0) {
+          await CustomerCreditService.recordCreditRefund({
+            account: lockedCreditAccount,
+            sale,
+            creditRefundCents: creditPart1Cents,
+            organizationId,
+            shopId,
+            refundIdempotencyKey: cleanIdempotencyKey || null,
+            refundIds: createdRefundIds,
+            creditNoteNumber,
+            reason: itemsWithNetPrice[0]?.reasonNotes || itemsWithNetPrice[0]?.reason || 'Customer Return',
+            isCancellation: false,
+            actor: req.user,
+            transaction: t
+          });
         }
-      }, { transaction: t });
+        if (creditPart2Cents > 0) {
+          await executeRealPaymentDraws({
+            draws: creditReversalPlan.draws,
+            sale,
+            shopId,
+            processedBy,
+            refundedBy,
+            managerApprovalId: verifiedManagerId || managerApprovalId || null,
+            creditNoteNumber,
+            refundIds: createdRefundIds,
+            isCancellation: false,
+            transaction: t
+          });
+        }
+      }
 
       // d. Determine if all items in the sale are fully refunded
       const updatedRefundedMap = new Map(previouslyRefundedMap);
@@ -2508,7 +3827,7 @@ exports.processRefund = async (req, res) => {
 
       const saleStatus = allFullyRefunded ? 'refunded' : 'partial_refund';
 
-      // Update Sales.saleStatus, cumulative metadata.refundedTax, and refundIdempotency
+      // Update Sales.saleStatus, credit receivable fields, cumulative metadata.refundedTax, and refundIdempotency
       const previousRefundedTax = parseFloat(sale.metadata?.refundedTax || 0);
       const newTotalRefundedTax = round2(previousRefundedTax + totalRefundTax);
       const updatedMetadata = {
@@ -2522,21 +3841,37 @@ exports.processRefund = async (req, res) => {
             fingerprint: refundFingerprint,
             refundIds: createdRefunds.map(r => r.id),
             saleStatus,
-            totalRefundAmount,
+            totalRefundAmount: effectiveTotalRefundAmount,
             totalTaxRefunded: totalRefundTax,
             processedAt: new Date().toISOString()
           }
         };
       }
 
-      await sale.update({
-        saleStatus,
-        metadata: updatedMetadata
-      }, { transaction: t });
+      if (!isCreditBacked) {
+        await sale.update({
+          saleStatus,
+          metadata: updatedMetadata
+        }, { transaction: t });
+      } else {
+        const nextAmountDueCents = creditConsistency.saleAmountDueCents - creditPart1Cents;
+        const nextAmountPaidCents = creditReversalPlan.saleAmountPaidCents - creditPart2Cents;
+        const nextPaymentStatus = nextAmountDueCents === 0
+          ? 'completed'
+          : (nextAmountPaidCents > 0 ? 'partially_paid' : 'unpaid');
+
+        await sale.update({
+          saleStatus,
+          amountDue: centsToCurrency(nextAmountDueCents),
+          amountPaid: centsToCurrency(nextAmountPaidCents),
+          paymentStatus: nextPaymentStatus,
+          metadata: updatedMetadata
+        }, { transaction: t });
+      }
 
       // e. Decrement customer totalPurchases and loyaltyPoints if sale was for a registered customer
       if (sale.customerId) {
-        const pointsToDeduct = Math.floor(totalRefundAmount);
+        const pointsToDeduct = Math.floor(effectiveTotalRefundAmount);
         const customerWhere = organizationId
           ? { id: sale.customerId, [Op.or]: [{ organizationId }, { shopId }] }
           : { id: sale.customerId };
@@ -2546,7 +3881,9 @@ exports.processRefund = async (req, res) => {
           transaction: t
         });
         if (customerRecord) {
-          const newTotalPurchases = Math.max(0, parseFloat(customerRecord.totalPurchases || 0) - totalRefundAmount);
+          const newTotalPurchases = isCreditBacked
+            ? centsToCurrency(Math.max(0, Math.round(parseFloat(customerRecord.totalPurchases || 0) * 100) - creditTotalRefundCents))
+            : Math.max(0, parseFloat(customerRecord.totalPurchases || 0) - effectiveTotalRefundAmount);
           const newLoyaltyPoints = Math.max(0, (customerRecord.loyaltyPoints || 0) - pointsToDeduct);
           await customerRecord.update({
             totalPurchases: newTotalPurchases,
@@ -2563,8 +3900,58 @@ exports.processRefund = async (req, res) => {
         action: 'refund',
         entity: 'sale',
         entityId: parseInt(saleId, 10),
-        details: `Processed ${allFullyRefunded ? 'full' : 'partial'} refund for sale ${sale.invoiceNumber} (Total: ${totalRefundAmount} KSh)`
+        details: `Processed ${allFullyRefunded ? 'full' : 'partial'} refund for sale ${sale.invoiceNumber} (Total: ${effectiveTotalRefundAmount} KSh)`
       }, t);
+
+      let creditBreakdownSummary = null;
+      let creditNoteRefundMethod = legacyRefundMethod;
+      if (isCreditBacked) {
+        const byRealMethod = new Map();
+        for (const draw of creditReversalPlan.draws) {
+          const key = draw.methodInfo.rawMethod;
+          const prev = byRealMethod.get(key) || {
+            method: draw.methodInfo.rawMethod,
+            refundMethod: draw.methodInfo.refundEnumMethod,
+            amountCents: 0,
+            manualPayoutRequired: draw.methodInfo.manualPayoutRequired
+          };
+          prev.amountCents += draw.drawCents;
+          byRealMethod.set(key, prev);
+        }
+        const realPaymentBreakdowns = [...byRealMethod.values()].map((entry) => ({
+          method: entry.method,
+          refundMethod: entry.refundMethod,
+          amountCents: entry.amountCents,
+          amount: centsToCurrency(entry.amountCents),
+          manualPayoutRequired: entry.manualPayoutRequired
+        }));
+        const totalManualPayoutCents = realPaymentBreakdowns
+          .filter((b) => b.manualPayoutRequired)
+          .reduce((sum, b) => sum + b.amountCents, 0);
+
+        if (creditPart2Cents === 0) {
+          creditNoteRefundMethod = 'credit';
+        } else {
+          let domReal = realPaymentBreakdowns[0];
+          for (const b of realPaymentBreakdowns) {
+            if (b.amountCents > domReal.amountCents) domReal = b;
+          }
+          creditNoteRefundMethod = domReal.refundMethod;
+        }
+
+        creditBreakdownSummary = {
+          totalRefundAmountCents: creditTotalRefundCents,
+          totalRefundAmount: effectiveTotalRefundAmount,
+          creditReducedCents: creditPart1Cents,
+          creditReduced: centsToCurrency(creditPart1Cents),
+          returnedToCustomerCents: creditPart2Cents,
+          returnedToCustomer: centsToCurrency(creditPart2Cents),
+          realPaymentBreakdowns,
+          manualPayoutRequired: totalManualPayoutCents > 0,
+          manualPayoutAmountCents: totalManualPayoutCents,
+          manualPayoutAmount: centsToCurrency(totalManualPayoutCents)
+        };
+      }
 
       let creditNoteRecord = null;
       if (CreditNote) {
@@ -2572,9 +3959,9 @@ exports.processRefund = async (req, res) => {
           creditNoteNumber,
           shopId,
           saleId: parseInt(saleId, 10),
-          totalRefundAmount,
+          totalRefundAmount: effectiveTotalRefundAmount,
           totalTaxRefunded: totalRefundTax,
-          refundMethod,
+          refundMethod: creditNoteRefundMethod,
           reason: itemsWithNetPrice[0]?.reasonNotes || itemsWithNetPrice[0]?.reason || 'Customer Return',
           processedBy,
           refundedBy,
@@ -2582,6 +3969,17 @@ exports.processRefund = async (req, res) => {
           issuedAt: new Date(),
           metadata: {
             itemsCount: itemsWithNetPrice.length,
+            ...(creditBreakdownSummary ? {
+              isCreditSaleRefund: true,
+              breakdown: creditBreakdownSummary,
+              creditReducedCents: creditBreakdownSummary.creditReducedCents,
+              creditReduced: creditBreakdownSummary.creditReduced,
+              returnedToCustomerCents: creditBreakdownSummary.returnedToCustomerCents,
+              returnedToCustomer: creditBreakdownSummary.returnedToCustomer,
+              manualPayoutRequired: creditBreakdownSummary.manualPayoutRequired,
+              manualPayoutAmountCents: creditBreakdownSummary.manualPayoutAmountCents,
+              manualPayoutAmount: creditBreakdownSummary.manualPayoutAmount
+            } : {}),
             ...(cleanIdempotencyKey ? { idempotencyKey: cleanIdempotencyKey } : {})
           }
         }, { transaction: t });
@@ -2599,9 +3997,16 @@ exports.processRefund = async (req, res) => {
         creditNoteId: creditNoteRecord?.id || null,
         refunds: createdRefunds,
         saleStatus,
-        totalRefundAmount,
+        totalRefundAmount: effectiveTotalRefundAmount,
         totalTaxRefunded: totalRefundTax,
-        taxRefunded: totalRefundTax
+        taxRefunded: totalRefundTax,
+        ...(creditBreakdownSummary ? {
+          creditReduced: creditBreakdownSummary.creditReduced,
+          returnedToCustomer: creditBreakdownSummary.returnedToCustomer,
+          manualPayoutRequired: creditBreakdownSummary.manualPayoutRequired,
+          manualPayoutAmount: creditBreakdownSummary.manualPayoutAmount,
+          breakdown: creditBreakdownSummary
+        } : {})
       };
 
       if (cleanIdempotencyKey) {
@@ -2613,7 +4018,7 @@ exports.processRefund = async (req, res) => {
           refundIds: createdRefunds.map(r => r.id),
           responsePayload,
           saleStatus,
-          totalRefundAmount,
+          totalRefundAmount: effectiveTotalRefundAmount,
           totalTaxRefunded: totalRefundTax
         }, { transaction: t });
       }
@@ -2661,6 +4066,7 @@ exports.processRefund = async (req, res) => {
             const cachedPayload = winningRecord.responsePayload || {};
 
             return res.status(200).json({
+              ...cachedPayload,
               refunds: duplicateRefunds.length > 0 ? duplicateRefunds : (cachedPayload.refunds || []),
               saleStatus: winningRecord.saleStatus || cachedPayload.saleStatus || 'refunded',
               totalRefundAmount: parseFloat(winningRecord.totalRefundAmount || cachedPayload.totalRefundAmount || 0),
@@ -2678,7 +4084,12 @@ exports.processRefund = async (req, res) => {
     }
   } catch (error) {
     console.error('Error processing refund:', error);
-    res.status(error.statusCode || 500).json({ error: error.message || 'Failed to process refund' });
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      error: statusCode >= 500 ? 'Failed to process refund' : (error.message || 'Failed to process refund'),
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.details ? { details: error.details } : {})
+    });
   }
 };
 
@@ -2748,6 +4159,16 @@ exports.getSaleRefunds = async (req, res) => {
         refundAmount: parseFloat(r.refundAmount || 0),
         reason: r.reason,
         refundMethod: r.refundMethod,
+        creditNoteNumber: r.creditNoteNumber || null,
+        creditPortion: r.metadata?.creditPortion !== undefined
+          ? Number(r.metadata.creditPortion)
+          : (r.refundMethod === 'credit' ? parseFloat(r.amount || 0) : 0),
+        realPortion: r.metadata?.realPortion !== undefined
+          ? Number(r.metadata.realPortion)
+          : (r.refundMethod === 'credit' ? 0 : parseFloat(r.amount || 0)),
+        method: r.metadata?.method || r.refundMethod,
+        manualPayoutRequired: Boolean(r.metadata?.manualPayoutRequired),
+        metadata: r.metadata || {},
         refundedBy: r.refundedBy,
         refunderName: performerName,
         refundedAt: r.refundedAt || r.createdAt,
@@ -2777,7 +4198,7 @@ exports.getAllReturns = async (req, res) => {
     const where = { shopId };
 
     // Method filter: whitelist against SaleRefund.refundMethod enum values
-    const VALID_REFUND_METHODS = ['cash', 'card', 'mobile_money', 'store_credit'];
+    const VALID_REFUND_METHODS = ['cash', 'card', 'mobile_money', 'store_credit', 'credit'];
     if (typeof req.query.method === 'string') {
       const normalizedMethod = req.query.method.trim().toLowerCase();
       if (VALID_REFUND_METHODS.includes(normalizedMethod)) {
@@ -2885,6 +4306,16 @@ exports.getAllReturns = async (req, res) => {
         reasonNotes: r.reasonNotes ?? null,
         managerApprovalId: r.managerApprovalId ?? null,
         refundMethod: r.refundMethod || 'cash',
+        creditNoteNumber: r.creditNoteNumber || null,
+        creditPortion: r.metadata?.creditPortion !== undefined
+          ? Number(r.metadata.creditPortion)
+          : (r.refundMethod === 'credit' ? parseFloat(r.amount || 0) : 0),
+        realPortion: r.metadata?.realPortion !== undefined
+          ? Number(r.metadata.realPortion)
+          : (r.refundMethod === 'credit' ? 0 : parseFloat(r.amount || 0)),
+        method: r.metadata?.method || r.refundMethod || 'cash',
+        manualPayoutRequired: Boolean(r.metadata?.manualPayoutRequired),
+        metadata: r.metadata || {},
         refundedBy: r.refundedBy,
         refunderName: performerName,
         refundedAt: r.refundedAt || r.createdAt,
@@ -2989,7 +4420,43 @@ exports.getCreditNote = async (req, res) => {
       : refunds;
 
     const settings = await SystemSettings.findOne({ where: { shopId } });
-    const totalRefundedAmount = activeRefunds.reduce((sum, r) => sum + parseFloat(r.amount || 0), 0);
+    const totalRefundCents = activeRefunds.reduce(
+      (sum, r) => sum + amountToCents(r.amount || 0, 'Credit note line amount'),
+      0
+    );
+    const totalCreditReducedCents = activeRefunds.reduce((sum, r) => {
+      if (Number.isSafeInteger(r.metadata?.creditPortionCents)) {
+        return sum + r.metadata.creditPortionCents;
+      }
+      if (r.metadata?.creditPortion !== undefined) {
+        return sum + amountToCents(r.metadata.creditPortion, 'Credit portion');
+      }
+      return sum + (r.refundMethod === 'credit' ? amountToCents(r.amount || 0, 'Credit refund amount') : 0);
+    }, 0);
+    const totalReturnedToCustomerCents = Math.max(0, totalRefundCents - totalCreditReducedCents);
+    const totalManualPayoutCents = activeRefunds.reduce((sum, r) => {
+      if (!r.metadata?.manualPayoutRequired) return sum;
+      if (Number.isSafeInteger(r.metadata?.manualPayoutAmountCents)) {
+        return sum + r.metadata.manualPayoutAmountCents;
+      }
+      if (r.metadata?.manualPayoutAmount !== undefined) {
+        return sum + amountToCents(r.metadata.manualPayoutAmount, 'Manual payout amount');
+      }
+      return sum + (Number.isSafeInteger(r.metadata?.realPortionCents)
+        ? r.metadata.realPortionCents
+        : amountToCents(r.amount || 0, 'Refund amount'));
+    }, 0);
+
+    const cnRecord = CreditNote
+      ? await CreditNote.findOne({ where: { shopId, creditNoteNumber: activeCreditNoteNumber } })
+      : null;
+
+    const resolvedNoteMethod = (totalCreditReducedCents > 0 && totalReturnedToCustomerCents === 0)
+      ? 'credit'
+      : (cnRecord?.refundMethod ||
+          activeRefunds.find((r) => r.refundMethod !== 'credit')?.refundMethod ||
+          activeRefunds[0]?.refundMethod ||
+          sale.paymentMethod);
 
     const creditNote = {
       creditNoteNumber: activeCreditNoteNumber,
@@ -3001,22 +4468,52 @@ exports.getCreditNote = async (req, res) => {
         email: sale.Customer.email,
         phone: sale.Customer.phone
       } : { name: sale.customerName || 'Walk-in Customer' },
-      items: activeRefunds.map(r => ({
-        refundId: r.id,
-        productId: r.productId,
-        productName: r.product?.name || 'Unknown Product',
-        sku: r.product?.sku || 'N/A',
-        quantity: r.quantity,
-        amount: parseFloat(r.amount),
-        taxAmount: parseFloat(r.metadata?.taxAmount || 0),
-        taxCategory: r.metadata?.taxCategory || 'standard',
-        disposition: r.disposition || 'restock',
-        reasonCode: r.reasonCode || 'OTHER',
-        reasonNotes: r.reasonNotes || r.reason || ''
-      })),
-      totalRefundAmount: parseFloat(totalRefundedAmount.toFixed(2)),
+      items: activeRefunds.map(r => {
+        const lineCents = amountToCents(r.amount || 0, 'Line amount');
+        const lineCreditCents = Number.isSafeInteger(r.metadata?.creditPortionCents)
+          ? r.metadata.creditPortionCents
+          : (r.refundMethod === 'credit' ? lineCents : 0);
+        const lineRealCents = Number.isSafeInteger(r.metadata?.realPortionCents)
+          ? r.metadata.realPortionCents
+          : Math.max(0, lineCents - lineCreditCents);
+        return {
+          refundId: r.id,
+          productId: r.productId,
+          productName: r.product?.name || 'Unknown Product',
+          sku: r.product?.sku || 'N/A',
+          quantity: r.quantity,
+          amount: centsToCurrency(lineCents),
+          refundMethod: r.refundMethod,
+          method: r.metadata?.method || r.refundMethod,
+          creditPortion: centsToCurrency(lineCreditCents),
+          realPortion: centsToCurrency(lineRealCents),
+          manualPayoutRequired: Boolean(r.metadata?.manualPayoutRequired),
+          taxAmount: parseFloat(r.metadata?.taxAmount || 0),
+          taxCategory: r.metadata?.taxCategory || 'standard',
+          disposition: r.disposition || 'restock',
+          reasonCode: r.reasonCode || 'OTHER',
+          reasonNotes: r.reasonNotes || r.reason || ''
+        };
+      }),
+      totalRefundAmount: centsToCurrency(totalRefundCents),
       totalTaxRefunded: parseFloat(activeRefunds.reduce((sum, r) => sum + parseFloat(r.metadata?.taxAmount || 0), 0).toFixed(2)),
-      paymentMethod: activeRefunds[0]?.refundMethod || sale.paymentMethod,
+      paymentMethod: resolvedNoteMethod,
+      refundMethod: resolvedNoteMethod,
+      creditReduced: centsToCurrency(totalCreditReducedCents),
+      returnedToCustomer: centsToCurrency(totalReturnedToCustomerCents),
+      manualPayoutRequired: totalManualPayoutCents > 0,
+      manualPayoutAmount: centsToCurrency(totalManualPayoutCents),
+      breakdown: cnRecord?.metadata?.breakdown || {
+        totalRefundAmountCents: totalRefundCents,
+        totalRefundAmount: centsToCurrency(totalRefundCents),
+        creditReducedCents: totalCreditReducedCents,
+        creditReduced: centsToCurrency(totalCreditReducedCents),
+        returnedToCustomerCents: totalReturnedToCustomerCents,
+        returnedToCustomer: centsToCurrency(totalReturnedToCustomerCents),
+        manualPayoutRequired: totalManualPayoutCents > 0,
+        manualPayoutAmountCents: totalManualPayoutCents,
+        manualPayoutAmount: centsToCurrency(totalManualPayoutCents)
+      },
       shop: {
         systemName: settings?.systemName || 'Zabi One',
         contactEmail: settings?.contactEmail,
@@ -3145,7 +4642,7 @@ exports.getSaleForReturn = async (req, res) => {
         shopId,
         status: 'processed'
       },
-      attributes: ['id', 'productId', 'quantity', 'amount', 'disposition', 'reasonCode', 'createdAt']
+      attributes: ['id', 'productId', 'quantity', 'amount', 'refundMethod', 'disposition', 'reasonCode', 'metadata', 'createdAt']
     });
 
     const saleJson = sale.toJSON();

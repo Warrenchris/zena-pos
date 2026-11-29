@@ -23,8 +23,15 @@ function normalizeIdempotencyKey(rawKey) {
     return null;
   }
 
-  // Column size in Sales table is VARCHAR(64)
-  return trimmed.slice(0, 64);
+  // Column size in Sales table is VARCHAR(64) - strictly reject keys exceeding column limit (never silently truncate)
+  if (trimmed.length > 64) {
+    const err = new Error('Idempotency-Key exceeds maximum allowed length of 64 characters.');
+    err.statusCode = 400;
+    err.code = 'IDEMPOTENCY_KEY_TOO_LONG';
+    throw err;
+  }
+
+  return trimmed;
 }
 
 /**
@@ -43,17 +50,30 @@ function generateSaleFingerprint(saleData, shopId) {
     }))
     .sort((a, b) => a.productId.localeCompare(b.productId));
 
+  const paymentMethod = String(saleData.paymentMethod || 'cash').toLowerCase();
+
   const canonical = {
     shopId: Number(shopId),
     items: normalizedItems,
-    paymentMethod: String(saleData.paymentMethod || 'cash').toLowerCase(),
-    paymentAmount: saleData.paymentAmount !== undefined ? Number(saleData.paymentAmount) : undefined,
-    total: saleData.total !== undefined ? Number(saleData.total) : undefined,
+    paymentMethod,
     customerId: saleData.customerId || saleData.customer?.id || null,
     discount: Number(saleData.discount || 0),
     discountType: saleData.discountType || null,
     discountValue: saleData.discountValue !== undefined && saleData.discountValue !== null ? Number(saleData.discountValue) : null
   };
+
+  if (saleData.organizationId !== undefined && saleData.organizationId !== null) {
+    canonical.organizationId = Number(saleData.organizationId);
+  }
+
+  // For credit sales, canonicalize credit terms and exclude client-supplied total/paymentAmount
+  if (paymentMethod === 'credit') {
+    canonical.creditDueDate = saleData.creditDueDate || saleData.dueDate || null;
+  } else {
+    // For non-credit sales, preserve existing fingerprint fields for backward compatibility
+    canonical.paymentAmount = saleData.paymentAmount !== undefined ? Number(saleData.paymentAmount) : undefined;
+    canonical.total = saleData.total !== undefined ? Number(saleData.total) : undefined;
+  }
 
   if (Array.isArray(saleData.payments)) {
     canonical.payments = saleData.payments

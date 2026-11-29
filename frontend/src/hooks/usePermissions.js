@@ -9,13 +9,21 @@ export const usePermissions = () => {
   const hasPermission = (permission) => {
     if (!user) return false;
 
+    const normalizedRole = String(userRole || 'cashier').toLowerCase();
+    const roleEntry = ROLE_PERMISSIONS[normalizedRole];
+    const rolePerms = Array.isArray(roleEntry?.permissions) ? roleEntry.permissions : [];
+
     // Admin has all permissions
-    if (userRole === 'admin' || ROLE_PERMISSIONS[userRole].permissions.includes('all')) {
+    if (normalizedRole === 'admin' || rolePerms.includes('all')) {
+      return true;
+    }
+
+    if (Array.isArray(user.permissions) && (user.permissions.includes('all') || user.permissions.includes(permission))) {
       return true;
     }
 
     // Check specific permission
-    return ROLE_PERMISSIONS[userRole].permissions.includes(permission);
+    return rolePerms.includes(permission);
   };
 
   const getRoutesByRole = useCallback(() => {

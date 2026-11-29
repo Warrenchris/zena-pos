@@ -11,10 +11,17 @@ const parsePoolInt = (val, fallback, minVal = 0) => {
 
 const defaultPoolMax = process.env.NODE_ENV === 'development' ? 15 : 5;
 
+const runtimeDbUser = process.env.NODE_ENV === 'test'
+  ? (process.env.TEST_DB_USER || process.env.DB_USER)
+  : process.env.DB_USER;
+const runtimeDbPass = process.env.NODE_ENV === 'test'
+  ? (process.env.TEST_DB_PASS || process.env.DB_PASS)
+  : process.env.DB_PASS;
+
 const sequelize = new Sequelize(
   process.env.DB_NAME,
-  process.env.DB_USER,
-  process.env.DB_PASS,
+  runtimeDbUser,
+  runtimeDbPass,
   {
     host: process.env.DB_HOST || '127.0.0.1',
     port: process.env.DB_PORT ? Number(process.env.DB_PORT) : 3306,

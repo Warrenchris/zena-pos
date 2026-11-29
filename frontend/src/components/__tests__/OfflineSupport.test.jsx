@@ -126,7 +126,7 @@ describe('OfflineSupport', () => {
       renderSupport();
 
       await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
-      expect(api.post.mock.calls[0][0]).toBe('/api/sales');
+      expect(api.post.mock.calls[0][0]).toBe('/api/sales/sync');
       await waitFor(() =>
         expect(window.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', title: 'Offline sales synced' }))
       );

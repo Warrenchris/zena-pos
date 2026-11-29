@@ -1,9 +1,8 @@
 'use strict';
 const request = require('supertest');
 const app = require('../src/app');
-const sequelize = require('../src/config/database');
 const {
-  Shop, Category, Product, Inventory, Sale, User, Organization, MpesaIncomingPayment
+  Shop, Category, Product, Inventory, Sale, User, Organization, SystemSettings, MpesaIncomingPayment
 } = require('../src/models');
 const jwt = require('jsonwebtoken');
 
@@ -17,24 +16,25 @@ describe('C2B: Customer to Business Direct Paybill / Till Payments', () => {
   let category;
   let product;
   let userToken;
+  const testShortcode = '99174379';
 
   beforeAll(async () => {
     process.env.MPESA_CONSUMER_KEY = 'mock_consumer_key';
     process.env.MPESA_CONSUMER_SECRET = 'mock_consumer_secret';
-    process.env.MPESA_SHORTCODE = '174379';
+    process.env.MPESA_SHORTCODE = testShortcode;
     process.env.MPESA_PASSKEY = 'mock_passkey';
     process.env.MPESA_CALLBACK_URL = 'https://api.zenapos.com/api/mpesa/callback';
-
-    await MpesaIncomingPayment.sync();
-    await sequelize.query('ALTER TABLE `MpesaIncomingPayments` MODIFY `transactionId` VARCHAR(64);').catch(() => {});
-    await sequelize.query('ALTER TABLE `MpesaIncomingPayments` MODIFY `msisdn` VARCHAR(32);').catch(() => {});
-    await sequelize.query('ALTER TABLE `MpesaIncomingPayments` MODIFY `billRefNumber` VARCHAR(128);').catch(() => {});
 
     // Shop 1 from baseline
     shop = await Shop.findByPk(1);
     if (!shop) {
       shop = await Shop.create({ id: 1, name: 'C2B Test Shop', organizationId: 1, active: true });
     }
+    const [c2bSettings] = await SystemSettings.findOrCreate({
+      where: { shopId: shop.id },
+      defaults: { paybillNumber: testShortcode }
+    });
+    await c2bSettings.update({ paybillNumber: testShortcode, tillNumber: null });
 
     [category] = await Category.findOrCreate({
       where: { shopId: shop.id },
@@ -79,7 +79,7 @@ describe('C2B: Customer to Business Direct Paybill / Till Payments', () => {
           TransID: 'TEST_VAL_01',
           TransTime: '20261121120000',
           TransAmount: '150.00',
-          BusinessShortCode: '174379',
+          BusinessShortCode: testShortcode,
           BillRefNumber: 'INV001',
           MSISDN: '254712345678'
         });
@@ -87,6 +87,19 @@ describe('C2B: Customer to Business Direct Paybill / Till Payments', () => {
       expect(res.status).toBe(200);
       expect(res.body.ResultCode).toBe('0');
       expect(res.body.ResultDesc).toBe('Accepted');
+    });
+
+    it('should reject validation for an unmatched shortcode', async () => {
+      const res = await request(app)
+        .post('/api/mpesa/c2b/validation')
+        .send({
+          TransID: 'TEST_VAL_UNKNOWN',
+          TransAmount: '150.00',
+          BusinessShortCode: '99174380'
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.ResultCode).toBe('1');
     });
   });
 
@@ -101,7 +114,7 @@ describe('C2B: Customer to Business Direct Paybill / Till Payments', () => {
           TransID: testReceipt,
           TransTime: '20261121120000',
           TransAmount: '150.00',
-          BusinessShortCode: '174379',
+          BusinessShortCode: testShortcode,
           BillRefNumber: 'INV001',
           MSISDN: '254712345678',
           FirstName: 'John',
@@ -128,7 +141,7 @@ describe('C2B: Customer to Business Direct Paybill / Till Payments', () => {
           TransID: testReceipt,
           TransTime: '20261121120000',
           TransAmount: '150.00',
-          BusinessShortCode: '174379',
+          BusinessShortCode: testShortcode,
           BillRefNumber: 'INV001',
           MSISDN: '254712345678'
         });
@@ -138,6 +151,38 @@ describe('C2B: Customer to Business Direct Paybill / Till Payments', () => {
 
       const count = await MpesaIncomingPayment.count({ where: { transactionId: testReceipt } });
       expect(count).toBe(1);
+    });
+
+    it('should quarantine unmatched shortcodes without assigning an arbitrary shop', async () => {
+      const receipt = `UNMATCHED_${Date.now()}`;
+      const res = await request(app)
+        .post('/api/mpesa/c2b/confirmation')
+        .send({
+          TransID: receipt,
+          TransAmount: '50.00',
+          BusinessShortCode: '99174380',
+          BillRefNumber: 'CREDIT'
+        });
+
+      expect(res.status).toBe(200);
+      const stored = await MpesaIncomingPayment.findOne({ where: { transactionId: receipt } });
+      expect(stored).not.toBeNull();
+      expect(stored.shopId).toBeNull();
+      expect(stored.status).toBe('unclaimed');
+    });
+
+    it('should reject malformed monetary amounts without creating an incoming payment', async () => {
+      const receipt = `BAD_AMOUNT_${Date.now()}`;
+      const res = await request(app)
+        .post('/api/mpesa/c2b/confirmation')
+        .send({
+          TransID: receipt,
+          TransAmount: '1e3',
+          BusinessShortCode: testShortcode
+        });
+
+      expect(res.status).toBe(400);
+      expect(await MpesaIncomingPayment.count({ where: { transactionId: receipt } })).toBe(0);
     });
   });
 

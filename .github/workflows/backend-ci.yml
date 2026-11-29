@@ -67,6 +67,7 @@ jobs:
       - name: Run backend tests
         env:
           NODE_ENV: test
+          RUN_TEST_DB_MIGRATIONS: "true"
           REDIS_HOST: 127.0.0.1
           REDIS_PORT: 6379
           REDIS_DB: 1
@@ -75,6 +76,10 @@ jobs:
           DB_USER: root
           DB_PASSWORD: root
           DB_PASS: root
+          DB_MIGRATION_USER: root
+          DB_MIGRATION_PASS: root
+          TEST_DB_USER: root
+          TEST_DB_PASS: root
           TEST_DB_NAME: zana_pos_test
           JWT_PRIVATE_KEY: "test-private-key"
           JWT_PUBLIC_KEY: "test-public-key"
@@ -119,8 +124,8 @@ jobs:
             -e DB_HOST=127.0.0.1 \
             -e DB_PORT=3306 \
             -e DB_NAME=zana_pos_smoke \
-            -e DB_USER=root \
-            -e DB_PASS=root \
+            -e DB_MIGRATION_USER=root \
+            -e DB_MIGRATION_PASS=root \
             --entrypoint npx \
             zana-backend-prod-ci \
             sequelize-cli db:migrate
@@ -131,8 +136,8 @@ jobs:
             -e DB_HOST=127.0.0.1 \
             -e DB_PORT=3306 \
             -e DB_NAME=zana_pos_smoke \
-            -e DB_USER=root \
-            -e DB_PASS=root \
+            -e DB_MIGRATION_USER=root \
+            -e DB_MIGRATION_PASS=root \
             --entrypoint npx \
             zana-backend-prod-ci \
             sequelize-cli db:migrate:status)
@@ -149,8 +154,8 @@ jobs:
             -e DB_HOST=127.0.0.1 \
             -e DB_PORT=3306 \
             -e DB_NAME=zana_pos_smoke \
-            -e DB_USER=root \
-            -e DB_PASS=root \
+            -e DB_MIGRATION_USER=root \
+            -e DB_MIGRATION_PASS=root \
             --entrypoint npx \
             zana-backend-prod-ci \
             sequelize-cli db:migrate)
@@ -178,15 +183,38 @@ jobs:
           openssl genrsa -out /tmp/smoke_jwt_priv.pem 2048
           openssl rsa -in /tmp/smoke_jwt_priv.pem -pubout -out /tmp/smoke_jwt_pub.pem
 
+          echo "=== Detect observed MySQL client source host from container network ==="
+          OBSERVED_DB_ACCOUNT_HOST=$(docker run --rm --network host \
+            --entrypoint node \
+            zana-backend-prod-ci \
+            -e "const m=require('mysql2/promise'); (async()=>{const c=await m.createConnection({host:'127.0.0.1',port:3306,user:'root',password:'root'}); const [r]=await c.query('SELECT SUBSTRING_INDEX(USER(), \"@\", -1) AS h'); console.log(r[0].h); await c.end();})().catch(e=>{console.error(e);process.exit(1);});")
+          echo "Observed DB client source host: $OBSERVED_DB_ACCOUNT_HOST"
+
+          echo "=== Provision least-privilege runtime account on zana_pos_smoke ==="
+          docker run --rm --network host \
+            -e DB_HOST=127.0.0.1 \
+            -e DB_ACCOUNT_HOST="$OBSERVED_DB_ACCOUNT_HOST" \
+            -e DB_PORT=3306 \
+            -e DB_NAME=zana_pos_smoke \
+            -e TEST_DB_NAME=zana_pos_test \
+            -e DB_ADMIN_USER=root \
+            -e DB_ADMIN_PASS=root \
+            -e DB_RUNTIME_USER=zabi_runtime_smoke \
+            -e DB_RUNTIME_PASS="SmokeRuntimePass123456!" \
+            --entrypoint node \
+            zana-backend-prod-ci \
+            scripts/provisionDatabaseAccounts.js --no-write-env
+
           docker run -d --name zana-backend-smoke --network host \
             -e NODE_ENV=production \
+            -e CREDIT_LEDGER_GRANT_CHECK_MODE=enforce \
             -e PORT=5000 \
             -e FRONTEND_URL=https://smoke.zana.test \
             -e DB_HOST=127.0.0.1 \
             -e DB_PORT=3306 \
             -e DB_NAME=zana_pos_smoke \
-            -e DB_USER=root \
-            -e DB_PASS=root \
+            -e DB_USER=zabi_runtime_smoke \
+            -e DB_PASS="SmokeRuntimePass123456!" \
             -e REDIS_HOST=127.0.0.1 \
             -e REDIS_PORT=6379 \
             -e REDIS_DB=2 \
@@ -298,6 +326,7 @@ jobs:
       - name: Run backend tests (AUTHZ_CONTEXT_CACHE_ENABLED=true)
         env:
           NODE_ENV: test
+          RUN_TEST_DB_MIGRATIONS: "true"
           AUTHZ_CONTEXT_CACHE_ENABLED: "true"
           NODE_OPTIONS: "--max-old-space-size=4096"
           REDIS_HOST: 127.0.0.1
@@ -308,6 +337,10 @@ jobs:
           DB_USER: root
           DB_PASSWORD: root
           DB_PASS: root
+          DB_MIGRATION_USER: root
+          DB_MIGRATION_PASS: root
+          TEST_DB_USER: root
+          TEST_DB_PASS: root
           TEST_DB_NAME: zana_pos_test
           JWT_PRIVATE_KEY: "test-private-key"
           JWT_PUBLIC_KEY: "test-public-key"

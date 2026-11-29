@@ -77,9 +77,15 @@ export default function SaleCompleteModal({ completedSale, onNewSale, onClose })
     change = 0
   } = completedSale;
 
-  const invoiceNumber = serverData?.invoiceNumber || serverData?.id || 'N/A';
+  const saleRecord = serverData?.sale || serverData?.data?.sale || serverData;
+  const invoiceNumber = saleRecord?.invoiceNumber || saleRecord?.id || serverData?.invoiceNumber || serverData?.id || 'N/A';
   const isCash = paymentMethod === 'cash';
   const isSplit = paymentMethod === 'split';
+  const amountPaid = Number(saleRecord?.amountPaid ?? paymentAmount ?? 0);
+  const amountDue = Number(saleRecord?.amountDue ?? 0);
+  const paymentStatus = saleRecord?.paymentStatus || (amountDue > 0 ? (amountPaid > 0 ? 'partially_paid' : 'unpaid') : 'completed');
+  const creditDueDate = saleRecord?.creditDueDate || saleRecord?.dueDate || null;
+  const hasOutstandingCredit = Number.isFinite(amountDue) && amountDue > 0;
   const customerEmail = customer?.email;
 
   const subtotal = items.reduce((sum, item) => sum + (parseFloat(item.price || 0) * item.quantity), 0);
@@ -175,6 +181,30 @@ export default function SaleCompleteModal({ completedSale, onNewSale, onClose })
             <span className="text-body font-bold text-text-primary">Total</span>
             <span className="min-w-0 text-xl sm:text-h2 font-extrabold text-primary text-right break-words">{formatCurrency(total)}</span>
           </div>
+          {(paymentMethod === 'credit' || isSplit || hasOutstandingCredit) && (
+            <div className="pt-2 space-y-1.5 border-t border-border-default">
+              <div className="flex justify-between text-caption text-text-secondary">
+                <span>Payment status</span>
+                <span className="font-semibold capitalize">{paymentStatus.replace('_', ' ')}</span>
+              </div>
+              <div className="flex justify-between text-caption text-text-secondary">
+                <span>Amount paid</span>
+                <span className="font-semibold text-text-primary">{formatCurrency(amountPaid)}</span>
+              </div>
+              {hasOutstandingCredit && (
+                <div className="flex justify-between text-small font-bold text-danger">
+                  <span>Outstanding credit</span>
+                  <span>{formatCurrency(amountDue)}</span>
+                </div>
+              )}
+              {creditDueDate && (
+                <div className="flex justify-between text-caption text-text-secondary">
+                  <span>Credit due date</span>
+                  <span className="font-semibold text-text-primary">{String(creditDueDate).slice(0, 10)}</span>
+                </div>
+              )}
+            </div>
+          )}
           {isCash && (
             <>
               <div className="flex justify-between text-caption text-text-secondary">

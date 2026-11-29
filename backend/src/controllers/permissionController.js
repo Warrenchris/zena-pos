@@ -6,7 +6,18 @@ const permissionCache = require('../services/permissionCache');
 const { ensureOrgRolePermissionsSeeded, DEFAULT_PERMISSIONS } = require('../services/rolePermissionSeeder');
 
 const ROLES = ['admin', 'manager', 'cashier'];
-const ENFORCED_PERMISSIONS = ['create_sales', 'manage_settings', 'view_own_sales', 'process_refunds'];
+const ENFORCED_PERMISSIONS = [
+  'create_sales',
+  'manage_settings',
+  'view_own_sales',
+  'process_refunds',
+  'credit.view',
+  'credit.report.view',
+  'credit.limit.manage',
+  'credit.sale',
+  'credit.repayment.collect',
+  'credit.payment.allocate'
+];
 
 async function getRequesterOrgRole(req, transaction = null) {
   if (req.user?.orgRole) return req.user.orgRole;

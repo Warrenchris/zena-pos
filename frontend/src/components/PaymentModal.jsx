@@ -16,6 +16,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { withTrustedClick } from '../utils/securityUtils';
 import useCurrency from '../hooks/useCurrency';
+import { usePermissions } from '../hooks/usePermissions';
 import api from '../services/api';
 import { generateUUID } from '../utils/uuid';
 import Button from './ui/Button';
@@ -37,6 +38,7 @@ export default function PaymentModal({
   const authUser = useSelector((state) => state.auth?.user);
   const reduxSettings = useSelector((state) => state.settings?.settings || {});
   const { format: formatCurrency, getCode: getMetadata } = useCurrency();
+  const { hasPermission } = usePermissions();
   
   const [paymentStatus, setPaymentStatus] = useState('idle'); // idle, initiating, polling, redirected, failed
   const [mpesaPhone, setMpesaPhone] = useState(currentSale.customer?.phone || '');
@@ -44,6 +46,14 @@ export default function PaymentModal({
   const [cardRef, setCardRef] = useState(null);
   const [cardUrl, setCardUrl] = useState(null);
   const [localError, setLocalError] = useState(null);
+  const [creditAccount, setCreditAccount] = useState(null);
+  const [creditAccountLoading, setCreditAccountLoading] = useState(false);
+  const [creditAccountError, setCreditAccountError] = useState(null);
+  const [creditDueDate, setCreditDueDate] = useState(currentSale.creditDueDate || '');
+
+  useEffect(() => {
+    setCreditDueDate(currentSale.creditDueDate || '');
+  }, [currentSale.creditDueDate]);
 
   // C2B (direct pay) state
   const [mpesaMode, setMpesaMode] = useState('stk'); // 'stk' | 'c2b'
@@ -55,6 +65,7 @@ export default function PaymentModal({
   const [c2bPollError, setC2bPollError] = useState(null);
   const [c2bClaiming, setC2bClaiming] = useState(false);
   const c2bPollRef = useRef(null);
+  const splitMpesaIntervalsRef = useRef({});
 
   // Embedded Customer Capture in Checkout
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
@@ -171,24 +182,38 @@ export default function PaymentModal({
     setSplitLegs(prev => prev.map((leg, i) => i === index ? { ...leg, ...updates } : leg));
   };
 
+  const clearSplitLegInterval = (index) => {
+    const interval = splitMpesaIntervalsRef.current[index];
+    if (interval) clearInterval(interval);
+    delete splitMpesaIntervalsRef.current[index];
+  };
+
+  const clearAllSplitLegIntervals = () => {
+    Object.values(splitMpesaIntervalsRef.current).forEach(interval => clearInterval(interval));
+    splitMpesaIntervalsRef.current = {};
+  };
+
   const addSplitLeg = () => {
-    if (splitLegs.length < 3) {
+    if (splitLegs.length < 4) {
       setSplitLegs(prev => [...prev, { paymentMethod: 'cash', amount: '', gatewayRef: null, status: 'confirmed', checkoutRequestId: null, cardRef: null, localError: null }]);
     }
   };
 
   const removeSplitLeg = (index) => {
     if (splitLegs.length > 2) {
+      clearAllSplitLegIntervals();
       setSplitLegs(prev => prev.filter((_, i) => i !== index));
     }
   };
 
   const handleLegMethodChange = (index, method) => {
+    clearSplitLegInterval(index);
     const isCash = method === 'cash';
+    const isCredit = method === 'credit';
     updateSplitLeg(index, {
       paymentMethod: method,
       gatewayRef: null,
-      status: isCash ? 'confirmed' : 'idle',
+      status: (isCash || isCredit) ? 'confirmed' : 'idle',
       checkoutRequestId: null,
       cardRef: null,
       localError: null
@@ -196,6 +221,11 @@ export default function PaymentModal({
   };
 
   const handleInitiateMpesaLeg = async (index, amount) => {
+    clearSplitLegInterval(index);
+    if (typeof navigator === 'undefined' || !navigator.onLine) {
+      updateSplitLeg(index, { localError: 'An internet connection is required for M-Pesa.' });
+      return;
+    }
     if (!amount || isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) {
       updateSplitLeg(index, { localError: 'Please enter a valid amount.' });
       return;
@@ -228,10 +258,10 @@ export default function PaymentModal({
           const { status, gatewayRef } = statusRes.data;
 
           if (status === 'confirmed') {
-            clearInterval(mpesaLegInterval);
+            clearSplitLegInterval(index);
             updateSplitLeg(index, { status: 'confirmed', gatewayRef: gatewayRef || 'CONFIRMED' });
           } else if (status === 'failed') {
-            clearInterval(mpesaLegInterval);
+            clearSplitLegInterval(index);
             updateSplitLeg(index, { status: 'failed', localError: 'Failed' });
           }
         } catch (pollErr) {
@@ -239,10 +269,11 @@ export default function PaymentModal({
         }
 
         if (attempts >= maxAttempts) {
-          clearInterval(mpesaLegInterval);
+          clearSplitLegInterval(index);
           updateSplitLeg(index, { status: 'failed', localError: 'Timed out' });
         }
       }, 3000);
+      splitMpesaIntervalsRef.current[index] = mpesaLegInterval;
 
     } catch (err) {
       console.error('M-Pesa split leg failed:', err);
@@ -251,6 +282,10 @@ export default function PaymentModal({
   };
 
   const handleInitiateCardLeg = async (index, amount) => {
+    if (typeof navigator === 'undefined' || !navigator.onLine) {
+      updateSplitLeg(index, { localError: 'An internet connection is required for card payments.' });
+      return;
+    }
     if (!amount || isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) {
       updateSplitLeg(index, { localError: 'Please enter a valid amount.' });
       return;
@@ -308,7 +343,36 @@ export default function PaymentModal({
       return;
     }
 
-    const unconfirmedLeg = splitLegs.find(leg => leg.paymentMethod !== 'cash' && !leg.gatewayRef);
+    const creditLegs = splitLegs.filter(leg => leg.paymentMethod === 'credit');
+    if (creditLegs.length > 1 || (creditLegs.length === 1 && splitLegs.length < 2)) {
+      setLocalError('A credit split must contain exactly one credit leg and at least one real payment leg.');
+      return;
+    }
+    if (creditLegs.length === 1) {
+      if (!canSellOnCredit) {
+        setLocalError('Selling on credit requires the credit.sale permission. Ask an administrator.');
+        return;
+      }
+      if (typeof navigator === 'undefined' || !navigator.onLine) {
+        setLocalError('Credit sales require an internet connection and cannot be queued offline.');
+        return;
+      }
+      if (!currentSale.customerId) {
+        setLocalError('Select a registered customer before using credit.');
+        return;
+      }
+      if (!creditAccount || creditAccount.status !== 'active') {
+        setLocalError(creditAccountError || 'An active customer credit account is required.');
+        return;
+      }
+      const creditValue = Number(creditLegs[0].amount);
+      if (!Number.isFinite(creditValue) || creditValue <= 0 || creditValue > Number(creditAccount.availableCredit)) {
+        setLocalError('The credit amount must be positive and within the customer available credit.');
+        return;
+      }
+    }
+
+    const unconfirmedLeg = splitLegs.find(leg => !['cash', 'credit'].includes(leg.paymentMethod) && !leg.gatewayRef);
     if (unconfirmedLeg) {
       setLocalError('All M-Pesa and Card legs must be confirmed.');
       return;
@@ -343,7 +407,7 @@ export default function PaymentModal({
         })),
         total: parseFloat(currentSale.total),
         paymentMethod: 'split',
-        paymentAmount: parseFloat(currentSale.total),
+        paymentAmount: splitLegs.filter(leg => leg.paymentMethod !== 'credit').reduce((sum, leg) => sum + (parseFloat(leg.amount) || 0), 0),
         customerId: currentSale.customerId || null,
         customer: currentSale.customer,
         discount: cartDiscount ? cartDiscount.discountAmount : 0,
@@ -356,13 +420,14 @@ export default function PaymentModal({
         payments: splitLegs.map(leg => ({
           paymentMethod: leg.paymentMethod,
           amount: parseFloat(leg.amount),
-          gatewayRef: leg.gatewayRef
+          ...(leg.gatewayRef ? { gatewayRef: leg.gatewayRef } : {})
         })),
         user: authUser,
         shopSettings: reduxSettings,
         receiptNumber: currentSale.receiptNumber,
         receiptToken: currentSale.receiptToken,
-        idempotencyKey: splitIdempotencyKey
+        idempotencyKey: splitIdempotencyKey,
+        creditDueDate: creditLegs.length === 1 ? (creditDueDate || undefined) : undefined
       });
 
       currentSale.receiptNumber = meta.receiptNumber;
@@ -395,14 +460,66 @@ export default function PaymentModal({
   }, [currentSale.customer?.phone]);
 
   useEffect(() => {
+    if (!isOpen) clearAllSplitLegIntervals();
     return () => {
       if (window.mpesaInterval) {
         clearInterval(window.mpesaInterval);
       }
+      clearAllSplitLegIntervals();
     };
-  }, []);
+  }, [isOpen]);
 
   const isMpesa = currentSale.paymentMethod === 'mobile';
+  const isSplit = currentSale.paymentMethod === 'split';
+  const isCredit = currentSale.paymentMethod === 'credit';
+  const hasCreditSplitLeg = isSplit && splitLegs.some(leg => leg.paymentMethod === 'credit');
+  const requiresCreditAccount = isCredit || hasCreditSplitLeg;
+  const canSellOnCredit = hasPermission('credit.sale');
+  const creditAmount = isCredit
+    ? Number(currentSale.total || 0)
+    : splitLegs.filter(leg => leg.paymentMethod === 'credit').reduce((sum, leg) => sum + (Number(leg.amount) || 0), 0);
+
+  useEffect(() => {
+    if (!isOpen || !requiresCreditAccount) {
+      setCreditAccount(null);
+      setCreditAccountError(null);
+      setCreditAccountLoading(false);
+      return undefined;
+    }
+
+    if (!currentSale.customerId) {
+      setCreditAccount(null);
+      setCreditAccountError('Select a registered customer to use credit.');
+      setCreditAccountLoading(false);
+      return undefined;
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setCreditAccount(null);
+      setCreditAccountError('Credit account details require an internet connection.');
+      setCreditAccountLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setCreditAccount(null);
+    setCreditAccountLoading(true);
+    setCreditAccountError(null);
+    api.get(`/api/customers/${currentSale.customerId}/credit-account`, { signal: controller.signal })
+      .then(response => setCreditAccount(response.data?.account || null))
+      .catch(error => {
+        if (error.name === 'CanceledError' || error.name === 'AbortError' || error.code === 'ERR_CANCELED') return;
+        setCreditAccount(null);
+        setCreditAccountError(error.response?.status === 404
+          ? 'This customer has no credit account yet. Ask an authorized manager to establish one.'
+          : (error.response?.data?.error || 'Could not load this customer credit account.'));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCreditAccountLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [isOpen, requiresCreditAccount, currentSale.customerId]);
 
   // ── C2B polling hooks (must remain above early return for React hook rules) ─
   const c2bFetchUnclaimed = useCallback(async () => {
@@ -668,12 +785,19 @@ export default function PaymentModal({
 
   const isCash = currentSale.paymentMethod === 'cash';
   const isCard = currentSale.paymentMethod === 'card';
-  const isSplit = currentSale.paymentMethod === 'split';
-
   const sumLegs = splitLegs.reduce((sum, leg) => sum + (parseFloat(leg.amount) || 0), 0);
   const remainingBalance = currentSale.total - sumLegs;
-  const allLegsConfirmed = splitLegs.every(leg => leg.paymentMethod === 'cash' || leg.gatewayRef);
-  const canSubmitSplit = Math.abs(remainingBalance) < 0.01 && allLegsConfirmed && splitLegs.length >= 2;
+  const splitCreditLegs = splitLegs.filter(leg => leg.paymentMethod === 'credit');
+  const splitRealLegs = splitLegs.filter(leg => leg.paymentMethod !== 'credit');
+  const allLegsConfirmed = splitLegs.every(leg => leg.paymentMethod === 'cash' || leg.paymentMethod === 'credit' || Boolean(leg.gatewayRef));
+  const creditAccountValid = Boolean(creditAccount && creditAccount.status === 'active' && Number(creditAccount.availableCredit) >= creditAmount && currentSale.customerId);
+  const creditCheckoutValid = !requiresCreditAccount || (
+    canSellOnCredit && typeof navigator !== 'undefined' && navigator.onLine &&
+    creditAccountValid && creditAmount > 0 &&
+    (!creditDueDate || /^\d{4}-\d{2}-\d{2}$/.test(creditDueDate))
+  );
+  const canSubmitSplit = Math.abs(remainingBalance) < 0.01 && allLegsConfirmed && splitLegs.length >= 2 &&
+    (!hasCreditSplitLeg || (splitCreditLegs.length === 1 && splitRealLegs.length >= 1 && creditCheckoutValid));
 
   const enteredAmount = parseFloat(currentSale.paymentAmount || 0);
   const changeDue = Math.max(0, enteredAmount - currentSale.total);
@@ -883,7 +1007,7 @@ export default function PaymentModal({
         {/* Payment Methods Selector */}
         <div className="space-y-1.5">
           <label className="block text-caption font-semibold text-text-secondary uppercase tracking-wider">Payment Method</label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             <button
               type="button"
               aria-pressed={isCash}
@@ -955,8 +1079,60 @@ export default function PaymentModal({
               <ArrowsRightLeftIcon className="h-5 w-5" />
               <span className="text-caption font-semibold">Split</span>
             </button>
+            <button
+              type="button"
+              aria-pressed={isCredit}
+              disabled={(paymentStatus !== 'idle' && paymentStatus !== 'failed') || !canSellOnCredit}
+              title={!canSellOnCredit ? 'Selling on credit requires the credit.sale permission. Ask an administrator.' : 'Sell on customer credit'}
+              onClick={withTrustedClick(() => {
+                if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                  setLocalError('Credit sales require an internet connection.');
+                  return;
+                }
+                onUpdateSale(prev => ({ ...prev, paymentMethod: 'credit', paymentAmount: 0 }));
+                setLocalError(null);
+                handleCancelPayment();
+              })}
+              className={`min-h-[52px] p-2.5 rounded-xl border transition-all flex flex-col items-center justify-center space-y-1 disabled:opacity-40 ${
+                isCredit
+                  ? 'border-primary bg-primary/10 text-primary shadow-2xs font-bold'
+                  : 'border-border-default bg-surface text-text-secondary hover:border-primary/40'
+              }`}
+            >
+              <CreditCardIcon className="h-5 w-5" />
+              <span className="text-caption font-semibold">Credit</span>
+            </button>
           </div>
         </div>
+
+        {requiresCreditAccount && (
+          <div className="space-y-3 rounded-xl border border-border-default bg-surface-2/40 p-3" data-testid="credit-checkout-panel">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-small font-bold text-text-primary">Customer credit account</h4>
+              {creditAccountLoading && <span className="text-caption text-text-muted">Loading…</span>}
+            </div>
+            {!currentSale.customerId && <p className="text-caption text-danger">Select a registered customer. Walk-in and newly entered customers cannot use credit.</p>}
+            {creditAccountError && <p role="alert" className="text-caption text-danger">{creditAccountError}</p>}
+            {creditAccount && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-caption">
+                <div><span className="text-text-muted block">Credit limit</span><strong className="text-text-primary">{formatCurrency(creditAccount.creditLimit)}</strong></div>
+                <div><span className="text-text-muted block">Outstanding</span><strong className="text-text-primary">{formatCurrency(creditAccount.currentBalance)}</strong></div>
+                <div><span className="text-text-muted block">Available</span><strong className="text-text-primary">{formatCurrency(creditAccount.availableCredit)}</strong></div>
+                <div><span className="text-text-muted block">Terms</span><strong className="text-text-primary">{creditAccount.paymentTermsDays} days</strong></div>
+              </div>
+            )}
+            {creditAccount && creditAccount.status !== 'active' && <p className="text-caption text-danger">This credit account is {creditAccount.status} and cannot be used.</p>}
+            {creditAccount && creditAmount > Number(creditAccount.availableCredit) && <p className="text-caption text-danger">Credit amount exceeds available credit by {formatCurrency(creditAmount - Number(creditAccount.availableCredit))}.</p>}
+            <div className="space-y-1">
+              <label htmlFor="credit-due-date" className="block text-caption font-semibold text-text-secondary">Due date (optional)</label>
+              <input id="credit-due-date" type="date" value={creditDueDate} onChange={event => {
+                setCreditDueDate(event.target.value);
+                onUpdateSale(prev => ({ ...prev, creditDueDate: event.target.value }));
+              }} className="w-full sm:max-w-xs min-h-[42px] rounded-lg border border-border-default bg-surface px-3 text-small text-text-primary" />
+              <p className="text-caption text-text-muted">Leave blank to use the account payment terms.</p>
+            </div>
+          </div>
+        )}
 
         {/* Dynamic Payment State Indicator */}
         {paymentStatus !== 'idle' && (
@@ -1274,12 +1450,13 @@ export default function PaymentModal({
                     data-testid="split-payment-method"
                     value={leg.paymentMethod}
                     onChange={(e) => handleLegMethodChange(index, e.target.value)}
-                    disabled={leg.status === 'confirmed'}
+                    disabled={!['cash', 'credit'].includes(leg.paymentMethod) && leg.status === 'confirmed'}
                     className="min-h-[40px] min-w-0 flex-1 sm:flex-none bg-surface-2 text-text-primary border border-border-default rounded-lg p-1.5 text-caption font-semibold"
                   >
                     <option value="cash">Cash</option>
                     <option value="mpesa">M-Pesa</option>
                     <option value="card">Card</option>
+                    <option value="credit" disabled={!canSellOnCredit}>Customer Credit</option>
                   </select>
 
                   <input
@@ -1288,16 +1465,32 @@ export default function PaymentModal({
                     step="0.01"
                     placeholder="Amount"
                     value={leg.amount}
-                    disabled={leg.status === 'confirmed'}
+                    disabled={!['cash', 'credit'].includes(leg.paymentMethod) && leg.status === 'confirmed'}
                     onChange={(e) => updateSplitLeg(index, { amount: e.target.value, localError: null })}
                     className="min-h-[40px] min-w-[96px] flex-1 sm:w-24 sm:flex-none p-1.5 bg-surface border border-border-default rounded-lg text-caption font-bold text-text-primary"
                   />
 
                   <div className="min-w-0 flex-1 text-right">
-                    <Badge variant={leg.status === 'confirmed' ? 'success' : 'warning'} size="sm">
-                      {leg.status === 'confirmed' ? 'Paid' : 'Unpaid'}
+                    <Badge variant={leg.paymentMethod === 'credit' ? 'primary' : (leg.status === 'confirmed' ? 'success' : 'warning')} size="sm">
+                      {leg.paymentMethod === 'credit' ? 'On account' : (leg.status === 'confirmed' ? 'Paid' : leg.status === 'polling' ? 'Awaiting payment' : leg.status === 'redirected' ? 'Verify card' : 'Unpaid')}
                     </Badge>
                   </div>
+                  {leg.paymentMethod === 'mpesa' && ['idle', 'failed'].includes(leg.status) && (
+                    <Button type="button" size="sm" variant="outline" className="min-h-[40px]" onClick={() => handleInitiateMpesaLeg(index, leg.amount)}>
+                      Send STK
+                    </Button>
+                  )}
+                  {leg.paymentMethod === 'card' && ['idle', 'failed'].includes(leg.status) && (
+                    <Button type="button" size="sm" variant="outline" className="min-h-[40px]" onClick={() => handleInitiateCardLeg(index, leg.amount)}>
+                      Pay card
+                    </Button>
+                  )}
+                  {leg.paymentMethod === 'card' && leg.status === 'redirected' && (
+                    <Button type="button" size="sm" variant="primary" className="min-h-[40px]" onClick={() => handleVerifyCardLeg(index)}>
+                      Verify
+                    </Button>
+                  )}
+                  {leg.localError && <p role="alert" className="w-full text-caption text-danger">{leg.localError}</p>}
 
                   {splitLegs.length > 2 && (
                     <button type="button" aria-label="Remove payment leg" onClick={() => removeSplitLeg(index)} className="touch-target inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-danger p-2.5">
@@ -1308,7 +1501,7 @@ export default function PaymentModal({
               ))}
             </div>
 
-            {splitLegs.length < 3 && (
+            {splitLegs.length < 4 && (
               <button
                 type="button"
                 onClick={addSplitLeg}
@@ -1342,6 +1535,20 @@ export default function PaymentModal({
           >
             Back to Cart
           </Button>
+
+          {isCredit && (
+            <Button
+              type="button"
+              variant="primary"
+              size="md"
+              className="w-full min-h-[44px] font-bold sm:flex-1"
+              loading={processingPayment}
+              onClick={withTrustedClick(onPayment)}
+              disabled={processingPayment || !creditCheckoutValid || creditAccountLoading}
+            >
+              Complete Credit Sale
+            </Button>
+          )}
 
           {isCash && (
             <Button

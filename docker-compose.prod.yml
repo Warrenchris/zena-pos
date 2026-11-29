@@ -64,8 +64,9 @@ services:
       DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-zana_pos}
-      DB_USER: ${DB_USER:-zana_app}
-      DB_PASS: ${DB_PASSWORD}
+      DB_MIGRATION_USER: ${DB_MIGRATION_USER:?Set DB_MIGRATION_USER in .env.prod}
+      DB_MIGRATION_PASS: ${DB_MIGRATION_PASS:?Set DB_MIGRATION_PASS in .env.prod}
+      MPESA_INCOMING_MIGRATION_MAINTENANCE: ${MPESA_INCOMING_MIGRATION_MAINTENANCE:-false}
       NODE_OPTIONS: --dns-result-order=ipv4first
     depends_on:
       mysql:
@@ -107,6 +108,12 @@ services:
       DB_USER: ${DB_USER:-zana_app}
       DB_PASS: ${DB_PASSWORD}
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      MPESA_C2B_WEBHOOK_SECRET: ${MPESA_C2B_WEBHOOK_SECRET:-}
+      MPESA_C2B_IP_ALLOWLIST: ${MPESA_C2B_IP_ALLOWLIST:-}
+      MPESA_C2B_RATE_LIMIT_PER_MIN: ${MPESA_C2B_RATE_LIMIT_PER_MIN:-120}
+      MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS: ${MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS:-false}
+      MPESA_C2B_LEGACY_DEPRECATION_DATE: ${MPESA_C2B_LEGACY_DEPRECATION_DATE:-}
+      MPESA_C2B_VERIFY_TRANSACTION_STATUS: ${MPESA_C2B_VERIFY_TRANSACTION_STATUS:-false}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.prod}
@@ -208,3 +215,6 @@ volumes:
 networks:
   zana-internal-net:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
