@@ -506,69 +506,141 @@ describe('Stage 1: Customer Credit & Accounts Receivable (Database Integration T
   });
 
   describe('Migration Up / Down Idempotency & Rollback Verification', () => {
-    it('should verify migration down and up cycles on credit tables', async () => {
+    // Stage 1 credit migrations in forward (apply) order. The down/up cycle below
+    // runs real DDL against the shared test database, so it must never leave the
+    // schema half-applied if it fails or times out (SequelizeMeta is not touched
+    // by direct up()/down() calls and would keep reporting "up").
+    const STAGE1_MIGRATIONS = [
+      '../migrations/20261123163000-create-customer-credit-accounts',
+      '../migrations/20261123163100-create-customer-credit-payments-and-allocations',
+      '../migrations/20261123163200-create-customer-credit-ledger-entries',
+      '../migrations/20261123163300-add-credit-and-payment-status-to-sales',
+      '../migrations/20261125100000-enable-mpesa-credit-repayment-claims',
+      '../migrations/20261125120000-harden-customer-credit-ledger-references',
+      '../migrations/20261127090500-add-sales-shop-customer-payment-index'
+    ].map((modulePath) => require(modulePath));
+
+    // Returns a list of human-readable problems; empty means the schema is intact.
+    const findCreditSchemaProblems = async () => {
       const qi = sequelize.getQueryInterface();
+      const problems = [];
 
-      const migration7 = require('../migrations/20261127090500-add-sales-shop-customer-payment-index');
-      const migration6 = require('../migrations/20261125120000-harden-customer-credit-ledger-references');
-      const migration5 = require('../migrations/20261125100000-enable-mpesa-credit-repayment-claims');
-      const migration4 = require('../migrations/20261123163300-add-credit-and-payment-status-to-sales');
-      const migration3 = require('../migrations/20261123163200-create-customer-credit-ledger-entries');
-      const migration2 = require('../migrations/20261123163100-create-customer-credit-payments-and-allocations');
-      const migration1 = require('../migrations/20261123163000-create-customer-credit-accounts');
-
-      // Roll back every dependent migration first. Gate 4 adds a foreign key
-      // from MpesaIncomingPayments to CustomerCreditPayments, so it must be
-      // removed before Stage 1 attempts to drop the referenced payment table.
-      // Phase 4 adds idx_sales_shop_customer_payment referencing Sales.paymentStatus.
-      // The newest dependent migrations must be rolled back first.
-      await migration7.down(qi, sequelize.Sequelize);
-      await migration6.down(qi, sequelize.Sequelize);
-      await migration5.down(qi, sequelize.Sequelize);
-      await migration4.down(qi, sequelize.Sequelize);
-      await migration3.down(qi, sequelize.Sequelize);
-      await migration2.down(qi, sequelize.Sequelize);
-      await migration1.down(qi, sequelize.Sequelize);
-
-      // Verify tables dropped
-      let [tables] = await sequelize.query("SHOW TABLES LIKE 'CustomerCredit%'");
-      expect(tables.length).toBe(0);
-
-      // 2. Re-apply in forward order
-      await migration1.up(qi, sequelize.Sequelize);
-      await migration2.up(qi, sequelize.Sequelize);
-      await migration3.up(qi, sequelize.Sequelize);
-      await migration4.up(qi, sequelize.Sequelize);
-      await migration5.up(qi, sequelize.Sequelize);
-      await migration6.up(qi, sequelize.Sequelize);
-      await migration7.up(qi, sequelize.Sequelize);
-
-      // Verify Stage 1 tables, M-Pesa claim dependency, and hardened ledger references are restored.
-      [tables] = await sequelize.query("SHOW TABLES LIKE 'CustomerCredit%'");
-      expect(tables.length).toBe(4);
+      const [tables] = await sequelize.query("SHOW TABLES LIKE 'CustomerCredit%'");
+      if (tables.length !== 4) problems.push(`expected 4 CustomerCredit* tables, found ${tables.length}`);
 
       const mpesaColumns = await qi.describeTable('MpesaIncomingPayments');
-      expect(mpesaColumns.claimedByCreditPaymentId).toBeDefined();
+      if (!mpesaColumns.claimedByCreditPaymentId) problems.push('MpesaIncomingPayments.claimedByCreditPaymentId missing');
 
-      const [ledgerForeignKeys] = await sequelize.query(
-        `SELECT k.COLUMN_NAME AS columnName, k.REFERENCED_TABLE_NAME AS referencedTable,
-                r.UPDATE_RULE AS updateRule, r.DELETE_RULE AS deleteRule
-           FROM information_schema.KEY_COLUMN_USAGE k
-           JOIN information_schema.REFERENTIAL_CONSTRAINTS r
-             ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA
-            AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
-            AND r.TABLE_NAME = k.TABLE_NAME
-          WHERE k.CONSTRAINT_SCHEMA = DATABASE()
-            AND k.TABLE_NAME = 'CustomerCreditLedgerEntries'
-            AND k.REFERENCED_TABLE_NAME IS NOT NULL`
-      );
-      expect(ledgerForeignKeys).toHaveLength(6);
-      for (const foreignKey of ledgerForeignKeys) {
-        expect(foreignKey.updateRule).toBe('RESTRICT');
-        expect(foreignKey.deleteRule).toBe('RESTRICT');
+      const salesColumns = await qi.describeTable('Sales');
+      for (const column of ['paymentStatus', 'amountPaid', 'amountDue', 'creditDueDate', 'creditApprovedBy']) {
+        if (!salesColumns[column]) problems.push(`Sales.${column} missing`);
       }
-      expect(ledgerForeignKeys.map((foreignKey) => foreignKey.columnName)).not.toContain('recordedByUserId');
-      expect(ledgerForeignKeys.map((foreignKey) => foreignKey.columnName)).not.toContain('recordedByEmployeeId');
-    });
+
+      const [salesIndexes] = await sequelize.query(
+        "SHOW INDEX FROM `Sales` WHERE Key_name = 'idx_sales_shop_customer_payment'"
+      );
+      if (salesIndexes.length === 0) problems.push('Sales index idx_sales_shop_customer_payment missing');
+
+      if (tables.length === 4) {
+        const [ledgerForeignKeys] = await sequelize.query(
+          `SELECT COUNT(*) AS total
+             FROM information_schema.KEY_COLUMN_USAGE
+            WHERE CONSTRAINT_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'CustomerCreditLedgerEntries'
+              AND REFERENCED_TABLE_NAME IS NOT NULL`
+        );
+        if (Number(ledgerForeignKeys[0].total) !== 6) {
+          problems.push(`expected 6 ledger foreign keys, found ${ledgerForeignKeys[0].total}`);
+        }
+      }
+      return problems;
+    };
+
+    // Re-apply every Stage 1 migration in forward order. Migrations that are
+    // still applied throw "already exists"-style errors, which are tolerated;
+    // the final schema check is the source of truth.
+    const restoreCreditSchema = async () => {
+      const qi = sequelize.getQueryInterface();
+      const skipped = [];
+      for (const migration of STAGE1_MIGRATIONS) {
+        try {
+          await migration.up(qi, sequelize.Sequelize);
+        } catch (error) {
+          skipped.push(error.message);
+        }
+      }
+      const problems = await findCreditSchemaProblems();
+      if (problems.length > 0) {
+        throw new Error(
+          `Credit schema could not be restored: ${problems.join('; ')} (re-apply errors: ${skipped.join(' | ')})`
+        );
+      }
+    };
+
+    it('should verify migration down and up cycles on credit tables', async () => {
+      const qi = sequelize.getQueryInterface();
+      // Test-only hook to prove the finally block restores the schema: throws
+      // after N successful down() calls (N is 1-based, newest migration first).
+      const failAfterDowns = Number(process.env.CREDIT_STAGE1_SIMULATE_FAILURE_AFTER_DOWNS || 0);
+
+      let needsRestore = false;
+      try {
+        needsRestore = true;
+
+        // Roll back every dependent migration first (newest first). Gate 4 adds a
+        // foreign key from MpesaIncomingPayments to CustomerCreditPayments, and
+        // Phase 4 adds idx_sales_shop_customer_payment referencing Sales.paymentStatus.
+        const reversed = [...STAGE1_MIGRATIONS].reverse();
+        for (let i = 0; i < reversed.length; i += 1) {
+          await reversed[i].down(qi, sequelize.Sequelize);
+          if (failAfterDowns && i + 1 === failAfterDowns) {
+            throw new Error(`Simulated failure after ${failAfterDowns} down() call(s)`);
+          }
+        }
+
+        // Verify tables dropped
+        let [tables] = await sequelize.query("SHOW TABLES LIKE 'CustomerCredit%'");
+        expect(tables.length).toBe(0);
+
+        // Re-apply in forward order
+        for (const migration of STAGE1_MIGRATIONS) {
+          await migration.up(qi, sequelize.Sequelize);
+        }
+        needsRestore = false;
+
+        // Verify Stage 1 tables, M-Pesa claim dependency, and hardened ledger references are restored.
+        [tables] = await sequelize.query("SHOW TABLES LIKE 'CustomerCredit%'");
+        expect(tables.length).toBe(4);
+
+        const mpesaColumns = await qi.describeTable('MpesaIncomingPayments');
+        expect(mpesaColumns.claimedByCreditPaymentId).toBeDefined();
+
+        const [ledgerForeignKeys] = await sequelize.query(
+          `SELECT k.COLUMN_NAME AS columnName, k.REFERENCED_TABLE_NAME AS referencedTable,
+                  r.UPDATE_RULE AS updateRule, r.DELETE_RULE AS deleteRule
+             FROM information_schema.KEY_COLUMN_USAGE k
+             JOIN information_schema.REFERENTIAL_CONSTRAINTS r
+               ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA
+              AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
+              AND r.TABLE_NAME = k.TABLE_NAME
+            WHERE k.CONSTRAINT_SCHEMA = DATABASE()
+              AND k.TABLE_NAME = 'CustomerCreditLedgerEntries'
+              AND k.REFERENCED_TABLE_NAME IS NOT NULL`
+        );
+        expect(ledgerForeignKeys).toHaveLength(6);
+        for (const foreignKey of ledgerForeignKeys) {
+          expect(foreignKey.updateRule).toBe('RESTRICT');
+          expect(foreignKey.deleteRule).toBe('RESTRICT');
+        }
+        expect(ledgerForeignKeys.map((foreignKey) => foreignKey.columnName)).not.toContain('recordedByUserId');
+        expect(ledgerForeignKeys.map((foreignKey) => foreignKey.columnName)).not.toContain('recordedByEmployeeId');
+      } finally {
+        if (needsRestore) {
+          await restoreCreditSchema();
+        }
+        // Whatever happened above, the shared test database must be intact.
+        expect(await findCreditSchemaProblems()).toEqual([]);
+      }
+    }, 120000);
   });
 });
