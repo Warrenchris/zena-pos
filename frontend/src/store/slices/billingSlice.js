@@ -47,6 +47,36 @@ export const fetchInvoices = createAsyncThunk(
   }
 );
 
+export const fetchInvoiceStatus = createAsyncThunk(
+  'billing/fetchInvoiceStatus',
+  async (invoiceId, { rejectWithValue }) => {
+    try {
+      const data = await billingService.getInvoiceStatus(invoiceId);
+      return data;
+    } catch (error) {
+      return rejectWithValue({
+        message: error.response?.data?.error || error.response?.data?.message || error.message || 'Failed to fetch invoice status',
+        status: error.response?.status,
+      });
+    }
+  }
+);
+
+export const fetchInvoiceStatusByReference = createAsyncThunk(
+  'billing/fetchInvoiceStatusByReference',
+  async (invoiceReference, { rejectWithValue }) => {
+    try {
+      const data = await billingService.getInvoiceStatusByReference(invoiceReference);
+      return data;
+    } catch (error) {
+      return rejectWithValue({
+        message: error.response?.data?.error || error.response?.data?.message || error.message || 'Failed to fetch invoice status',
+        status: error.response?.status,
+      });
+    }
+  }
+);
+
 export const renewSubscription = createAsyncThunk(
   'billing/renewSubscription',
   async ({ channel, phone, planId }, { rejectWithValue }) => {
@@ -118,6 +148,7 @@ const initialState = {
     plans: false,
     subscription: false,
     invoices: false,
+    invoiceStatus: false,
   },
   error: {
     plans: null,
@@ -198,6 +229,39 @@ const billingSlice = createSlice({
       .addCase(fetchInvoices.rejected, (state, action) => {
         state.loading.invoices = false;
         state.error.invoices = action.payload?.message || 'Failed to load billing invoices';
+      })
+
+      .addCase(fetchInvoiceStatus.pending, (state) => {
+        state.loading.invoiceStatus = true;
+      })
+      .addCase(fetchInvoiceStatus.fulfilled, (state, action) => {
+        state.loading.invoiceStatus = false;
+        if (Array.isArray(state.invoices)) {
+          const invoiceIndex = state.invoices.findIndex((invoice) =>
+            Number(invoice.id) === Number(action.meta.arg)
+          );
+          if (invoiceIndex >= 0) {
+            state.invoices[invoiceIndex] = {
+              ...state.invoices[invoiceIndex],
+              status: action.payload.status,
+              paymentChannel: action.payload.paymentChannel,
+              paidAt: action.payload.paidAt
+            };
+          }
+        }
+      })
+      .addCase(fetchInvoiceStatus.rejected, (state) => {
+        state.loading.invoiceStatus = false;
+      })
+
+      .addCase(fetchInvoiceStatusByReference.pending, (state) => {
+        state.loading.invoiceStatus = true;
+      })
+      .addCase(fetchInvoiceStatusByReference.fulfilled, (state) => {
+        state.loading.invoiceStatus = false;
+      })
+      .addCase(fetchInvoiceStatusByReference.rejected, (state) => {
+        state.loading.invoiceStatus = false;
       })
 
       // renewSubscription

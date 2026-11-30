@@ -557,6 +557,52 @@ describe('Read-Only Billing Endpoints (GET /plans, /subscription, /invoices)', (
     });
   });
 
+  describe('GET /api/billing/invoices/by-reference/:ref/status', () => {
+    test('requires authentication', async () => {
+      await request(app)
+        .get('/api/billing/invoices/by-reference/SUB-INV-TEST/status')
+        .expect(401);
+    });
+
+    test('rejects non-owner organization members', async () => {
+      const invoice = await SubscriptionInvoice.findOne({
+        where: { organizationId: invoicesOrg.id }
+      });
+      await request(app)
+        .get(`/api/billing/invoices/by-reference/${encodeURIComponent(invoice.invoiceNumber)}/status`)
+        .set('Authorization', invoicesAdminToken)
+        .expect(403);
+    });
+
+    test('returns only an invoice owned by the caller organization', async () => {
+      const invoice = await SubscriptionInvoice.findOne({
+        where: { organizationId: invoicesOrg.id },
+        order: [['createdAt', 'DESC']]
+      });
+      const res = await request(app)
+        .get(`/api/billing/invoices/by-reference/${encodeURIComponent(invoice.invoiceNumber)}/status`)
+        .set('Authorization', invoicesOwnerToken)
+        .expect(200);
+
+      expect(res.body).toEqual(expect.objectContaining({
+        status: expect.any(String),
+        paymentChannel: expect.any(String),
+        amount: expect.anything(),
+        currency: expect.any(String)
+      }));
+    });
+
+    test('returns 404 for another organization invoice reference', async () => {
+      const invoice = await SubscriptionInvoice.findOne({
+        where: { organizationId: invoicesOrg.id }
+      });
+      await request(app)
+        .get(`/api/billing/invoices/by-reference/${encodeURIComponent(invoice.invoiceNumber)}/status`)
+        .set('Authorization', gfOwnerToken)
+        .expect(404);
+    });
+  });
+
   // -------------------------------------------------------------------------
   // ENDPOINT 4: GET /api/billing/invoices/:id/pdf
   // -------------------------------------------------------------------------

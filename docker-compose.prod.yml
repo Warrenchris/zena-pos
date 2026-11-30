@@ -91,6 +91,10 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:?Set FRONTEND_URL to the public https URL, e.g. https://app.example.com}
       # Leave empty to allow only FRONTEND_URL; set a comma-separated list to allow more origins.
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      # Flutterwave SaaS subscription card payments.
+      FLW_SECRET_KEY: ${FLW_SECRET_KEY:?Set FLW_SECRET_KEY in .env.prod}
+      FLW_SECRET_HASH: ${FLW_SECRET_HASH:?Set FLW_SECRET_HASH in .env.prod}
+      FLW_BILLING_REDIRECT_URL: ${FLW_BILLING_REDIRECT_URL:?Set FLW_BILLING_REDIRECT_URL to an HTTPS billing return URL}
       # Secret used to encrypt stored M-Pesa credentials (openssl rand -hex 32). Without it,
       # saving Daraja credentials in Settings fails with a server error.
       ENCRYPTION_SECRET: ${ENCRYPTION_SECRET:?Set ENCRYPTION_SECRET (openssl rand -hex 32)}

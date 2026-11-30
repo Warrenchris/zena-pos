@@ -30,6 +30,7 @@ import {
   fetchSubscription,
   fetchInvoices,
   renewSubscription,
+  fetchInvoiceStatus,
   cancelSubscription,
   reactivateSubscription,
   resetRenewalState
@@ -113,6 +114,7 @@ export default function Billing() {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [downloadingInvoiceId, setDownloadingInvoiceId] = useState(null);
+  const [mpesaStatusInvoiceId, setMpesaStatusInvoiceId] = useState(null);
 
   const handleDownloadInvoice = async (invoice) => {
     if (!invoice?.id || downloadingInvoiceId !== null) return;
@@ -144,6 +146,35 @@ export default function Billing() {
       dispatch(fetchInvoices({ page: 1, limit: 10 }));
     }
   }, [dispatch, isOwner]);
+
+  useEffect(() => {
+    if (!mpesaStatusInvoiceId) return undefined;
+
+    let attempts = 0;
+    let timeoutId = null;
+    let active = true;
+
+    const poll = async () => {
+      if (!active) return;
+      attempts += 1;
+      const resultAction = await dispatch(fetchInvoiceStatus(mpesaStatusInvoiceId));
+      if (!active) return;
+      if (fetchInvoiceStatus.fulfilled.match(resultAction) && resultAction.payload?.status === 'paid') {
+        setMpesaStatusInvoiceId(null);
+        handleRefresh();
+        return;
+      }
+      if (attempts < 20) {
+        timeoutId = window.setTimeout(poll, 3000);
+      }
+    };
+
+    poll();
+    return () => {
+      active = false;
+      if (timeoutId) window.clearTimeout(timeoutId);
+    };
+  }, [dispatch, mpesaStatusInvoiceId]);
 
   const handleRefresh = () => {
     dispatch(fetchSubscription());
@@ -185,8 +216,22 @@ export default function Billing() {
     }));
 
     if (renewSubscription.fulfilled.match(resultAction)) {
-      if (resultAction.payload?.redirectUrl) {
-        window.location.href = resultAction.payload.redirectUrl;
+      if (paymentChannel === 'card') {
+        const redirectUrl = resultAction.payload?.redirectUrl;
+        let redirectIsHttps = false;
+        try {
+          redirectIsHttps = Boolean(redirectUrl) && new URL(redirectUrl).protocol === 'https:';
+        } catch {
+          redirectIsHttps = false;
+        }
+        if (!redirectIsHttps) {
+          dispatch(resetRenewalState());
+          showToast('error', 'Secure card checkout URL is unavailable. Please try again.');
+          return;
+        }
+        window.location.assign(redirectUrl);
+      } else if (resultAction.payload?.invoiceId) {
+        setMpesaStatusInvoiceId(resultAction.payload.invoiceId);
       }
     }
   };
@@ -745,7 +790,14 @@ export default function Billing() {
               {currentPlan?.id === selectedPlan.id ? 'Renew Subscription' : `Switch to ${selectedPlan.name}`}
             </h3>
             <p className="text-small text-text-secondary mb-4">
-              Amount due: <strong className="text-text-primary">{selectedPlan.currency || 'KES'} {Number(selectedPlan.priceMonthly || 0).toLocaleString()}</strong> for 1 month renewal.
+              Amount due:{' '}
+              <strong className="text-text-primary">
+                {renewal.data?.currency || selectedPlan.currency || 'KES'}{' '}
+                {Number(renewal.data?.amount ?? selectedPlan.priceMonthly ?? 0).toLocaleString()}
+              </strong>{' '}
+              for {subscription?.billingCycle === 'yearly'
+                ? '1 year renewal'
+                : '1 month renewal'}.
             </p>
 
             {/* Conflict Warning if Downgrade Conflict */}
@@ -782,10 +834,21 @@ export default function Billing() {
                 <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
                   <CheckCircleIcon className="h-8 w-8" />
                 </div>
-                <h4 className="font-bold text-text-primary">STK Push Sent!</h4>
-                <p className="text-small text-text-secondary">
-                  Please check your phone ({phoneNumber}) and enter your M-Pesa PIN to complete the transaction.
-                </p>
+                {paymentChannel === 'card' ? (
+                  <>
+                    <h4 className="font-bold text-text-primary">Redirecting to secure payment...</h4>
+                    <p className="text-small text-text-secondary">
+                      You will return to Zana POS after checkout.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h4 className="font-bold text-text-primary">STK Push Sent!</h4>
+                    <p className="text-small text-text-secondary">
+                      Please check your phone ({phoneNumber}) and enter your M-Pesa PIN to complete the transaction.
+                    </p>
+                  </>
+                )}
                 <Button variant="primary" size="md" onClick={closeRenewalModal} className="mt-4 w-full">
                   Done
                 </Button>

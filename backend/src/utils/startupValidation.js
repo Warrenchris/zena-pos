@@ -63,6 +63,38 @@ function validateStartup() {
   }
   diagnostics.checks.push({ name: 'frontendUrl', ok: true });
 
+  if (process.env.NODE_ENV === 'production') {
+    const missingFlutterwaveEnv = [
+      'FLW_SECRET_KEY',
+      'FLW_SECRET_HASH',
+      'FLW_BILLING_REDIRECT_URL'
+    ].filter((key) => !process.env[key]);
+
+    if (missingFlutterwaveEnv.length > 0) {
+      diagnostics.checks.push({ name: 'flutterwave', ok: false, missing: missingFlutterwaveEnv });
+      logger.error('[startup] Missing required Flutterwave environment variables:', missingFlutterwaveEnv.join(', '));
+      throw new Error('Missing required Flutterwave environment variables: ' + missingFlutterwaveEnv.join(', '));
+    }
+
+    let redirectUrl;
+    try {
+      redirectUrl = new URL(process.env.FLW_BILLING_REDIRECT_URL);
+    } catch {
+      redirectUrl = null;
+    }
+    if (!redirectUrl ||
+      redirectUrl.protocol !== 'https:' ||
+      redirectUrl.hostname === 'localhost' ||
+      redirectUrl.hostname === '127.0.0.1' ||
+      redirectUrl.hostname === '::1') {
+      const problems = ['FLW_BILLING_REDIRECT_URL must be a valid https URL'];
+      diagnostics.checks.push({ name: 'flutterwave', ok: false, problems });
+      logger.error('[startup] Invalid Flutterwave configuration:', problems.join('; '));
+      throw new Error('Invalid Flutterwave configuration: ' + problems.join('; '));
+    }
+    diagnostics.checks.push({ name: 'flutterwave', ok: true });
+  }
+
   const pkgPath = path.join(root, 'package.json');
   if (!fs.existsSync(pkgPath)) {
     throw new Error('package.json not found at ' + pkgPath);

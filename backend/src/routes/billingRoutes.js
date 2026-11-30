@@ -21,6 +21,9 @@ const {
   sequelize
 } = require('../models');
 
+const cardStatusVerificationByOrg = new Map();
+const CARD_STATUS_VERIFY_COOLDOWN_MS = 5000;
+
 /**
  * GET /api/billing/plans
  * Public endpoint returning all active public billing plans.
@@ -251,6 +254,131 @@ router.get('/invoices', auth, authzContext, authorize({ requireOrgOwner: true })
 });
 
 /**
+ * GET /api/billing/invoices/by-reference/:ref/status
+ * Owner-only organization-scoped lookup used by hosted-checkout return pages.
+ */
+router.get('/invoices/by-reference/:ref/status', auth, authzContext, requireVerifiedEmail, authorize({ requireOrgOwner: true }), async (req, res) => {
+  try {
+    const organizationId = req.organizationId;
+    const invoiceReference = String(req.params.ref || '').trim();
+    if (!invoiceReference) {
+      return res.status(404).json({ error: 'Subscription invoice not found.' });
+    }
+
+    const invoice = await SubscriptionInvoice.findOne({
+      where: { invoiceNumber: invoiceReference, organizationId },
+      include: [{ model: Subscription, attributes: ['status', 'currentPeriodEnd'] }]
+    });
+    if (!invoice) {
+      return res.status(404).json({ error: 'Subscription invoice not found.' });
+    }
+
+    if (invoice.status === 'pending' && invoice.paymentChannel === 'card' && invoice.paymentReference) {
+      const throttleKey = `${organizationId}:${invoice.id}`;
+      const now = Date.now();
+      const lastVerification = cardStatusVerificationByOrg.get(throttleKey) || 0;
+      if (now - lastVerification >= CARD_STATUS_VERIFY_COOLDOWN_MS) {
+        cardStatusVerificationByOrg.set(throttleKey, now);
+        try {
+          const verifiedTransaction = await billingPaymentService.verifyCardTransactionByReference(invoice.paymentReference);
+          await billingPaymentService.settleVerifiedCardRenewal({
+            invoiceId: invoice.id,
+            organizationId,
+            paymentReference: invoice.paymentReference,
+            verifiedTransaction,
+            source: 'status reconciliation'
+          });
+        } catch (err) {
+          console.error('Flutterwave status reconciliation verification error:', err.message);
+        }
+        await invoice.reload();
+      }
+    }
+
+    const subscription = await Subscription.findByPk(invoice.subscriptionId, {
+      attributes: ['status', 'currentPeriodEnd']
+    });
+
+    return res.status(200).json({
+      status: invoice.status,
+      paymentChannel: invoice.paymentChannel,
+      amount: invoice.amount,
+      currency: invoice.currency,
+      paidAt: invoice.paidAt,
+      subscriptionStatus: subscription?.status || null,
+      currentPeriodEnd: subscription?.currentPeriodEnd || null
+    });
+  } catch (error) {
+    console.error('Error fetching subscription invoice status by reference:', error);
+    return res.status(500).json({ error: 'Failed to fetch subscription invoice status.' });
+  }
+});
+
+/**
+ * GET /api/billing/invoices/:id/status
+ * Owner-only payment status lookup, organization-scoped.
+ */
+router.get('/invoices/:id/status', auth, authzContext, requireVerifiedEmail, authorize({ requireOrgOwner: true }), async (req, res) => {
+  try {
+    const organizationId = req.organizationId;
+    const invoiceId = Number(req.params.id);
+    if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0) {
+      return res.status(404).json({ error: 'Subscription invoice not found.' });
+    }
+
+    const invoice = await SubscriptionInvoice.findOne({
+      where: { id: invoiceId, organizationId },
+      include: [{ model: Subscription, attributes: ['status', 'currentPeriodEnd'] }]
+    });
+    if (!invoice) {
+      return res.status(404).json({ error: 'Subscription invoice not found.' });
+    }
+
+    if (invoice.status === 'pending' && invoice.paymentChannel === 'card' && invoice.paymentReference) {
+      const throttleKey = `${organizationId}:${invoice.id}`;
+      const now = Date.now();
+      const lastVerification = cardStatusVerificationByOrg.get(throttleKey) || 0;
+      if (now - lastVerification >= CARD_STATUS_VERIFY_COOLDOWN_MS) {
+        cardStatusVerificationByOrg.set(throttleKey, now);
+        try {
+          const verifiedTransaction = await billingPaymentService.verifyCardTransactionByReference(invoice.paymentReference);
+          await billingPaymentService.settleVerifiedCardRenewal({
+            invoiceId: invoice.id,
+            organizationId,
+            paymentReference: invoice.paymentReference,
+            verifiedTransaction,
+            source: 'status reconciliation'
+          });
+        } catch (err) {
+          console.error('Flutterwave status reconciliation verification error:', err.message);
+          // Gateway errors do not change local state.
+        }
+        await invoice.reload();
+        await invoice.Subscription?.reload();
+      }
+    }
+
+    await invoice.reload();
+    const subscription = await Subscription.findByPk(invoice.subscriptionId, {
+      attributes: ['status', 'currentPeriodEnd']
+    });
+
+    return res.status(200).json({
+      status: invoice.status,
+      paymentChannel: invoice.paymentChannel,
+      amount: invoice.amount,
+      currency: invoice.currency,
+      paidAt: invoice.paidAt,
+      subscriptionStatus: subscription?.status || null,
+      currentPeriodEnd: subscription?.currentPeriodEnd || null
+    });
+  } catch (error) {
+    console.error('Error fetching subscription invoice status:', error);
+    return res.status(500).json({ error: 'Failed to fetch subscription invoice status.' });
+  }
+});
+
+/**
  * GET /api/billing/invoices/:id/pdf
  * Downloads a neutral subscription invoice or payment receipt.
  * Access: Organization Owner ONLY; invoice lookup is always organization-scoped.
@@ -370,6 +498,12 @@ router.post('/subscription/renew', auth, authzContext, requireVerifiedEmail, aut
       });
     }
   } catch (error) {
+    if (error.code === 'FLUTTERWAVE_NOT_CONFIGURED') {
+      return res.status(503).json({
+        error: 'Card payments are temporarily unavailable.',
+        code: 'FLUTTERWAVE_NOT_CONFIGURED'
+      });
+    }
     if (error.statusCode) {
       return res.status(error.statusCode).json({
         error: error.message,
@@ -598,8 +732,15 @@ router.post('/flutterwave/webhook', async (req, res) => {
   // 1. Webhook Signature Verification BEFORE touching database
   const secretHash = process.env.FLW_SECRET_HASH;
   const signature = req.headers['verif-hash'];
+  const signatureValue = typeof signature === 'string' ? signature : '';
+  const secretValue = typeof secretHash === 'string' ? secretHash : '';
+  const signatureMatches =
+    signatureValue.length > 0 &&
+    secretValue.length > 0 &&
+    signatureValue.length === secretValue.length &&
+    crypto.timingSafeEqual(Buffer.from(signatureValue, 'utf8'), Buffer.from(secretValue, 'utf8'));
 
-  if (!secretHash || !signature || signature !== secretHash) {
+  if (!signatureMatches) {
     await recordWebhookAuthFailure({
       provider: 'flutterwave_billing',
       ip: req.ip,
@@ -608,97 +749,75 @@ router.post('/flutterwave/webhook', async (req, res) => {
     return res.status(401).json({ error: 'Invalid or missing Flutterwave webhook signature header.' });
   }
 
-  const data = req.body?.data;
-  const txRef = data?.tx_ref;
+  if (req.body?.event !== 'charge.completed') {
+    return res.status(400).json({ error: 'Unsupported Flutterwave webhook event.' });
+  }
 
-  if (!txRef) {
+  const data = req.body?.data;
+  const transactionId = data?.id;
+  const webhookTxRef = data?.tx_ref;
+
+  if (!transactionId) {
+    return res.status(400).json({ error: 'Missing transaction id in webhook payload.' });
+  }
+  if (!webhookTxRef) {
     return res.status(400).json({ error: 'Missing tx_ref in webhook payload.' });
   }
 
-  const t = await sequelize.transaction();
+  const replayInvoice = await SubscriptionInvoice.findOne({
+    where: { paymentReference: webhookTxRef },
+    attributes: ['id', 'invoiceNumber', 'organizationId', 'status']
+  });
+  if (replayInvoice?.status === 'paid') {
+    return res.status(200).json({ message: 'Invoice already processed.' });
+  }
+
+  let verifiedTransaction;
   try {
-    // Look up invoice strictly by tx_ref saved in paymentReference with pessimistic row lock
-    const invoice = await SubscriptionInvoice.findOne({
-      where: { paymentReference: txRef },
-      lock: t.LOCK.UPDATE,
-      transaction: t
+    verifiedTransaction = await billingPaymentService.verifyCardTransaction(transactionId);
+  } catch (err) {
+    console.error('Flutterwave transaction verification failure:', err.message);
+    return res.status(502).json({ error: 'Unable to verify Flutterwave transaction.' });
+  }
+
+  const verifiedFields = {
+    id: verifiedTransaction.id,
+    tx_ref: verifiedTransaction.tx_ref,
+    status: verifiedTransaction.status,
+    amount: verifiedTransaction.amount,
+    currency: verifiedTransaction.currency,
+    payment_type: verifiedTransaction.payment_type,
+    flw_ref: verifiedTransaction.flw_ref,
+    processor_response: verifiedTransaction.processor_response
+  };
+
+  const txRef = typeof verifiedTransaction.tx_ref === 'string'
+    ? verifiedTransaction.tx_ref
+    : null;
+  if (!txRef) {
+    return res.status(400).json({ error: 'Verified transaction has no tx_ref.' });
+  }
+
+  try {
+    const settlement = await billingPaymentService.settleVerifiedCardRenewal({
+      paymentReference: txRef,
+      verifiedTransaction,
+      source: 'webhook'
     });
 
-    if (!invoice) {
-      await t.rollback();
-      return res.status(404).json({ error: 'Subscription invoice not found for this tx_ref.' });
+    if (settlement.status === 'not_found') {
+      return res.status(404).json({ error: settlement.message });
     }
-
-    // Idempotency check: Already confirmed invoices must NOT extend the period twice
-    if (invoice.status === 'paid') {
-      await billingService.logBillingActivity({
-        organizationId: invoice.organizationId,
-        action: 'SUBSCRIPTION_WEBHOOK_IDEMPOTENT_NOOP',
-        invoiceId: invoice.id,
-        details: `Duplicate Flutterwave webhook received for already confirmed invoice ${invoice.invoiceNumber}. No changes made.`
-      }, t);
-      await t.commit();
-      return res.status(200).json({ message: 'Invoice already processed.' });
+    if (settlement.status === 'invalid_channel') {
+      return res.status(400).json({ error: 'Invoice was not initiated for card payment.' });
     }
-
-    // Assert status, amount, and currency
-    const isSuccessful = data.status === 'successful';
-    const isAmountValid = Number(data.amount) >= Number(invoice.amount);
-    const isCurrencyValid = !data.currency || data.currency.toUpperCase() === invoice.currency.toUpperCase();
-
-    if (!isSuccessful || !isAmountValid || !isCurrencyValid) {
-      invoice.status = 'failed';
-      invoice.metadata = {
-        ...(invoice.metadata || {}),
-        webhook: req.body,
-        error: 'Validation failed',
-        isSuccessful,
-        isAmountValid,
-        isCurrencyValid
-      };
-      await invoice.save({ transaction: t });
-
-      await billingService.logBillingActivity({
-        organizationId: invoice.organizationId,
-        action: 'SUBSCRIPTION_PAYMENT_REJECTED',
-        invoiceId: invoice.id,
-        details: `Card webhook rejected: status=${data.status}, amount=${data.amount} (expected >= ${invoice.amount}), currency=${data.currency}`
-      }, t);
-
-      await t.commit();
-
-      // Dispatch payment failed notification after commit
-      try {
-        await billingNotificationService.notifyPaymentFailed({
-          organizationId: invoice.organizationId,
-          invoice,
-          reason: !isSuccessful ? `Card transaction was unsuccessful (status: ${data.status})` : 'Payment amount or currency mismatch'
-        });
-      } catch (notifErr) {
-        console.error('Failed to dispatch payment failed notification:', notifErr);
-      }
-
+    if (settlement.status === 'failed') {
       return res.status(400).json({ error: 'Payment validation failed or payment unsuccessful.' });
     }
-
-    // Process confirmed renewal and extend subscription
-    await billingService.processConfirmedRenewal({
-      invoice,
-      paymentMethod: 'card',
-      receiptOrTxRef: txRef,
-      gatewayReference: String(data.id || ''),
-      rawMetadata: req.body,
-      transaction: t
-    });
-
-    await t.commit();
-
-    // Invalidate Redis entitlement cache after successful commit
-    await entitlementService.invalidateOrgEntitlements(invoice.organizationId);
-
-    return res.status(200).json({ status: 'success' });
+    if (settlement.status === 'paid') {
+      return res.status(200).json({ status: 'success' });
+    }
   } catch (err) {
-    await t.rollback();
     console.error('Flutterwave webhook processing transaction error:', err);
     return res.status(500).json({ error: 'Internal webhook processing error.' });
   }

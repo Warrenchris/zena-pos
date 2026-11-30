@@ -99,6 +99,11 @@ The receipt/credit-note migrations executed in sequence:
 
 ### Backend (`backend/.env` / `.env.prod`)
 - `DB_ACCOUNT_HOST`: MySQL client host/subnet mask used by `npm run db:provision-accounts`. Set to `127.0.0.1` for local host deployments, or the internal Docker bridge subnet (e.g. `172.28.0.%` / `172.28.0.0/255.255.255.0` matching `zana-internal-net`) in production Docker Compose. Never pin a single ephemeral container IP or use `'%'`.
+- **Flutterwave SaaS Subscription Card Payments:**
+  - `FLW_SECRET_KEY`: Flutterwave secret API key used for hosted checkout initiation and transaction verification.
+  - `FLW_SECRET_HASH`: Secret hash configured in the Flutterwave dashboard; used to verify the webhook `verif-hash` header.
+  - `FLW_BILLING_REDIRECT_URL`: Public HTTPS frontend return URL for `/billing/complete` or the deployed billing route. Production startup rejects missing values, localhost, or non-HTTPS URLs.
+  - Set all three variables in `.env.prod` before starting `docker-compose.prod.yml`; Compose refuses to start if they are missing.
 - `DB_USER`, `DB_PASS`: Least-privilege runtime MySQL account (`SELECT, INSERT` only on `CustomerCreditLedgerEntries`).
 - `CREDIT_LEDGER_GRANT_CHECK_MODE`: `'warn'` (default in this release) or `'enforce'`. Set to `'enforce'` after running `npm run db:provision-accounts` so startup fails fast if `DB_USER` holds `UPDATE`/`DELETE` or schema-wide write grants.
 - `DB_MIGRATION_USER`, `DB_MIGRATION_PASS`: Schema migration MySQL account used by `backend-migrate` (`sequelize-cli db:migrate` under `NODE_ENV=production`).
