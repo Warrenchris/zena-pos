@@ -453,6 +453,20 @@ describe('Sub-Phase 6b: Subscription Renewal & Webhook Processing', () => {
 
       expect(resBadSig.status).toBe(401);
     });
+
+    it('should reject wrong event types and differing-length signatures', async () => {
+      const wrongEvent = await request(app)
+        .post('/api/billing/flutterwave/webhook')
+        .set('verif-hash', FLW_SECRET_HASH)
+        .send({ event: 'transfer.completed', data: { id: 123, tx_ref: 'IGNORED' } });
+      expect(wrongEvent.status).toBe(400);
+
+      const wrongLength = await request(app)
+        .post('/api/billing/flutterwave/webhook')
+        .set('verif-hash', FLW_SECRET_HASH + 'extra')
+        .send({ event: 'charge.completed', data: { id: 123, tx_ref: 'IGNORED' } });
+      expect(wrongLength.status).toBe(401);
+    });
   });
 
   describe('Verification 8: Flutterwave Success and Idempotency', () => {
@@ -469,6 +483,21 @@ describe('Sub-Phase 6b: Subscription Renewal & Webhook Processing', () => {
     it('should confirm invoice, extend subscription, and invalidate Redis cache on valid webhook', async () => {
       const subBefore = await Subscription.findByPk(flwInvoice.subscriptionId);
       const initialEnd = new Date(subBefore.currentPeriodEnd);
+      axios.get.mockResolvedValueOnce({
+        data: {
+          status: 'success',
+          data: {
+            id: 78945612,
+            tx_ref: FLW_TX_REF,
+            amount: parseFloat(flwInvoice.amount),
+            currency: 'KES',
+            status: 'successful',
+            payment_type: 'card',
+            flw_ref: 'test-flw-ref',
+            processor_response: 'Approved'
+          }
+        }
+      });
 
       const payload = {
         event: 'charge.completed',
@@ -501,6 +530,7 @@ describe('Sub-Phase 6b: Subscription Renewal & Webhook Processing', () => {
     });
 
     it('should be idempotent on duplicate Flutterwave delivery (returns 200, no extra period added)', async () => {
+      axios.get.mockClear();
       const subBefore = await Subscription.findByPk(flwInvoice.subscriptionId);
       const periodEndBefore = subBefore.currentPeriodEnd;
 
@@ -524,6 +554,116 @@ describe('Sub-Phase 6b: Subscription Renewal & Webhook Processing', () => {
 
       const subAfter = await Subscription.findByPk(flwInvoice.subscriptionId);
       expect(new Date(subAfter.currentPeriodEnd).toISOString()).toBe(new Date(periodEndBefore).toISOString());
+      expect(axios.get).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Verification 10: Flutterwave Verified Transaction Rejection', () => {
+    test.each([
+      ['failed status', { status: 'failed', amount: 2500, currency: 'KES', tx_ref: null }],
+      ['amount too low', { status: 'successful', amount: 2499, currency: 'KES', tx_ref: null }],
+      ['currency mismatch', { status: 'successful', amount: 2500, currency: 'USD', tx_ref: null }],
+      ['currency missing', { status: 'successful', amount: 2500, currency: null, tx_ref: null }],
+      ['tx_ref mismatch', { status: 'successful', amount: 2500, currency: 'KES', tx_ref: 'OTHER-TX-REF' }]
+    ])('does not settle when verification reports %s', async (_label, verifiedOverrides) => {
+      const txRef = `FLW-REJECT-${Date.now()}-${Math.random()}`;
+      const invoice = await billingService.generateRenewalInvoice(org.id, starterPlan.id, 'monthly');
+      invoice.paymentReference = txRef;
+      invoice.paymentChannel = 'card';
+      await invoice.save();
+
+      axios.get.mockResolvedValueOnce({
+        data: {
+          status: 'success',
+          data: {
+            id: 998800,
+            tx_ref: verifiedOverrides.tx_ref || txRef,
+            status: verifiedOverrides.status,
+            amount: verifiedOverrides.amount,
+            currency: verifiedOverrides.currency,
+            payment_type: 'card',
+            flw_ref: 'reject-flw-ref',
+            processor_response: 'Test rejection'
+          }
+        }
+      });
+
+      const res = await request(app)
+        .post('/api/billing/flutterwave/webhook')
+        .set('verif-hash', FLW_SECRET_HASH)
+        .send({
+          event: 'charge.completed',
+          data: {
+            id: 998800,
+            tx_ref: txRef,
+            status: 'successful',
+            amount: 2500,
+            currency: 'KES'
+          }
+        });
+
+      expect(res.status).toBe(400);
+      await invoice.reload();
+      expect(invoice.status).toBe('failed');
+    });
+
+    it('does not change invoice state when verification times out', async () => {
+      const txRef = `FLW-TIMEOUT-${Date.now()}`;
+      const invoice = await billingService.generateRenewalInvoice(org.id, starterPlan.id, 'monthly');
+      invoice.paymentReference = txRef;
+      invoice.paymentChannel = 'card';
+      await invoice.save();
+
+      axios.get.mockRejectedValueOnce({
+        code: 'ECONNABORTED',
+        message: 'timeout of 10000ms exceeded'
+      });
+
+      const res = await request(app)
+        .post('/api/billing/flutterwave/webhook')
+        .set('verif-hash', FLW_SECRET_HASH)
+        .send({
+          event: 'charge.completed',
+          data: { id: 998801, tx_ref: txRef, status: 'successful', amount: 2500, currency: 'KES' }
+        });
+
+      expect(res.status).toBe(502);
+      await invoice.reload();
+      expect(invoice.status).toBe('pending');
+    });
+
+    it('rejects a verified transaction for an invoice without card channel', async () => {
+      const txRef = `FLW-NONCARD-${Date.now()}`;
+      const invoice = await billingService.generateRenewalInvoice(org.id, starterPlan.id, 'monthly');
+      invoice.paymentReference = txRef;
+      invoice.paymentChannel = 'mpesa';
+      await invoice.save();
+
+      axios.get.mockResolvedValueOnce({
+        data: {
+          status: 'success',
+          data: {
+            id: 998802,
+            tx_ref: txRef,
+            status: 'successful',
+            amount: 2500,
+            currency: 'KES',
+            payment_type: 'card'
+          }
+        }
+      });
+
+      const res = await request(app)
+        .post('/api/billing/flutterwave/webhook')
+        .set('verif-hash', FLW_SECRET_HASH)
+        .send({
+          event: 'charge.completed',
+          data: { id: 998802, tx_ref: txRef, status: 'successful', amount: 2500, currency: 'KES' }
+        });
+
+      expect(res.status).toBe(400);
+      await invoice.reload();
+      expect(invoice.status).toBe('pending');
     });
   });
 
@@ -537,6 +677,37 @@ describe('Sub-Phase 6b: Subscription Renewal & Webhook Processing', () => {
 
       const subBefore = await Subscription.findByPk(raceInvoice.subscriptionId);
       const periodEndBefore = new Date(subBefore.currentPeriodEnd);
+      axios.get
+        .mockResolvedValueOnce({
+          data: {
+            status: 'success',
+            data: {
+              id: 11223344,
+              tx_ref: RACE_TX_REF,
+              amount: parseFloat(raceInvoice.amount),
+              currency: 'KES',
+              status: 'successful',
+              payment_type: 'card',
+              flw_ref: 'race-flw-ref',
+              processor_response: 'Approved'
+            }
+          }
+        })
+        .mockResolvedValueOnce({
+          data: {
+            status: 'success',
+            data: {
+              id: 11223344,
+              tx_ref: RACE_TX_REF,
+              amount: parseFloat(raceInvoice.amount),
+              currency: 'KES',
+              status: 'successful',
+              payment_type: 'card',
+              flw_ref: 'race-flw-ref',
+              processor_response: 'Approved'
+            }
+          }
+        });
 
       const payload = {
         event: 'charge.completed',

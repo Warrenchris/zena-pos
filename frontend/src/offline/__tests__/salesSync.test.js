@@ -47,7 +47,7 @@ describe('flushSales', () => {
 
     const summary = await flushSales({ cashierId: 7, api });
 
-    expect(api.post.mock.calls.map((c) => c[0])).toEqual(['/api/sales', '/api/sales']);
+    expect(api.post.mock.calls.map((c) => c[0])).toEqual(['/api/sales/sync', '/api/sales/sync']);
     expect(api.post.mock.calls[0][1].idempotencyKey).toBe(first.id);
     expect(api.post.mock.calls[1][1].idempotencyKey).toBe(second.id);
     expect(summary).toMatchObject({ synced: 2, failed: 0, remaining: 0, offline: false, blocked: null });
@@ -108,6 +108,36 @@ describe('flushSales', () => {
     expect(summary).toMatchObject({ synced: 1, failed: 1, remaining: 0 });
     expect(await statusOf(bad.id)).toMatchObject({ status: 'failed', lastError: 'Insufficient stock for Sugar', attempts: 1 });
     expect(await statusOf(good.id)).toBeUndefined();
+  });
+
+  it('marks an unsupported payment method sale rejected by the sync endpoint as failed, keeps it for inspection, and continues with other sales', async () => {
+    const [unsupportedSale, cashSale] = await queue(2);
+    const api = apiWith(async (url, body) => {
+      expect(url).toBe('/api/sales/sync');
+      if (body.idempotencyKey === unsupportedSale.id) {
+        throw httpError(400, {
+          error: 'Offline synchronization only supports cash sales. Non-cash and split payments are forbidden.',
+          code: 'OFFLINE_PAYMENT_METHOD_UNSUPPORTED'
+        });
+      }
+      return { data: { id: 'cash-sale-ok', invoiceNumber: 'INV-1234' } };
+    });
+
+    const summary = await flushSales({ cashierId: 7, api });
+
+    expect(summary).toMatchObject({ synced: 1, failed: 1, remaining: 0 });
+    const failedEntry = await statusOf(unsupportedSale.id);
+    expect(failedEntry).toMatchObject({
+      status: 'failed',
+      lastError: 'Offline synchronization only supports cash sales. Non-cash and split payments are forbidden.',
+      attempts: 1
+    });
+    // cash sale was accepted and removed from queue
+    expect(await statusOf(cashSale.id)).toBeUndefined();
+    // the failed sale remains available in the queue for inspection
+    const remainingInDb = await listQueue(7);
+    expect(remainingInDb).toHaveLength(1);
+    expect(remainingInDb[0].id).toBe(unsupportedSale.id);
   });
 
   it('does NOT treat a 409 as success (it is a conflict a person must look at) and never drops the sale', async () => {

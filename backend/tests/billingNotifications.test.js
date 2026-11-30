@@ -19,6 +19,9 @@ const billingNotificationService = require('../src/services/billingNotificationS
 const billingService = require('../src/services/billingService');
 const { checkAndSendBillingReminders } = require('../src/services/billingScheduler');
 const jwt = require('jsonwebtoken');
+const axios = require('axios');
+
+jest.mock('axios');
 
 function generateToken(payload) {
   const privateKey = process.env.JWT_PRIVATE_KEY.replace(/\\n/g, '\n');
@@ -305,6 +308,22 @@ describe('Phase 7A: Billing Notifications & Lifecycle Emails Suite', () => {
         paymentChannel: 'card',
         paymentReference: txRef,
         status: 'pending'
+      });
+
+      axios.get.mockResolvedValueOnce({
+        data: {
+          status: 'success',
+          data: {
+            id: 998877,
+            tx_ref: txRef,
+            amount: 2500,
+            currency: 'KES',
+            status: 'failed',
+            payment_type: 'card',
+            flw_ref: 'test-failed-flw-ref',
+            processor_response: 'Declined'
+          }
+        }
       });
 
       const res = await request(app)

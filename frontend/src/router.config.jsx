@@ -35,6 +35,7 @@ const FinancialAnalysis = safeLazy(() => import('./pages/FinancialAnalysis'));
 const Reports = safeLazy(() => import('./pages/Reports'));
 const Settings = safeLazy(() => import('./pages/Settings'));
 const Billing = safeLazy(() => import('./pages/Billing'));
+const BillingComplete = safeLazy(() => import('./pages/BillingComplete'));
 const Invoices = safeLazy(() => import('./pages/Invoices'));
 const Quotations = safeLazy(() => import('./pages/Quotations'));
 const Purchases = safeLazy(() => import('./pages/Purchases'));
@@ -232,6 +233,10 @@ export const routes = [
           {
             path: 'billing',
             element: <PrivateRoute><Billing /></PrivateRoute>
+          },
+          {
+            path: 'billing/complete',
+            element: <PrivateRoute><BillingComplete /></PrivateRoute>
           },
           {
             path: 'test-date-picker',

@@ -101,6 +101,27 @@ const Sale = sequelize.define('Sale', {
     type: DataTypes.TEXT,
     allowNull: true
   },
+  paymentStatus: {
+    type: DataTypes.ENUM('completed', 'partially_paid', 'unpaid'),
+    allowNull: false,
+    defaultValue: 'completed'
+  },
+  amountPaid: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true
+  },
+  amountDue: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true
+  },
+  creditDueDate: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  creditApprovedBy: {
+    type: DataTypes.STRING(36),
+    allowNull: true
+  },
   // Customer experience
   customerNotes: {
     type: DataTypes.TEXT,
@@ -256,6 +277,14 @@ const Sale = sequelize.define('Sale', {
       unique: true,
       fields: ['receiptTokenHash'],
       name: 'sales_receipt_token_hash_unique'
+    },
+    {
+      fields: ['shopId', 'paymentStatus'],
+      name: 'idx_sales_shop_payment_status'
+    },
+    {
+      fields: ['shopId', 'customerId', 'paymentStatus'],
+      name: 'idx_sales_shop_customer_payment'
     }
   ]
 });

@@ -20,6 +20,21 @@ jest.mock('../../services/api', () => ({
     taxEstimate: jest.fn(),
     employeeSales: jest.fn().mockResolvedValue({ data: [] }),
   },
+  customersAPI: {
+    getReceivablesOverview: jest.fn().mockResolvedValue({
+      data: {
+        report: {
+          asOfDate: '2026-11-27',
+          scope: { type: 'organization' },
+          summary: { openInvoiceCount: 2, outstanding: 3500, overdue: 1200, current: 2300, overdueInvoiceCount: 1 },
+          ageing: [],
+          exceptions: {},
+          reconciliation: { comparisonAvailable: true, accountBalance: 3500, outstandingInvoices: 3500, unallocatedRepayments: 0, residualVariance: 0 },
+          topCustomers: [],
+        },
+      },
+    }),
+  },
   employeesAPI: {
     getAll: jest.fn().mockResolvedValue({ data: [{ id: 1, firstName: 'John', lastName: 'Doe' }] }),
   },
@@ -266,5 +281,24 @@ describe('Reports responsive layout', () => {
       expect(tableRegion).toHaveClass('overscroll-x-contain');
       expect(tableRegion.querySelector('table')).toHaveClass('min-w-[900px]');
     });
+  });
+
+  test('renders Receivables tab for authorized roles and loads CustomerReceivablesOverview', async () => {
+    const store = createTestStore();
+    render(
+      <Provider store={store}>
+        <MemoryRouter>
+          <Reports />
+        </MemoryRouter>
+      </Provider>
+    );
+
+    const receivablesTab = screen.getByRole('button', { name: 'Receivables' });
+    expect(receivablesTab).toBeInTheDocument();
+
+    fireEvent.click(receivablesTab);
+    expect(await screen.findByRole('heading', { name: 'Receivables' })).toBeInTheDocument();
+    expect(apiModule.customersAPI.getReceivablesOverview).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('reports-quick-filters')).not.toBeInTheDocument();
   });
 });

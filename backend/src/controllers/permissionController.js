@@ -11,7 +11,70 @@ const {
 } = require('../utils/authzRoleNormalization');
 
 const ROLES = ['admin', 'manager', 'cashier'];
-const ENFORCED_PERMISSIONS = ['create_sales', 'manage_settings', 'view_own_sales', 'process_refunds'];
+const ENFORCED_PERMISSIONS = [
+  'create_sales',
+  'manage_settings',
+  'view_own_sales',
+  'process_refunds',
+  'credit.view',
+  'credit.report.view',
+  'credit.limit.manage',
+  'credit.sale',
+  'credit.repayment.collect',
+  'credit.payment.allocate'
+];
+
+exports.UI_AUTHORITATIVE_PERMISSIONS = UI_AUTHORITATIVE_PERMISSIONS;
+
+// GET /api/permissions/me
+exports.getMyPermissions = async (req, res) => {
+  try {
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+
+    if (req.authz) {
+      const effectiveRole = req.authz.role?.effectiveRole || null;
+      const organizationId = req.authz.tenant?.organizationId ?? null;
+      const rawGranted = req.authz.permissions?.granted
+        ? Array.from(req.authz.permissions.granted)
+        : [];
+      const permissions = rawGranted.includes('*') ? ['all'] : rawGranted;
+
+      return res.json({
+        success: true,
+        role: effectiveRole,
+        organizationId,
+        permissions,
+        managedPermissions: [...UI_AUTHORITATIVE_PERMISSIONS]
+      });
+    }
+
+    const organizationId = req.organizationId || req.user?.organizationId || null;
+    const orgRole = await getRequesterOrgRole(req);
+    const effectiveRole = resolveEffectiveRole({
+      tokenRole: req.user.role,
+      orgRole,
+      rawRole: req.user.position || req.user.role
+    });
+    const permissions = await resolveEffectivePermissions({
+      effectiveRole,
+      orgRole,
+      organizationId
+    });
+
+    return res.json({
+      success: true,
+      role: effectiveRole,
+      organizationId,
+      permissions,
+      managedPermissions: [...UI_AUTHORITATIVE_PERMISSIONS]
+    });
+  } catch (error) {
+    console.error('Error fetching current user permissions:', error);
+    return res.status(500).json({ error: 'Failed to fetch current user permissions' });
+  }
+};
 
 exports.UI_AUTHORITATIVE_PERMISSIONS = UI_AUTHORITATIVE_PERMISSIONS;
 

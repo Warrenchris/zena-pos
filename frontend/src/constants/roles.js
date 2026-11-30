@@ -24,7 +24,13 @@ export const ROLE_PERMISSIONS = {
       'manage_sales',
       'manage_expenses',
       'view_customers',
-      'process_refunds'
+      'process_refunds',
+      'credit.view',
+      'credit.report.view',
+      'credit.limit.manage',
+      'credit.sale',
+      'credit.repayment.collect',
+      'credit.payment.allocate'
     ]
   },
   [SYSTEM_ROLES.ORG_ADMIN]: {
@@ -39,7 +45,13 @@ export const ROLE_PERMISSIONS = {
       'manage_sales',
       'manage_expenses',
       'view_customers',
-      'process_refunds'
+      'process_refunds',
+      'credit.view',
+      'credit.report.view',
+      'credit.limit.manage',
+      'credit.sale',
+      'credit.repayment.collect',
+      'credit.payment.allocate'
     ]
   },
   [SYSTEM_ROLES.CASHIER]: {
@@ -49,7 +61,8 @@ export const ROLE_PERMISSIONS = {
       'access_pos',
       'create_sales',
       'view_products',
-      'view_own_sales'
+      'view_own_sales',
+      'credit.view'
     ]
   },
   [SYSTEM_ROLES.EMPLOYEE]: {
@@ -59,7 +72,8 @@ export const ROLE_PERMISSIONS = {
       'access_pos',
       'create_sales',
       'view_products',
-      'view_own_sales'
+      'view_own_sales',
+      'credit.view'
     ]
   }
 };

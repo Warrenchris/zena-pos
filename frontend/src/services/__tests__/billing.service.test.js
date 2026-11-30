@@ -31,4 +31,15 @@ describe('billing service PDF downloads', () => {
 
     await expect(billingService.downloadInvoicePdf(43)).rejects.toBe(error);
   });
+
+  test('fetches invoice status by invoice id', async () => {
+    api.get.mockResolvedValue({
+      data: { status: 'paid', amount: '2500.00', currency: 'KES' }
+    });
+
+    const result = await billingService.getInvoiceStatus(44);
+
+    expect(api.get).toHaveBeenCalledWith('/api/billing/invoices/44/status');
+    expect(result.status).toBe('paid');
+  });
 });

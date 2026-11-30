@@ -6,6 +6,7 @@ const sequelize = require('../config/database');
 const mpesaService = require('../services/mpesaService');
 const { PendingPayment, Sale } = require('../models');
 const saleController = require('../controllers/saleController');
+const CustomerCreditService = require('../services/CustomerCreditService');
 const logger = require('../utils/logger');
 const { recordWebhookAuthFailure } = require('../utils/webhookAlerting');
 
@@ -128,17 +129,21 @@ router.post('/callback', async (req, res) => {
       }
 
       if (resultCode === 0) {
-        // Validate paid amount against requested amount
-        if (Number(amount) < Number(pendingPayment.amount)) {
+        // Persist the actual callback-confirmed amount so downstream split checkout
+        // can compare the real provider amount with the requested M-Pesa leg.
+        const confirmedAmountCents = CustomerCreditService.toCents(amount, 'M-Pesa confirmed amount');
+        const requestedAmountCents = CustomerCreditService.toCents(pendingPayment.amount, 'M-Pesa requested amount');
+        if (confirmedAmountCents < requestedAmountCents) {
           await pendingPayment.update({ status: 'failed' }, { transaction: t });
           const err = new Error('Paid amount is less than pending payment amount.');
           err.statusCode = 400;
           throw err;
         }
 
-        const saleData = pendingPayment.saleData || {};
+        const saleData = { ...(pendingPayment.saleData || {}) };
         saleData.paymentReference = mpesaReceiptNumber;
         saleData.paymentProvider = 'mpesa';
+        saleData.confirmedAmount = CustomerCreditService.toCurrency(confirmedAmountCents);
         saleData.paymentNotes = `M-Pesa STK Push confirmed. Receipt: ${mpesaReceiptNumber}`;
 
         // Create the sale using extracted logic ONLY if it's a standard checkout (contains items)

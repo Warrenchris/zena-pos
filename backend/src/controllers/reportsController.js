@@ -16,6 +16,7 @@ const {
   buildNonCancelledSaleSqlCondition
 } = require('../constants/saleFilters');
 const { operatingExpenseCategoryFilter } = require('../utils/expenseScope');
+const { summarizeSalesAndCredit, fetchCreditRepayments } = require('../utils/salesCashCreditSummary');
 
 const round2 = (num) => Math.round((parseFloat(num || 0) + Number.EPSILON) * 100) / 100;
 
@@ -337,6 +338,38 @@ exports.getSalesSummary = async (req, res) => {
     const avgOrderValue = totSales > 0 ? Math.round(((totRevenue / totSales) + Number.EPSILON) * 100) / 100 : 0;
     const refundRate = totSales > 0 ? Math.round(((refundCount / totSales * 100) + Number.EPSILON) * 100) / 100 : 0;
 
+    let zReportSummary = {
+      salesIssued: totRevenue,
+      creditIssued: 0,
+      cashCollectedFromSales: 0,
+      collectedFromSales: 0,
+      collectedRevenue: 0,
+      collectedSalesByMethod: { cash: 0, mpesa: 0, card: 0, other: 0 },
+      creditRepaymentsCollected: { cash: 0, mpesa: 0, other: 0, total: 0 },
+      totalCashCollected: 0,
+      totalCollected: 0
+    };
+    try {
+      const [summarySales, summaryRepayments] = await Promise.all([
+        Sale.findAll({
+          where,
+          attributes: ['id', 'total', 'paymentMethod'],
+          raw: true
+        }),
+        fetchCreditRepayments({
+          shopId,
+          startDate: where.createdAt?.[Op.between]?.[0] || null,
+          endDate: where.createdAt?.[Op.between]?.[1] || null
+        })
+      ]);
+      zReportSummary = await summarizeSalesAndCredit({
+        sales: summarySales,
+        repayments: summaryRepayments
+      });
+    } catch (zErr) {
+      console.warn('Z-report credit/cash separation summary failed:', zErr?.message);
+    }
+
     const response = {
       kpis: {
         totalRevenue: totRevenue,
@@ -346,8 +379,17 @@ exports.getSalesSummary = async (req, res) => {
         averageOrderValue: avgOrderValue,
         refundCount,
         refundAmount,
-        refundRate
+        refundRate,
+        salesIssued: zReportSummary.salesIssued,
+        creditIssued: zReportSummary.creditIssued,
+        cashCollectedFromSales: zReportSummary.cashCollectedFromSales,
+        collectedFromSales: zReportSummary.collectedFromSales,
+        collectedRevenue: zReportSummary.collectedRevenue,
+        creditRepaymentsCollected: zReportSummary.creditRepaymentsCollected,
+        totalCashCollected: zReportSummary.totalCashCollected,
+        totalCollected: zReportSummary.totalCollected
       },
+      zReport: zReportSummary,
       salesTrend: (salesTrend || []).map(row => {
         const get = (r, k) => (r && typeof r.getDataValue === 'function' ? r.getDataValue(k) : r && r[k]);
         return {

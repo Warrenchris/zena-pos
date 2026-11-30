@@ -17,17 +17,15 @@ module.exports = async () => {
       execSync('node ./node_modules/sequelize-cli/lib/sequelize db:create --env test', { stdio: 'inherit' });
       console.log('[Test Setup] Running migrations on test database...');
       execSync('node ./node_modules/sequelize-cli/lib/sequelize db:migrate --env test', { stdio: 'inherit' });
+    } else if (process.env.RUN_TEST_DB_MIGRATIONS === 'true') {
+      // Explicit opt-in only: migrations may contain non-transactional MySQL DDL.
+      // A migration failure must fail setup rather than produce a false-green test run.
+      execSync('node ./node_modules/sequelize-cli/lib/sequelize db:create --env test', { stdio: 'pipe' });
+      execSync('node ./node_modules/sequelize-cli/lib/sequelize db:migrate --env test', { stdio: 'inherit' });
+      console.log('[Test Setup] Explicit test database migrations completed successfully.');
     } else {
-      try {
-        execSync('node ./node_modules/sequelize-cli/lib/sequelize db:create --env test', { stdio: 'pipe' });
-      } catch (e) {}
-      try {
-        execSync('node ./node_modules/sequelize-cli/lib/sequelize db:migrate --env test', { stdio: 'inherit' });
-      } catch (migErr) {
-        console.warn('[Test Setup] db:migrate warning (schema may already be migrated):', migErr.message);
-      }
+      console.log('[Test Setup] Automatic migrations skipped. Use RUN_TEST_DB_MIGRATIONS=true only after backing up the test database and reviewing pending DDL.');
     }
-    console.log('[Test Setup] Database schema migrations completed successfully.');
 
 process.env.REDIS_DB = process.env.TEST_REDIS_DB || '1';
 
@@ -35,8 +33,8 @@ process.env.REDIS_DB = process.env.TEST_REDIS_DB || '1';
     const { Sequelize } = require('sequelize');
     const sequelize = new Sequelize(
       process.env.DB_NAME,
-      process.env.DB_USER,
-      process.env.DB_PASS,
+      process.env.TEST_DB_USER || process.env.DB_USER,
+      process.env.TEST_DB_PASS || process.env.DB_PASS,
       {
         host: process.env.DB_HOST || '127.0.0.1',
         port: process.env.DB_PORT ? Number(process.env.DB_PORT) : 3306,

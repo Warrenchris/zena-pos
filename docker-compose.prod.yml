@@ -64,8 +64,9 @@ services:
       DB_HOST: mysql
       DB_PORT: 3306
       DB_NAME: ${DB_NAME:-zana_pos}
-      DB_USER: ${DB_USER:-zana_app}
-      DB_PASS: ${DB_PASSWORD}
+      DB_MIGRATION_USER: ${DB_MIGRATION_USER:?Set DB_MIGRATION_USER in .env.prod}
+      DB_MIGRATION_PASS: ${DB_MIGRATION_PASS:?Set DB_MIGRATION_PASS in .env.prod}
+      MPESA_INCOMING_MIGRATION_MAINTENANCE: ${MPESA_INCOMING_MIGRATION_MAINTENANCE:-false}
       NODE_OPTIONS: --dns-result-order=ipv4first
     depends_on:
       mysql:
@@ -90,6 +91,10 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:?Set FRONTEND_URL to the public https URL, e.g. https://app.example.com}
       # Leave empty to allow only FRONTEND_URL; set a comma-separated list to allow more origins.
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      # Flutterwave SaaS subscription card payments.
+      FLW_SECRET_KEY: ${FLW_SECRET_KEY:?Set FLW_SECRET_KEY in .env.prod}
+      FLW_SECRET_HASH: ${FLW_SECRET_HASH:?Set FLW_SECRET_HASH in .env.prod}
+      FLW_BILLING_REDIRECT_URL: ${FLW_BILLING_REDIRECT_URL:?Set FLW_BILLING_REDIRECT_URL to an HTTPS billing return URL}
       # Secret used to encrypt stored M-Pesa credentials (openssl rand -hex 32). Without it,
       # saving Daraja credentials in Settings fails with a server error.
       ENCRYPTION_SECRET: ${ENCRYPTION_SECRET:?Set ENCRYPTION_SECRET (openssl rand -hex 32)}
@@ -107,6 +112,12 @@ services:
       DB_USER: ${DB_USER:-zana_app}
       DB_PASS: ${DB_PASSWORD}
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      MPESA_C2B_WEBHOOK_SECRET: ${MPESA_C2B_WEBHOOK_SECRET:-}
+      MPESA_C2B_IP_ALLOWLIST: ${MPESA_C2B_IP_ALLOWLIST:-}
+      MPESA_C2B_RATE_LIMIT_PER_MIN: ${MPESA_C2B_RATE_LIMIT_PER_MIN:-120}
+      MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS: ${MPESA_C2B_ALLOW_LEGACY_UNAUTHENTICATED_PATHS:-false}
+      MPESA_C2B_LEGACY_DEPRECATION_DATE: ${MPESA_C2B_LEGACY_DEPRECATION_DATE:-}
+      MPESA_C2B_VERIFY_TRANSACTION_STATUS: ${MPESA_C2B_VERIFY_TRANSACTION_STATUS:-false}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.prod}
@@ -208,3 +219,6 @@ volumes:
 networks:
   zana-internal-net:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

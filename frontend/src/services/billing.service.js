@@ -68,6 +68,16 @@ const downloadInvoicePdf = async (invoiceId) => {
   return response.data;
 };
 
+const getInvoiceStatus = async (invoiceId) => {
+  const response = await api.get(`/api/billing/invoices/${invoiceId}/status`);
+  return response.data;
+};
+
+const getInvoiceStatusByReference = async (invoiceReference) => {
+  const response = await api.get(`/api/billing/invoices/by-reference/${encodeURIComponent(invoiceReference)}/status`);
+  return response.data;
+};
+
 const renewSubscription = async ({ channel = 'mpesa', phone, planId }) => {
   const response = await api.post('/api/billing/subscription/renew', {
     channel,
@@ -92,6 +102,8 @@ export default {
   getSubscription,
   getInvoices,
   downloadInvoicePdf,
+  getInvoiceStatus,
+  getInvoiceStatusByReference,
   renewSubscription,
   cancelSubscription,
   reactivateSubscription,

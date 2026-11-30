@@ -2,7 +2,8 @@
 
 const billingService = require('./billingService');
 const billingNotificationService = require('./billingNotificationService');
-const { Subscription, Plan } = require('../models');
+const billingPaymentService = require('./billingPaymentService');
+const { Subscription, SubscriptionInvoice, Plan } = require('../models');
 const { Op } = require('sequelize');
 const logger = require('../utils/logger');
 const redisClient = require('../config/redis');
@@ -14,6 +15,84 @@ let schedulerTimer = null;
 let warmupTimer = null;
 let lastRunAt = null;
 let lastRunResult = null;
+
+async function reconcilePendingCardInvoices(asOfDate = new Date()) {
+  const cutoverOlderThan = new Date(asOfDate.getTime() - 10 * 60 * 1000);
+  const youngerThan = new Date(asOfDate.getTime() - 48 * 60 * 60 * 1000);
+  const batchLimit = 25;
+  const jobRunId = crypto.randomUUID();
+  const lockKey = 'lock:billing_card_reconciliation';
+  let acquiredLock = false;
+
+  if (redisClient && redisClient.status === 'ready') {
+    try {
+      const acquired = await redisClient.set(lockKey, jobRunId, 'NX', 'EX', 300);
+      if (!acquired) {
+        return { reconciled: 0, failed: 0, skipped: true };
+      }
+      acquiredLock = true;
+    } catch (err) {
+      logger.warn(`[BillingCardReconciliation] Failed to acquire Redis lock: ${err.message}`);
+    }
+  }
+
+  try {
+    const invoices = await SubscriptionInvoice.findAll({
+      where: {
+        status: 'pending',
+        paymentChannel: 'card',
+        paymentReference: { [Op.ne]: null },
+        createdAt: {
+          [Op.lt]: cutoverOlderThan,
+          [Op.gt]: youngerThan
+        }
+      },
+      order: [['createdAt', 'ASC']],
+      limit: batchLimit
+    });
+
+    let reconciled = 0;
+    let failed = 0;
+    for (const invoice of invoices) {
+      try {
+        const verifiedTransaction = await billingPaymentService.verifyCardTransactionByReference(
+          invoice.paymentReference
+        );
+        const result = await billingPaymentService.settleVerifiedCardRenewal({
+          invoiceId: invoice.id,
+          organizationId: invoice.organizationId,
+          paymentReference: invoice.paymentReference,
+          verifiedTransaction,
+          source: 'scheduled reconciliation'
+        });
+        if (result.status === 'paid') reconciled++;
+        else failed++;
+      } catch (err) {
+        failed++;
+        logger.warn(`[BillingCardReconciliation] Invoice ${invoice.id} could not be reconciled: ${err.message}`, {
+          jobRunId,
+          invoiceId: invoice.id
+        });
+      }
+    }
+
+    logger.info(`[BillingCardReconciliation] Completed batch`, {
+      jobRunId,
+      reconciled,
+      failed,
+      considered: invoices.length
+    });
+    return { reconciled, failed, skipped: false };
+  } finally {
+    if (acquiredLock && redisClient && redisClient.status === 'ready') {
+      try {
+        await redisClient.del(lockKey);
+      } catch (err) {
+        logger.warn(`[BillingCardReconciliation] Failed to release Redis lock: ${err.message}`);
+      }
+    }
+  }
+}
 
 /**
  * Executes a single subscription expiration & transition run with structured audit logging.
@@ -51,6 +130,12 @@ async function runSubscriptionTransitionJob(asOfDate = new Date()) {
 
   try {
     const transitionResult = await billingService.checkAndTransitionExpiredSubscriptions(asOfDate);
+    let reconciliationResult = { reconciled: 0, failed: 0, skipped: false };
+    try {
+      reconciliationResult = await reconcilePendingCardInvoices(asOfDate);
+    } catch (reconciliationErr) {
+      logger.error(`[BillingScheduler] Card reconciliation batch failed: ${reconciliationErr.message}`);
+    }
     let reminderResult = { trialEnding5d: 0, trialEnding1d: 0, renewalDue7d: 0, renewalDue1d: 0 };
     try {
       reminderResult = await checkAndSendBillingReminders(asOfDate);
@@ -61,6 +146,7 @@ async function runSubscriptionTransitionJob(asOfDate = new Date()) {
     const durationMs = Date.now() - startTime.getTime();
     const result = {
       ...transitionResult,
+      reconciliation: reconciliationResult,
       reminders: reminderResult
     };
 
@@ -275,6 +361,7 @@ async function checkAndSendBillingReminders(asOfDate = new Date()) {
 
 module.exports = {
   runSubscriptionTransitionJob,
+  reconcilePendingCardInvoices,
   checkAndSendBillingReminders,
   startBillingScheduler,
   stopBillingScheduler,

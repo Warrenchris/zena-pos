@@ -147,7 +147,8 @@ export async function prepareSalePayload(params = {}) {
     customer: customerObj,
     customerId: params.customerId || null,
     notes: params.notes || '',
-    ...(params.payments ? { payments: params.payments } : {})
+    ...(params.payments ? { payments: params.payments } : {}),
+    ...(params.creditDueDate ? { creditDueDate: params.creditDueDate } : {})
   };
 
   const meta = {

@@ -171,4 +171,42 @@ describe('prepareSalePayload', () => {
     // But carries the bumped receipt number
     expect(sale1Retry.receiptNumber).toBe('R-BUMP-000002');
   });
+
+  test('includes a credit due date and preserves a zero paid amount for single credit checkout', async () => {
+    const { salePayload, meta } = await prepareSalePayload({
+      items: [{ productId: 91, quantity: 1, price: 1200 }],
+      total: 1200,
+      paymentMethod: 'credit',
+      paymentAmount: 0,
+      creditDueDate: '2026-12-10',
+      customerId: 44
+    });
+
+    expect(salePayload.paymentMethod).toBe('credit');
+    expect(salePayload.paymentAmount).toBe(0);
+    expect(salePayload.changeAmount).toBe(0);
+    expect(salePayload.creditDueDate).toBe('2026-12-10');
+    expect(meta.paymentAmount).toBe(0);
+  });
+
+  test('includes a credit leg and due date in split checkout payload', async () => {
+    const { salePayload } = await prepareSalePayload({
+      items: [{ productId: 92, quantity: 1, price: 1000 }],
+      total: 1000,
+      paymentMethod: 'split',
+      paymentAmount: 600,
+      creditDueDate: '2026-12-15',
+      payments: [
+        { paymentMethod: 'cash', amount: 600 },
+        { paymentMethod: 'credit', amount: 400 }
+      ]
+    });
+
+    expect(salePayload.payments).toEqual([
+      { paymentMethod: 'cash', amount: 600 },
+      { paymentMethod: 'credit', amount: 400 }
+    ]);
+    expect(salePayload.creditDueDate).toBe('2026-12-15');
+    expect(salePayload.changeAmount).toBe(0);
+  });
 });
