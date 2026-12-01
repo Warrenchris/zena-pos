@@ -52,6 +52,40 @@ const OrganizationMembership = sequelize.define('OrganizationMembership', {
         throw new Error('OrganizationMembership must have exactly one of userId or employeeId.');
       }
     }
+  },
+  hooks: {
+    async beforeValidate(instance, options) {
+      if (instance.userId !== null && instance.userId !== undefined) {
+        const User = require('./User');
+        const user = await User.findByPk(instance.userId, {
+          attributes: ['id', 'role'],
+          ...(options?.transaction ? { transaction: options.transaction } : {})
+        });
+        if (user && user.role === 'super_admin') {
+          const err = new Error('Platform super_admin users cannot hold an OrganizationMembership.');
+          err.code = 'SUPER_ADMIN_MEMBERSHIP_FORBIDDEN';
+          throw err;
+        }
+      }
+    },
+    async beforeBulkCreate(instances, options) {
+      const userIds = instances
+        .map((inst) => inst.userId)
+        .filter((id) => id !== null && id !== undefined);
+      if (userIds.length > 0) {
+        const User = require('./User');
+        const superAdmin = await User.findOne({
+          where: { id: userIds, role: 'super_admin' },
+          attributes: ['id'],
+          ...(options?.transaction ? { transaction: options.transaction } : {})
+        });
+        if (superAdmin) {
+          const err = new Error('Platform super_admin users cannot hold an OrganizationMembership.');
+          err.code = 'SUPER_ADMIN_MEMBERSHIP_FORBIDDEN';
+          throw err;
+        }
+      }
+    }
   }
 });
 

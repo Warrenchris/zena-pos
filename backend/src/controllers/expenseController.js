@@ -6,18 +6,15 @@ const Employee = require('../models/Employee');
 const sequelize = require('../config/database');
 const { parseDate } = require('../utils/dateUtils');
 const { operatingExpenseCategoryFilter } = require('../utils/expenseScope');
+const { requireTenantScope, buildTenantWhere } = require('../utils/tenantScope');
 const { logActivity } = require('../middleware/logger');
 const { invalidateShopInsightsCache } = require('../services/insightsCacheService');
 
-// Canonical authz context resolution helper
-const getAuthContext = (req) => {
-  const organizationId = req.authz?.tenant?.organizationId || req.organizationId || req.user?.organizationId || null;
-  const shopId = req.authz?.scope?.activeShopId || req.shopId || req.user?.shopId || null;
+// Canonical authz identity helper
+const getActorIdentity = (req) => {
   const isEmployee = req.authz ? Boolean(req.authz.identity?.isEmployee) : (req.user ? Boolean(req.user.isEmployee) : false);
   const actorId = req.authz ? req.authz.identity?.id : req.user?.id;
-  const resolvedUserId = req.authz ? req.authz.identity?.userId : (!isEmployee ? actorId : null);
-  const resolvedEmployeeId = req.authz ? req.authz.identity?.employeeId : (isEmployee ? actorId : null);
-  return { organizationId, shopId, isEmployee, actorId, resolvedUserId, resolvedEmployeeId };
+  return { isEmployee, actorId };
 };
 
 // Get all expenses with pagination and filtering
@@ -28,12 +25,11 @@ exports.getAllExpenses = async (req, res) => {
     const offset = (page - 1) * limit;
     
     const { startDate, endDate, category } = req.query;
-    const { organizationId, shopId } = getAuthContext(req);
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
     
     // Build where clause based on filters with strict multi-tenant & branch scoping
-    const whereClause = { ...operatingExpenseCategoryFilter(category) };
-    if (shopId) whereClause.shopId = shopId;
-    if (organizationId) whereClause.organizationId = organizationId;
+    const whereClause = buildTenantWhere(scope, operatingExpenseCategoryFilter(category), { mode: 'both' });
 
     if (startDate && endDate) {
       whereClause.date = {
@@ -75,10 +71,9 @@ exports.getAllExpenses = async (req, res) => {
 // Get expense by ID
 exports.getExpenseById = async (req, res) => {
   try {
-    const { organizationId, shopId } = getAuthContext(req);
-    const whereClause = { id: req.params.id };
-    if (organizationId) whereClause.organizationId = organizationId;
-    if (shopId) whereClause.shopId = shopId;
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
+    const whereClause = buildTenantWhere(scope, { id: req.params.id }, { mode: 'both' });
 
     const expense = await Expense.findOne({
       where: whereClause,
@@ -126,7 +121,10 @@ exports.createExpense = async (req, res) => {
       notes
     } = req.body;
 
-    const { organizationId, shopId, isEmployee, actorId } = getAuthContext(req);
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
+    const { organizationId, shopId } = scope;
+    const { isEmployee, actorId } = getActorIdentity(req);
 
     const resolvedUserId = !isEmployee ? actorId : null;
     const resolvedEmployeeId = isEmployee ? actorId : null;
@@ -188,10 +186,11 @@ exports.updateExpense = async (req, res) => {
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { organizationId, shopId, isEmployee, actorId } = getAuthContext(req);
-    const whereClause = { id: req.params.id };
-    if (organizationId) whereClause.organizationId = organizationId;
-    if (shopId) whereClause.shopId = shopId;
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
+    const { organizationId, shopId } = scope;
+    const { isEmployee, actorId } = getActorIdentity(req);
+    const whereClause = buildTenantWhere(scope, { id: req.params.id }, { mode: 'both' });
 
     const expense = await Expense.findOne({ where: whereClause });
     if (!expense) {
@@ -256,10 +255,11 @@ exports.updateExpense = async (req, res) => {
 // Delete expense
 exports.deleteExpense = async (req, res) => {
   try {
-    const { organizationId, shopId, isEmployee, actorId } = getAuthContext(req);
-    const whereClause = { id: req.params.id };
-    if (organizationId) whereClause.organizationId = organizationId;
-    if (shopId) whereClause.shopId = shopId;
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
+    const { organizationId, shopId } = scope;
+    const { isEmployee, actorId } = getActorIdentity(req);
+    const whereClause = buildTenantWhere(scope, { id: req.params.id }, { mode: 'both' });
 
     const expense = await Expense.findOne({ where: whereClause });
     if (!expense) {
@@ -288,18 +288,21 @@ exports.deleteExpense = async (req, res) => {
 exports.getExpenseStatistics = async (req, res) => {
   try {
     const { startDate, endDate, category } = req.query;
-    const { organizationId, shopId } = getAuthContext(req);
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
 
-    const whereClause = {
-      ...(shopId ? { shopId } : {}),
-      ...(organizationId ? { organizationId } : {}),
-      ...(startDate && endDate ? {
-        date: {
-          [Op.between]: [parseDate(startDate), parseDate(endDate)]
-        }
-      } : {}),
-      ...operatingExpenseCategoryFilter(category)
-    };
+    const whereClause = buildTenantWhere(
+      scope,
+      {
+        ...(startDate && endDate ? {
+          date: {
+            [Op.between]: [parseDate(startDate), parseDate(endDate)]
+          }
+        } : {}),
+        ...operatingExpenseCategoryFilter(category)
+      },
+      { mode: 'both' }
+    );
 
     // Get total expenses and category breakdown with strict multi-tenant & shop scoping
     const [totalExpenses, categoryBreakdown, monthlyTrend] = await Promise.all([

@@ -83,6 +83,16 @@ describe('Gate 2A: Canonical Authorization Context & Authorization Epoch Infrast
       });
     });
 
+    testApp.get('/api/platform/test-authz', auth, (req, res) => {
+      res.json({
+        authz: {
+          identity: req.authz.identity,
+          tenant: req.authz.tenant,
+          role: req.authz.role
+        }
+      });
+    });
+
     testApp.get('/test/check-role-admin', auth, checkRole(['admin']), (req, res) => {
       res.json({ success: true, role: req.authz.role.effectiveRole });
     });
@@ -543,7 +553,7 @@ describe('Gate 2A: Canonical Authorization Context & Authorization Epoch Infrast
   });
 
   // 10. Platform super_admin boundary preservation
-  it('Scenario 10: platform super_admin operates out of tenant scope with universal permissions', async () => {
+  it('Scenario 10: platform super_admin operates on /api/platform out of tenant scope and is denied on tenant routes', async () => {
     const token = tokenFor({
       id: superAdminUser.id,
       role: 'super_admin',
@@ -554,25 +564,25 @@ describe('Gate 2A: Canonical Authorization Context & Authorization Epoch Infrast
     });
 
     const res = await request(testApp)
-      .get('/test/authz')
+      .get('/api/platform/test-authz')
       .set('Authorization', token);
 
     expect(res.status).toBe(200);
     expect(res.body.authz.identity.id).toBe(superAdminUser.id);
     expect(res.body.authz.tenant).toBeNull();
     expect(res.body.authz.role.effectiveRole).toBe('super_admin');
-    expect(res.body.authz.hasCreateSales).toBe(true);
-    expect(res.body.authz.hasManageSettings).toBe(true);
 
     const resCheckRole = await request(testApp)
       .get('/test/check-role-admin')
       .set('Authorization', token);
-    expect(resCheckRole.status).toBe(403); // super_admin is not 'admin'
+    expect(resCheckRole.status).toBe(403);
+    expect(resCheckRole.body.code).toBe('SUPER_ADMIN_TENANT_FORBIDDEN');
 
     const resCheckPerm = await request(testApp)
       .get('/test/check-perm-sales')
       .set('Authorization', token);
-    expect(resCheckPerm.status).toBe(200); // super_admin has '*'
+    expect(resCheckPerm.status).toBe(403);
+    expect(resCheckPerm.body.code).toBe('SUPER_ADMIN_TENANT_FORBIDDEN');
   });
 
   // 11. Backward compatibility (req.user, req.shopId, req.organizationId, req.membership)
