@@ -52,17 +52,19 @@ function buildAuthPayload({
 }) {
   const entity = employee || user;
   const isEmployee = Boolean(employee) || Boolean(user?.isEmployee) || user?.role === 'employee';
+  const isSuperAdmin = !isEmployee && entity?.role === 'super_admin';
 
-  const resolvedOrgId =
-    organizationId ||
-    shop?.organizationId ||
-    entity?.organizationId ||
-    entity?.Shop?.organizationId ||
-    null;
+  const resolvedOrgId = isSuperAdmin
+    ? null
+    : (organizationId ||
+       shop?.organizationId ||
+       entity?.organizationId ||
+       entity?.Shop?.organizationId ||
+       null);
 
-  const resolvedOrgRole = orgRole || (isEmployee ? 'member' : null);
+  const resolvedOrgRole = isSuperAdmin ? null : (orgRole || (isEmployee ? 'member' : null));
 
-  const resolvedShop = shop || entity?.Shop || null;
+  const resolvedShop = isSuperAdmin ? null : (shop || entity?.Shop || null);
   const serializedShop = resolvedShop
     ? {
         id: resolvedShop.id,
@@ -86,10 +88,10 @@ function buildAuthPayload({
     role: isEmployee
       ? resolveAuthRole(entity?.position || entity?.role, resolvedOrgRole)
       : (entity?.role || 'employee'),
-    orgRole: resolvedOrgRole,
+    ...(isSuperAdmin ? {} : { orgRole: resolvedOrgRole }),
     // serializedShop is the *active* branch (may differ from entity.shopId
     // after switchShop). Prefer it so user.shopId always agrees with user.shop.id.
-    shopId: serializedShop?.id || entity?.shopId || null,
+    shopId: isSuperAdmin ? null : (serializedShop?.id || entity?.shopId || null),
     organizationId: resolvedOrgId,
     shop: serializedShop,
     emailVerified: isEmployee ? true : Boolean(entity?.emailVerifiedAt || entity?.emailVerified),

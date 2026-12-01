@@ -307,19 +307,24 @@ exports.login = async (req, res) => {
         const nowSec = Math.floor(Date.now() / 1000);
         const iat = cutoff !== null ? Math.max(nowSec, cutoff + 1) : nowSec;
 
-    // Resolve orgRole BEFORE minting the JWT so the role claim is authoritative
+    // Resolve orgRole BEFORE minting the JWT so the role claim is authoritative.
+    // Membership invariant: platform super_admin never carries orgRole,
+    // organizationId, or shopId in either JWT claims or auth responses.
+    const isSuperAdmin = !isEmployee && user.role === 'super_admin';
     let orgRole = null;
     let subscriptionStatus = null;
-    const orgId = user.Shop?.organizationId;
-    const membershipWhere = {
-      status: 'active',
-      ...(isEmployee ? { employeeId: user.id } : { userId: user.id })
-    };
-    if (orgId) {
-      membershipWhere.organizationId = orgId;
+    const orgId = isSuperAdmin ? null : (user.Shop?.organizationId || null);
+    if (!isSuperAdmin) {
+      const membershipWhere = {
+        status: 'active',
+        ...(isEmployee ? { employeeId: user.id } : { userId: user.id })
+      };
+      if (orgId) {
+        membershipWhere.organizationId = orgId;
+      }
+      const membership = await OrganizationMembership.findOne({ where: membershipWhere });
+      orgRole = membership?.orgRole || (isEmployee ? 'member' : null);
     }
-    const membership = await OrganizationMembership.findOne({ where: membershipWhere });
-    orgRole = membership?.orgRole || (isEmployee ? 'member' : null);
 
     // Re-resolve employee role with orgRole context so org_admin is reflected
     // in both JWT claim and API response. Non-employees keep User.role as-is.
@@ -327,20 +332,22 @@ exports.login = async (req, res) => {
       ? resolveAuthRole(user.position || user.role, orgRole)
       : user.role;
 
+        const jwtPayload = {
+          id: user.id,
+          role: resolvedRole,
+          shopId: isSuperAdmin ? null : user.shopId,
+          organizationId: orgId || null,
+          isEmployee: !!user.isEmployee,
+          ...(isSuperAdmin ? {} : { orgRole }),
+          authzVersion: user.authzVersion || 1,
+          jti,
+          iat
+        };
+
         const token = jwt.sign(
-          { 
-            id: user.id, 
-            role: resolvedRole, 
-            shopId: user.shopId,
-            organizationId: orgId || null,
-            isEmployee: !!user.isEmployee,
-            orgRole: orgRole,
-            authzVersion: user.authzVersion || 1,
-            jti,
-            iat
-          },
+          jwtPayload,
           getPrivateKey(),
-          { 
+          {
             algorithm: 'RS256',
             expiresIn: process.env.JWT_EXPIRES_IN || '2h'
           }
@@ -379,8 +386,8 @@ exports.login = async (req, res) => {
     const authPayload = buildAuthPayload({
       user: isEmployee ? null : user,
       employee: isEmployee ? user : null,
-      shop: user.Shop,
-      orgRole,
+      shop: isSuperAdmin ? null : user.Shop,
+      orgRole: isSuperAdmin ? null : orgRole,
       organizationId: orgId,
       subscriptionStatus,
       permissions,
@@ -586,7 +593,8 @@ exports.getProfile = async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    const orgId = req.organizationId || req.user.organizationId || user.Shop?.organizationId;
+    const isSuperAdmin = user.role === 'super_admin';
+    const orgId = isSuperAdmin ? null : (req.organizationId || req.user.organizationId || user.Shop?.organizationId);
 
     // Resolve the ACTIVE shop from the JWT's shopId claim (set by switchShop),
     // not just User.shopId. switchShop mints a new token with a different
@@ -595,8 +603,8 @@ exports.getProfile = async (req, res) => {
     // Falling back to user.Shop here caused getProfile (called on every app
     // bootstrap/reload) to silently revert the active branch back to the
     // original one right after a user switched branches.
-    let activeShop = user.Shop;
-    if (req.shopId && req.shopId !== user.Shop?.id) {
+    let activeShop = isSuperAdmin ? null : user.Shop;
+    if (!isSuperAdmin && req.shopId && req.shopId !== user.Shop?.id) {
       const switchedShop = await Shop.findOne({
         where: { id: req.shopId, organizationId: orgId },
         attributes: ['id', 'name', 'address', 'phone', 'organizationId', 'kraPin']
@@ -606,12 +614,15 @@ exports.getProfile = async (req, res) => {
       }
     }
 
-    const membershipWhere = { userId: user.id, status: 'active' };
-    if (orgId) {
-      membershipWhere.organizationId = orgId;
+    let orgRole = null;
+    if (!isSuperAdmin) {
+      const membershipWhere = { userId: user.id, status: 'active' };
+      if (orgId) {
+        membershipWhere.organizationId = orgId;
+      }
+      const membership = await OrganizationMembership.findOne({ where: membershipWhere });
+      orgRole = membership?.orgRole || null;
     }
-    const membership = await OrganizationMembership.findOne({ where: membershipWhere });
-    const orgRole = membership?.orgRole || null;
 
     const { permissions: userPermissions, managedPermissions: userManagedPermissions } =
       await resolveAuthPermissionsSafe({
