@@ -108,18 +108,18 @@ async function authzContext(req, res, next) {
             homeShopId: null,
             accessibleShopIds: [],
             inactiveAccessibleShopIds: [],
-            hasShopAccess: () => true,
+            hasShopAccess: () => false,
             isInactiveAccessibleShop: () => false
           }),
           permissions: Object.freeze({
-            granted: new Set(['*']),
-            has: () => true,
-            hasAny: () => true,
-            hasAll: () => true
+            granted: new Set(),
+            has: () => false,
+            hasAny: () => false,
+            hasAll: () => false
           }),
           ownership: Object.freeze({
-            isOwnerOf: () => true,
-            canManage: () => true
+            isOwnerOf: () => false,
+            canManage: () => false
           })
         };
 
@@ -361,18 +361,18 @@ async function authzContext(req, res, next) {
           homeShopId: null,
           accessibleShopIds: [],
           inactiveAccessibleShopIds: [],
-          hasShopAccess: () => true,
+          hasShopAccess: () => false,
           isInactiveAccessibleShop: () => false
         }),
         permissions: Object.freeze({
-          granted: new Set(['*']),
-          has: () => true,
-          hasAny: () => true,
-          hasAll: () => true
+          granted: new Set(),
+          has: () => false,
+          hasAny: () => false,
+          hasAll: () => false
         }),
         ownership: Object.freeze({
-          isOwnerOf: () => true,
-          canManage: () => true
+          isOwnerOf: () => false,
+          canManage: () => false
         })
       };
 

@@ -88,7 +88,11 @@ describe('Gate 2A: Canonical Authorization Context & Authorization Epoch Infrast
         authz: {
           identity: req.authz.identity,
           tenant: req.authz.tenant,
-          role: req.authz.role
+          role: req.authz.role,
+          hasCreateSales: req.authz.permissions.has('create_sales'),
+          hasManageSettings: req.authz.permissions.has('manage_settings'),
+          hasShopA1: req.authz.scope.hasShopAccess(shopA1.id),
+          canManageOther: req.authz.ownership.canManage(999999, 'manage_sales')
         }
       });
     });
@@ -571,6 +575,10 @@ describe('Gate 2A: Canonical Authorization Context & Authorization Epoch Infrast
     expect(res.body.authz.identity.id).toBe(superAdminUser.id);
     expect(res.body.authz.tenant).toBeNull();
     expect(res.body.authz.role.effectiveRole).toBe('super_admin');
+    expect(res.body.authz.hasCreateSales).toBe(false);
+    expect(res.body.authz.hasManageSettings).toBe(false);
+    expect(res.body.authz.hasShopA1).toBe(false);
+    expect(res.body.authz.canManageOther).toBe(false);
 
     const resCheckRole = await request(testApp)
       .get('/test/check-role-admin')
