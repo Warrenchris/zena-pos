@@ -59,7 +59,7 @@ const initialState = {
 
 export const login = createAsyncThunk(
   'auth/login',
-  async (credentials, { rejectWithValue, dispatch }) => {
+  async (credentials, { rejectWithValue }) => {
     try {
       const response = await authAPI.login(credentials)
       const { token, user, shop } = response.data

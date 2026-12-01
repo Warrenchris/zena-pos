@@ -48,8 +48,11 @@ export default function PrivateRoute({ children }) {
   }, [token, user, dispatch, attempt]);
 
   // Hydrate fresh effective permissions in the background on boot when restored from cached profile
+  const hasUser = Boolean(user);
+  const userId = user?.id;
+  const userOrganizationId = user?.organizationId;
   useEffect(() => {
-    if (!token || !user) {
+    if (!token || !hasUser) {
       permSyncRef.current = false;
       return;
     }
@@ -57,7 +60,7 @@ export default function PrivateRoute({ children }) {
       permSyncRef.current = true;
       dispatch(refreshMyPermissions());
     }
-  }, [token, user?.id, user?.organizationId, dispatch]);
+  }, [token, hasUser, userId, userOrganizationId, dispatch]);
 
   // The server can't be reached but the sign-in is still valid: wait here instead of bouncing to /login
   // (which would bounce straight back and loop).

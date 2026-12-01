@@ -23,17 +23,21 @@ export const usePermissions = () => {
       return true;
     }
 
-    // Server-supplied array is authoritative ONLY for server-declared managedPermissions.
-    // No frontend copy of the list: without managedPermissions, behave identically to static ROLE_PERMISSIONS.
+    // Server-supplied array is authoritative (grants and revokes) when managedPermissions includes the permission.
     if (
       Array.isArray(user.managedPermissions) &&
-      Array.isArray(user.permissions) &&
-      user.managedPermissions.includes(permission)
+      user.managedPermissions.includes(permission) &&
+      Array.isArray(user.permissions)
     ) {
       return user.permissions.includes(permission);
     }
 
-    // Fallback to static ROLE_PERMISSIONS for non-managed permissions or missing server list
+    // Legacy grant-only fallback when permissions is present without a covering managedPermissions list.
+    if (Array.isArray(user.permissions) && user.permissions.includes(permission)) {
+      return true;
+    }
+
+    // Fallback to static ROLE_PERMISSIONS for non-managed permissions or missing server list.
     return rolePerms.includes(permission);
   };
 
@@ -133,7 +137,7 @@ export const usePermissions = () => {
       default:
         return [];
     }
-  }, [userRole, user]);
+  }, [userRole]);
 
   return {
     hasPermission,

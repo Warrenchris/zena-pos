@@ -120,6 +120,52 @@ describe('usePermissions dynamic hydration & gradual rollout rules', () => {
     );
     expect(screen.getByTestId('result')).toHaveTextContent('true');
   });
+
+  test('legacy profile with permissions array but without managedPermissions still grants listed permissions (grant-only fallback)', () => {
+    const { unmount: unmountGranted } = renderWithUser(
+      { id: 'emp-legacy-1', role: 'cashier', permissions: ['credit.view', 'credit.sale'] },
+      'credit.sale'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+    unmountGranted();
+
+    const { unmount: unmountUnlisted } = renderWithUser(
+      { id: 'emp-legacy-2', role: 'cashier', permissions: ['credit.view'] },
+      'credit.sale'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('false');
+    unmountUnlisted();
+
+    // Grant-only without managedPermissions: static role permissions remain intact
+    const { unmount: unmountStatic } = renderWithUser(
+      { id: 'mgr-legacy-1', role: 'manager', permissions: ['credit.view'] },
+      'credit.sale'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+    unmountStatic();
+  });
+
+  test('missing permissions array falls back to static ROLE_PERMISSIONS even when managedPermissions is present', () => {
+    const { unmount: unmountManager } = renderWithUser(
+      { id: 'mgr-no-perms', role: 'manager', orgRole: 'member', managedPermissions: MANAGED_SIX },
+      'credit.sale'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+    unmountManager();
+
+    const { unmount: unmountCashier } = renderWithUser(
+      { id: 'cashier-no-perms', role: 'cashier', orgRole: 'member', managedPermissions: MANAGED_SIX },
+      'credit.sale'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('false');
+    unmountCashier();
+
+    renderWithUser(
+      { id: 'cashier-static', role: 'cashier', orgRole: 'member', managedPermissions: MANAGED_SIX },
+      'create_sales'
+    );
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+  });
 });
 
 describe('authSlice permission hydration, cache cleanup & offline fallback', () => {
