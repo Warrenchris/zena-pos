@@ -20,9 +20,19 @@ const {
 } = require('../utils/authzRoleNormalization');
 const logger = require('../utils/logger');
 
-async function resolveAuthPermissionsSafe({ tokenRole, orgRole, rawRole, organizationId }) {
+async function resolveAuthPermissionsSafe({ isEmployee = false, tokenRole, orgRole, rawRole, organizationId }) {
   try {
-    const effectiveRole = resolveEffectiveRole({ tokenRole, orgRole, rawRole });
+    if (tokenRole === 'super_admin' && !isEmployee) {
+      return {
+        permissions: ['all'],
+        managedPermissions: [...UI_AUTHORITATIVE_PERMISSIONS]
+      };
+    }
+    const effectiveRole = resolveEffectiveRole({
+      tokenRole,
+      orgRole,
+      rawRole: rawRole || 'cashier'
+    });
     const permissions = await resolveEffectivePermissions({
       effectiveRole,
       orgRole,
@@ -370,6 +380,7 @@ exports.login = async (req, res) => {
     }
 
     const { permissions, managedPermissions } = await resolveAuthPermissionsSafe({
+      isEmployee,
       tokenRole: resolvedRole,
       orgRole,
       rawRole: isEmployee ? (user.position || user.role) : user.role,
@@ -558,6 +569,7 @@ exports.getProfile = async (req, res) => {
 
       const { permissions: empPermissions, managedPermissions: empManagedPermissions } =
         await resolveAuthPermissionsSafe({
+          isEmployee: true,
           tokenRole: req.user.role,
           orgRole: empOrgRole,
           rawRole: employee.position || req.user.role,
@@ -615,6 +627,7 @@ exports.getProfile = async (req, res) => {
 
     const { permissions: userPermissions, managedPermissions: userManagedPermissions } =
       await resolveAuthPermissionsSafe({
+        isEmployee: false,
         tokenRole: req.user.role,
         orgRole,
         rawRole: user.role,
@@ -787,6 +800,7 @@ exports.switchShop = async (req, res) => {
 
     const { permissions: switchedPermissions, managedPermissions: switchedManagedPermissions } =
       await resolveAuthPermissionsSafe({
+        isEmployee: !!req.user.isEmployee,
         tokenRole: switchedRole,
         orgRole: membership.orgRole,
         rawRole: req.user.isEmployee ? (employeeEntity?.position || req.user.role) : (userEntity?.role || req.user.role),

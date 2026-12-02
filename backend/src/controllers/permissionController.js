@@ -29,6 +29,9 @@ exports.UI_AUTHORITATIVE_PERMISSIONS = UI_AUTHORITATIVE_PERMISSIONS;
 // GET /api/permissions/me
 exports.getMyPermissions = async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.set('Pragma', 'no-cache');
+
     if (!req.user || !req.user.id) {
       return res.status(401).json({ error: 'Authentication required' });
     }
@@ -50,12 +53,22 @@ exports.getMyPermissions = async (req, res) => {
       });
     }
 
+    if (req.user.role === 'super_admin' && !req.user.isEmployee) {
+      return res.json({
+        success: true,
+        role: 'super_admin',
+        organizationId: null,
+        permissions: ['all'],
+        managedPermissions: [...UI_AUTHORITATIVE_PERMISSIONS]
+      });
+    }
+
     const organizationId = req.organizationId || req.user?.organizationId || null;
     const orgRole = await getRequesterOrgRole(req);
     const effectiveRole = resolveEffectiveRole({
       tokenRole: req.user.role,
       orgRole,
-      rawRole: req.user.position || req.user.role
+      rawRole: req.user.position || req.user.role || 'cashier'
     });
     const permissions = await resolveEffectivePermissions({
       effectiveRole,

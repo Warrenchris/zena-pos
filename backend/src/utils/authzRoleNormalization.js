@@ -27,7 +27,7 @@ const UI_AUTHORITATIVE_PERMISSIONS = Object.freeze([
  *
  * Maps (tokenRole, orgRole, rawRole) -> effective operational role.
  */
-function resolveEffectiveRole({ tokenRole = null, orgRole = null, rawRole = null } = {}) {
+function resolveEffectiveRole({ tokenRole = null, orgRole = null, rawRole = undefined } = {}) {
   if (tokenRole === 'customer') {
     return 'customer';
   }
@@ -41,22 +41,19 @@ function resolveEffectiveRole({ tokenRole = null, orgRole = null, rawRole = null
     return 'billing_admin';
   }
   if (orgRole === 'member') {
-    const lowerRaw = String(rawRole || '').trim().toLowerCase();
+    const lowerRaw = String(rawRole).toLowerCase();
     if (lowerRaw === 'manager') {
       return 'manager';
     }
     return 'cashier';
   }
-  const lowerFallback = String(rawRole || tokenRole || '').trim().toLowerCase();
-  if (lowerFallback === 'employee') {
-    return 'cashier';
-  }
-  return lowerFallback;
+  return String(rawRole).toLowerCase();
 }
 
 /**
  * Canonical effective-permission resolver shared by authzContext and auth/permissions endpoints.
- * Uses permissionCache.getRolePermissions (Redis + DB) with static ROLE_PERMISSIONS fallback.
+ * Matches master authzContext Step 8 exactly (platform super_admin is handled earlier in
+ * authzContext only when tokenRole === 'super_admin' && !isEmployee).
  */
 async function resolveEffectivePermissions({
   effectiveRole,
@@ -64,7 +61,7 @@ async function resolveEffectivePermissions({
   organizationId = null,
   seedIfMissing = true
 } = {}) {
-  if (effectiveRole === 'super_admin' || effectiveRole === 'admin' || orgRole === 'owner') {
+  if (effectiveRole === 'admin' || orgRole === 'owner') {
     return ['all'];
   }
   if (effectiveRole === 'billing_admin') {
