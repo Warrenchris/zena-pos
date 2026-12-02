@@ -139,8 +139,8 @@ describe('Gate 2C: Central Authorization Primitive & Adversarial Security Verifi
       res.json({ success: true });
     });
 
-    // 8. Platform super-admin endpoint
-    app.get('/test/platform-only', auth, authorize({ platformOnly: true }), (req, res) => {
+    // 8. Platform super-admin endpoint (mounted under /api/platform)
+    app.get('/api/platform/test-only', auth, authorize({ platformOnly: true }), (req, res) => {
       res.json({ success: true, platform: true });
     });
 
@@ -634,9 +634,9 @@ describe('Gate 2C: Central Authorization Primitive & Adversarial Security Verifi
       .get('/test/role-manager')
       .set('Authorization', tokenSuperAdmin());
 
-    // Platform super_admin is not 'manager' or 'admin'
+    // Platform super_admin is not 'manager' or 'admin' and is blocked from tenant routes
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('INSUFFICIENT_ROLE');
+    expect(res.body.code).toBe('SUPER_ADMIN_TENANT_FORBIDDEN');
   });
 
   // ==========================================
@@ -824,16 +824,16 @@ describe('Gate 2C: Central Authorization Primitive & Adversarial Security Verifi
   // ==========================================
   it('Scenario 33: Tenant owner cannot invoke platform-super-admin-only operation', async () => {
     const res = await request(app)
-      .get('/test/platform-only')
+      .get('/api/platform/test-only')
       .set('Authorization', tokenOwner());
 
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('PLATFORM_SUPER_ADMIN_REQUIRED');
   });
 
-  it('Scenario 34: Platform super-admin operates outside tenant scope with universal privileges', async () => {
+  it('Scenario 34: Platform super-admin accesses platformOnly route and is denied on tenant permission route', async () => {
     const resPlatform = await request(app)
-      .get('/test/platform-only')
+      .get('/api/platform/test-only')
       .set('Authorization', tokenSuperAdmin());
     expect(resPlatform.status).toBe(200);
     expect(resPlatform.body.platform).toBe(true);
@@ -841,6 +841,7 @@ describe('Gate 2C: Central Authorization Primitive & Adversarial Security Verifi
     const resPerm = await request(app)
       .get('/test/perm-create-sales')
       .set('Authorization', tokenSuperAdmin());
-    expect(resPerm.status).toBe(200);
+    expect(resPerm.status).toBe(403);
+    expect(resPerm.body.code).toBe('SUPER_ADMIN_TENANT_FORBIDDEN');
   });
 });

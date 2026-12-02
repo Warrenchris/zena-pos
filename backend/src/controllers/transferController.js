@@ -1,7 +1,7 @@
 const { validationResult } = require('express-validator');
 const stockTransferService = require('../services/stockTransferService');
 const { logActivity } = require('../middleware/logger');
-const { Shop } = require('../models');
+const { requireTenantScope } = require('../utils/tenantScope');
 
 /**
  * Create a new inter-branch stock transfer
@@ -13,15 +13,11 @@ exports.createTransfer = async (req, res) => {
       return res.status(400).json({ errors: errors.array(), error: errors.array()[0]?.msg });
     }
 
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
+
     const { sourceShopId, destinationShopId, productId, quantity, notes } = req.body;
-
-    let organizationId = req.organizationId || req.user?.organizationId;
-    const shopId = req.shopId || req.user?.shopId;
-
-    if (!organizationId && shopId) {
-      const shop = await Shop.findByPk(shopId, { attributes: ['organizationId'] });
-      organizationId = shop?.organizationId;
-    }
+    const { organizationId } = scope;
 
     const idempotencyKey = req.header('Idempotency-Key') || req.header('idempotency-key') || req.body.idempotencyKey;
 
@@ -50,8 +46,11 @@ exports.createTransfer = async (req, res) => {
 
     res.status(201).json(result);
   } catch (error) {
-    if (error instanceof stockTransferService.TransferError || error.name === 'TransferError') {
-      return res.status(error.statusCode || 400).json({ error: error.message });
+    if (error instanceof stockTransferService.TransferError || error.name === 'TransferError' || error.name === 'TenantScopeError') {
+      return res.status(error.statusCode || 400).json({
+        error: error.message,
+        ...(error.code ? { code: error.code } : {})
+      });
     }
     console.error('Failed to execute stock transfer:', error);
     res.status(500).json({ error: 'Failed to execute stock transfer', details: error.message });
@@ -63,14 +62,10 @@ exports.createTransfer = async (req, res) => {
  */
 exports.getTransfers = async (req, res) => {
   try {
-    let organizationId = req.organizationId || req.user?.organizationId;
-    const shopId = req.shopId || req.user?.shopId;
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
 
-    if (!organizationId && shopId) {
-      const shop = await Shop.findByPk(shopId, { attributes: ['organizationId'] });
-      organizationId = shop?.organizationId;
-    }
-
+    const { organizationId, shopId } = scope;
     const { page, pageSize } = req.query;
 
     const result = await stockTransferService.listTransfers({
@@ -82,6 +77,12 @@ exports.getTransfers = async (req, res) => {
 
     res.json(result);
   } catch (error) {
+    if (error instanceof stockTransferService.TransferError || error.name === 'TransferError' || error.name === 'TenantScopeError') {
+      return res.status(error.statusCode || 403).json({
+        error: error.message,
+        ...(error.code ? { code: error.code } : {})
+      });
+    }
     console.error('Failed to fetch transfers:', error);
     res.status(500).json({ error: 'Failed to fetch transfers', details: error.message });
   }

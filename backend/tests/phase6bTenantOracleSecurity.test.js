@@ -402,13 +402,13 @@ describe('Phase 6B-05: Cross-Tenant ID-Oracle Normalization (ORAC-01)', () => {
       expect(res.headers['content-type']).toContain('application/pdf');
     });
 
-    test('2.5: Super-admin can generate invoice PDF across shops', async () => {
+    test('2.5: Super-admin is denied cross-tenant invoice PDF generation (403 SUPER_ADMIN_TENANT_FORBIDDEN)', async () => {
       const res = await request(app)
         .get(`/api/invoices/${invoiceB.id}/pdf`)
         .set('Authorization', tokenSuperAdmin);
 
-      expect(res.status).toBe(200);
-      expect(res.headers['content-type']).toContain('application/pdf');
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('SUPER_ADMIN_TENANT_FORBIDDEN');
     });
   });
 
