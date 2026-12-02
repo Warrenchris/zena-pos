@@ -92,7 +92,7 @@ describe('Batch 1b H4: Token Revocation & Org Lifecycle Redis Resilience', () =>
   });
 
   describe('_resolveOrgStatus fail-closed semantics', () => {
-    it('returns suspended and logs ALERT when DB/entitlement lookup throws', async () => {
+    it('returns unavailable and logs ALERT when DB/entitlement lookup throws', async () => {
       const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
       if (redisClient && redisClient.status === 'ready') {
         await redisClient.del(`auth_status:org:${org.id}`);
@@ -100,11 +100,35 @@ describe('Batch 1b H4: Token Revocation & Org Lifecycle Redis Resilience', () =>
       jest.spyOn(entitlementService, 'getOrganizationEntitlements').mockRejectedValue(new Error('DB connection lost'));
 
       const status = await tokenRevocationService._resolveOrgStatus(org.id);
-      expect(status).toBe('suspended');
+      expect(status).toBe('unavailable');
       expect(errorSpy).toHaveBeenCalledWith(
         expect.stringContaining('[AUTH-01][ALERT]'),
         expect.stringContaining('DB connection lost')
       );
+    });
+
+    it('returns HTTP 503 STATUS_UNAVAILABLE (not 403 ORGANIZATION_SUSPENDED) to tenant requests on transient DB error', async () => {
+      jest.spyOn(logger, 'error').mockImplementation(() => {});
+      if (redisClient && redisClient.status === 'ready') {
+        await redisClient.del(`auth_status:org:${org.id}`);
+      }
+      jest.spyOn(entitlementService, 'getOrganizationEntitlements').mockRejectedValue(new Error('Transient MySQL timeout'));
+
+      const tenantToken = signToken({
+        id: superAdmin.id,
+        role: 'cashier',
+        isEmployee: false,
+        organizationId: org.id,
+        shopId: 1,
+        authzVersion: 1
+      });
+
+      const res = await request(app)
+        .get('/api/expenses')
+        .set('Authorization', `Bearer ${tenantToken}`);
+
+      expect(res.status).toBe(503);
+      expect(res.body.code).toBe('STATUS_UNAVAILABLE');
     });
 
     it('returns suspended and logs ALERT when organization does not exist', async () => {

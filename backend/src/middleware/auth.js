@@ -118,6 +118,12 @@ const auth = async (req, res, next) => {
     // 3. Check organization suspension status (AUTH-01)
     if (req.organizationId) {
       const orgStatus = await tokenRevocationService.getOrgStatus(req.organizationId, req);
+      if (orgStatus === 'unavailable') {
+        return res.status(503).json({
+          error: 'Organization status check temporarily unavailable. Please retry shortly.',
+          code: 'STATUS_UNAVAILABLE'
+        });
+      }
       if (orgStatus === 'deleted') {
         return res.status(403).json({
           error: 'Organization has been deactivated or deleted.',

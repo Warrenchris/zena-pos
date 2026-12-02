@@ -151,6 +151,12 @@ async function authzContext(req, res, next) {
 
       // Live check organization status (never cached)
       const orgStatus = await tokenRevocationService.getOrgStatus(cached.tenant.organizationId, req);
+      if (orgStatus === 'unavailable') {
+        return res.status(503).json({
+          error: 'Organization status check temporarily unavailable. Please retry shortly.',
+          code: 'STATUS_UNAVAILABLE'
+        });
+      }
       if (orgStatus === 'deleted') {
         return res.status(403).json({
           error: 'Organization has been deactivated or deleted.',
@@ -559,6 +565,12 @@ async function authzContext(req, res, next) {
     }
 
     const orgStatus = await tokenRevocationService.getOrgStatus(organization.id, req);
+    if (orgStatus === 'unavailable') {
+      return res.status(503).json({
+        error: 'Organization status check temporarily unavailable. Please retry shortly.',
+        code: 'STATUS_UNAVAILABLE'
+      });
+    }
     if (orgStatus === 'deleted') {
       return res.status(403).json({
         error: 'Organization has been deactivated or deleted.',

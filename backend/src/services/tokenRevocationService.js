@@ -352,8 +352,8 @@ const tokenRevocationService = {
 
       return status;
     } catch (err) {
-      logger.error(`[AUTH-01][ALERT] DB error getting organization status for ${orgId}; failing closed to 'suspended':`, err.message);
-      return 'suspended';
+      logger.error(`[AUTH-01][ALERT] DB error getting organization status for ${orgId}; failing closed with STATUS_UNAVAILABLE:`, err.message);
+      return 'unavailable';
     }
   },
 
