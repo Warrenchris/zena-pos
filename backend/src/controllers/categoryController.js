@@ -1,26 +1,13 @@
 const { validationResult } = require('express-validator');
-const { Category, Shop } = require('../models');
-
-async function resolveTenantContext(req) {
-  const shopId = req.shopId || req.user?.shopId;
-  let organizationId = req.organizationId || req.user?.organizationId;
-  if (!organizationId && shopId) {
-    const shop = await Shop.findByPk(shopId, { attributes: ['organizationId'] });
-    organizationId = shop?.organizationId;
-  }
-  return { shopId, organizationId };
-}
+const { Category } = require('../models');
+const { requireTenantScope, buildTenantWhere } = require('../utils/tenantScope');
 
 // Get all categories
 exports.getAllCategories = async (req, res) => {
   try {
-    const { shopId, organizationId } = await resolveTenantContext(req);
-    const where = { active: true };
-    if (organizationId) {
-      where.organizationId = organizationId;
-    } else if (shopId) {
-      where.shopId = shopId;
-    }
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
+    const where = buildTenantWhere(scope, { active: true }, { mode: 'orgOrShop' });
 
     const categories = await Category.findAll({ where });
     res.json(categories);
@@ -32,13 +19,9 @@ exports.getAllCategories = async (req, res) => {
 // Get category by ID
 exports.getCategoryById = async (req, res) => {
   try {
-    const { shopId, organizationId } = await resolveTenantContext(req);
-    const where = { id: req.params.id, active: true };
-    if (organizationId) {
-      where.organizationId = organizationId;
-    } else if (shopId) {
-      where.shopId = shopId;
-    }
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
+    const where = buildTenantWhere(scope, { id: req.params.id, active: true }, { mode: 'orgOrShop' });
 
     const category = await Category.findOne({ where });
     
@@ -60,7 +43,9 @@ exports.createCategory = async (req, res) => {
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { shopId, organizationId } = await resolveTenantContext(req);
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
+    const { shopId, organizationId } = scope;
     const { name, description, taxCategory } = req.body;
     const category = await Category.create({
       name,
@@ -86,14 +71,10 @@ exports.updateCategory = async (req, res) => {
       return res.status(400).json({ errors: errors.array() });
     }
 
-    const { shopId, organizationId } = await resolveTenantContext(req);
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
     const { name, description, taxCategory } = req.body;
-    const where = { id: req.params.id, active: true };
-    if (organizationId) {
-      where.organizationId = organizationId;
-    } else if (shopId) {
-      where.shopId = shopId;
-    }
+    const where = buildTenantWhere(scope, { id: req.params.id, active: true }, { mode: 'orgOrShop' });
 
     const category = await Category.findOne({ where });
 
@@ -119,13 +100,9 @@ exports.updateCategory = async (req, res) => {
 // Delete category (soft delete)
 exports.deleteCategory = async (req, res) => {
   try {
-    const { shopId, organizationId } = await resolveTenantContext(req);
-    const where = { id: req.params.id, active: true };
-    if (organizationId) {
-      where.organizationId = organizationId;
-    } else if (shopId) {
-      where.shopId = shopId;
-    }
+    const scope = await requireTenantScope(req, res);
+    if (!scope) return;
+    const where = buildTenantWhere(scope, { id: req.params.id, active: true }, { mode: 'orgOrShop' });
 
     const category = await Category.findOne({ where });
 

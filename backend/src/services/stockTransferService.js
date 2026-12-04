@@ -2,16 +2,18 @@ const crypto = require('crypto');
 const { sequelize, Product, Inventory, Shop, StockMovement, User, Employee, StockTransfer } = require('../models');
 const { invalidateShopProductCache } = require('./productCache');
 const { invalidateShopInsightsCache } = require('./insightsCacheService');
+const { buildTenantWhere, TenantScopeError } = require('../utils/tenantScope');
 const logger = require('../utils/logger');
 
 /**
  * Custom error with HTTP status code
  */
 class TransferError extends Error {
-  constructor(message, statusCode = 400) {
+  constructor(message, statusCode = 400, code = null) {
     super(message);
     this.name = 'TransferError';
     this.statusCode = statusCode;
+    if (code) this.code = code;
   }
 }
 
@@ -318,11 +320,14 @@ async function executeStockTransfer({
  * List transfer movements for the current organization or shop.
  */
 async function listTransfers({ organizationId, shopId, page = 1, pageSize = 50 }) {
-  const where = { type: 'TRANSFER' };
-  if (organizationId) {
-    where.organizationId = organizationId;
-  } else if (shopId) {
-    where.shopId = shopId;
+  let where;
+  try {
+    where = buildTenantWhere({ organizationId, shopId }, { type: 'TRANSFER' }, { mode: 'orgOrShop' });
+  } catch (err) {
+    if (err instanceof TenantScopeError || err.name === 'TenantScopeError') {
+      throw new TransferError(err.message, 403, 'TENANT_CONTEXT_REQUIRED');
+    }
+    throw err;
   }
 
   const offset = (Math.max(1, parseInt(page, 10)) - 1) * Math.min(100, Math.max(1, parseInt(pageSize, 10)));
@@ -334,7 +339,7 @@ async function listTransfers({ organizationId, shopId, page = 1, pageSize = 50 }
       { model: Product, as: 'product', attributes: ['id', 'name', 'sku', 'price'] },
       { model: Shop, attributes: ['id', 'name'] },
       { model: Employee, as: 'employee', attributes: ['id', 'firstName', 'lastName'] },
-      { model: User, as: 'user', attributes: ['id', 'name', 'username'] }
+      { model: User, as: 'user', attributes: ['id', 'name', 'email'] }
     ],
     order: [['createdAt', 'DESC']],
     limit,
