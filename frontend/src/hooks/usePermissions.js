@@ -13,16 +13,31 @@ export const usePermissions = () => {
     const roleEntry = ROLE_PERMISSIONS[normalizedRole];
     const rolePerms = Array.isArray(roleEntry?.permissions) ? roleEntry.permissions : [];
 
-    // Admin has all permissions
-    if (normalizedRole === 'admin' || rolePerms.includes('all')) {
+    // Owner / Admin always has all permissions
+    if (
+      normalizedRole === 'admin' ||
+      user.orgRole === 'owner' ||
+      rolePerms.includes('all') ||
+      (Array.isArray(user.permissions) && user.permissions.includes('all'))
+    ) {
       return true;
     }
 
-    if (Array.isArray(user.permissions) && (user.permissions.includes('all') || user.permissions.includes(permission))) {
+    // Server-supplied array is authoritative (grants and revokes) when managedPermissions includes the permission.
+    if (
+      Array.isArray(user.managedPermissions) &&
+      user.managedPermissions.includes(permission) &&
+      Array.isArray(user.permissions)
+    ) {
+      return user.permissions.includes(permission);
+    }
+
+    // Legacy grant-only fallback when permissions is present without a covering managedPermissions list.
+    if (Array.isArray(user.permissions) && user.permissions.includes(permission)) {
       return true;
     }
 
-    // Check specific permission
+    // Fallback to static ROLE_PERMISSIONS for non-managed permissions or missing server list.
     return rolePerms.includes(permission);
   };
 
@@ -122,7 +137,7 @@ export const usePermissions = () => {
       default:
         return [];
     }
-  }, [userRole, user]);
+  }, [userRole]);
 
   return {
     hasPermission,

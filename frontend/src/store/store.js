@@ -1,8 +1,9 @@
 import { configureStore } from '@reduxjs/toolkit';
 import { combineReducers } from '@reduxjs/toolkit';
-import authReducer from './slices/authSlice';
+import authReducer, { refreshMyPermissions } from './slices/authSlice';
 import shopReducer from './slices/shopSlice';
 import billingReducer from './slices/billingSlice';
+import { registerPermissionRefreshHandler } from '../services/api';
 
 const rootReducer = combineReducers({
   auth: authReducer,
@@ -19,5 +20,7 @@ export const store = configureStore({
   // Safely determine production mode without assuming `process` exists in the runtime.
   devTools: !(typeof process !== 'undefined' && process.env && process.env.NODE_ENV === 'production'),
 });
+
+registerPermissionRefreshHandler(() => store.dispatch(refreshMyPermissions()));
 
 export default store;
