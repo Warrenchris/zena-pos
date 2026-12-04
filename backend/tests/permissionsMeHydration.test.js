@@ -266,6 +266,16 @@ describe('Permission Hydration: GET /api/permissions/me, login/profile, role par
     expect(res.status).toBe(401);
   });
 
+  it('marks GET /api/permissions/me as non-cacheable', async () => {
+    const res = await request(app)
+      .get('/api/permissions/me')
+      .set('Authorization', cashierTokenA);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store, no-cache, must-revalidate, private');
+    expect(res.headers.pragma).toBe('no-cache');
+  });
+
   it('includes permissions and managedPermissions in login and getProfile responses', async () => {
     const loginRes = await request(app)
       .post('/api/auth/login')

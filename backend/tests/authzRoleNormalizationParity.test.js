@@ -31,7 +31,8 @@ const {
 } = require('../src/utils/authzRoleNormalization');
 
 /**
- * Verbatim inline role resolution from origin/master backend/src/middleware/authzContext.js (Step 6).
+ * Verbatim inline role resolution from UPDATED origin/master (after PR #65) authzContext.js Step 6.
+ * Note: tokenRole === 'super_admin' && !isEmployee is handled separately in authzContext before this step.
  */
 function masterInlineResolveRole({ tokenRole, orgRole, rawRole }) {
   let effectiveRole = null;
@@ -57,7 +58,9 @@ function masterInlineResolveRole({ tokenRole, orgRole, rawRole }) {
 }
 
 /**
- * Verbatim inline permission resolution from origin/master backend/src/middleware/authzContext.js (Step 8).
+ * Verbatim inline permission resolution from UPDATED origin/master (after PR #65) authzContext.js Step 8.
+ * Note: super_admin is handled separately in authzContext before this step and receives empty permissions.
+ * This function only handles tenant roles.
  */
 async function masterInlineResolvePermissions({ effectiveRole, orgRole, organizationId }) {
   let permissionList = [];
@@ -400,6 +403,17 @@ describe('Authz Role & Permission Normalization Parity vs origin/master', () => 
     expect(differences).toEqual([]);
   });
 
+  it('PR #65: super_admin rawRole outside early guard returns empty permissions (fail-closed)', async () => {
+    // When tokenRole is NOT 'super_admin' but rawRole is 'super_admin', the shared resolver
+    // should return effectiveRole='super_admin' but permissions=[] (no 'all' grant).
+    // This matches PR #65's behavior where super_admin is only allowed via the early
+    // tokenRole === 'super_admin' && !isEmployee guard in authzContext.
+    const saRole = resolveEffectiveRole({ tokenRole: 'cashier', orgRole: null, rawRole: 'super_admin' });
+    const saPerms = await resolveEffectivePermissions({ effectiveRole: saRole, orgRole: null, organizationId: org.id });
+    expect(saRole).toBe('super_admin');
+    expect(saPerms).toEqual([]);
+  });
+
   it('never widens access on super_admin rawRole, untrimmed whitespace rawRole, undefined rawRole, or employee fallback', async () => {
     // 1. super_admin in Step 6/8 (outside early tokenRole === 'super_admin' && !isEmployee guard) must fail closed []
     const saRole = resolveEffectiveRole({ tokenRole: 'cashier', orgRole: null, rawRole: 'super_admin' });
@@ -481,6 +495,49 @@ describe('Authz Role & Permission Normalization Parity vs origin/master', () => 
         '/api/brands': 200
       }
     });
+  });
+
+  it('PR #65: super_admin gets 403 on tenant routes (matching updated master)', async () => {
+    // Create a super_admin user for this test
+    const ts = Date.now();
+    const superAdminUser = await User.create({
+      name: 'Parity SuperAdmin',
+      email: `parity_sa_${ts}@test.com`,
+      password: 'Password123!',
+      role: 'super_admin',
+      shopId: null,
+      active: true
+    });
+
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .send({ email: superAdminUser.email, password: 'Password123!' });
+
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body.user.role).toBe('super_admin');
+    expect(loginRes.body.user.organizationId).toBeNull();
+    expect(loginRes.body.user.shopId).toBeNull();
+    expect('orgRole' in loginRes.body.user).toBe(false);
+
+    const saToken = `Bearer ${loginRes.body.token}`;
+
+    // Super_admin should get 403 on tenant routes
+    const tenantRoutes = [
+      '/api/billing/invoices',
+      '/api/customers/credit/overview',
+      '/api/brands',
+      '/api/categories',
+      '/api/expenses'
+    ];
+
+    for (const route of tenantRoutes) {
+      const res = await request(app).get(route).set('Authorization', saToken);
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('SUPER_ADMIN_TENANT_FORBIDDEN');
+    }
+
+    // Cleanup
+    await User.destroy({ where: { id: superAdminUser.id } });
   });
 
   it('compares org_admin backend /api/permissions/me against frontend roles.js for all six credit permissions', async () => {
