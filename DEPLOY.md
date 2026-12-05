@@ -2,6 +2,8 @@
 
 This guide describes production deployment requirements for the receipt redesign, offline counter numbering, public receipt QR verification system, credit notes, and VAT invoicing.
 
+Droplet deployment: see [docs/deploy/droplet-files.md](docs/deploy/droplet-files.md) (compose, nginx, DB grants).
+
 ---
 
 ## 1. Database Migrations, Account Provisioning & Required Boot Order
