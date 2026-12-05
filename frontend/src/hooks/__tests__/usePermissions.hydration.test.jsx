@@ -71,6 +71,86 @@ describe('usePermissions dynamic hydration & gradual rollout rules', () => {
     unmount();
   });
 
+  test('platform super_admin with empty permissions cannot use credit or legacy operational permissions', () => {
+    const superAdmin = {
+      id: 'platform-root',
+      role: 'super_admin',
+      permissions: [],
+      managedPermissions: MANAGED_SIX
+    };
+
+    const { unmount: unmountCreditSale } = renderWithUser(superAdmin, 'credit.sale');
+    expect(screen.getByTestId('result')).toHaveTextContent('false');
+    unmountCreditSale();
+
+    const { unmount: unmountCreditView } = renderWithUser(superAdmin, 'credit.view');
+    expect(screen.getByTestId('result')).toHaveTextContent('false');
+    unmountCreditView();
+
+    renderWithUser(superAdmin, 'create_sales');
+    expect(screen.getByTestId('result')).toHaveTextContent('false');
+  });
+
+  test('owner/admin with server permissions [all] keeps full permission access', () => {
+    const owner = {
+      id: 'org-owner',
+      role: 'admin',
+      orgRole: 'owner',
+      permissions: ['all'],
+      managedPermissions: MANAGED_SIX
+    };
+
+    const { unmount: unmountCreditSale } = renderWithUser(owner, 'credit.sale');
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+    unmountCreditSale();
+
+    const { unmount: unmountCreditView } = renderWithUser(owner, 'credit.view');
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+    unmountCreditView();
+
+    renderWithUser(owner, 'create_sales');
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+  });
+
+  test('delegated org_admin uses the backend manager-equivalent permission array', () => {
+    const orgAdmin = {
+      id: 'delegated-org-admin',
+      role: 'org_admin',
+      orgRole: 'admin',
+      permissions: [
+        'view_dashboard',
+        'manage_products',
+        'manage_categories',
+        'manage_employees',
+        'view_reports',
+        'manage_sales',
+        'manage_expenses',
+        'view_customers',
+        'manage_customers',
+        'manage_settings',
+        'process_refunds',
+        'manage_coupons',
+        'manage_discounts',
+        'manage_held_carts',
+        'credit.view',
+        'credit.report.view',
+        'credit.limit.manage',
+        'credit.sale',
+        'credit.repayment.collect',
+        'credit.payment.allocate'
+      ],
+      managedPermissions: MANAGED_SIX
+    };
+
+    const { unmount: unmountCreditSale } = renderWithUser(orgAdmin, 'credit.sale');
+    expect(screen.getByTestId('result')).toHaveTextContent('true');
+    unmountCreditSale();
+
+    const { unmount: unmountCreateSales } = renderWithUser(orgAdmin, 'create_sales');
+    expect(screen.getByTestId('result')).toHaveTextContent('false');
+    unmountCreateSales();
+  });
+
   test('grants a server-managed credit.* permission dynamically to cashier', () => {
     renderWithUser(
       {
@@ -175,6 +255,27 @@ describe('authSlice permission hydration, cache cleanup & offline fallback', () 
     localStorage.clear();
     jest.restoreAllMocks();
     resetPermissionRefreshThrottle();
+  });
+
+  test('refreshMyPermissions skips tenant API for a platform super_admin', async () => {
+    const getMyPermissions = jest.spyOn(permissionsAPI, 'getMyPermissions');
+    const store = configureStore({
+      reducer: { auth: authReducer },
+      preloadedState: {
+        auth: {
+          user: { id: 'platform-root', role: 'super_admin', isEmployee: false, permissions: [] },
+          shop: null,
+          token,
+          loading: false,
+          error: null
+        }
+      }
+    });
+
+    await store.dispatch(refreshMyPermissions());
+
+    expect(getMyPermissions).not.toHaveBeenCalled();
+    expect(store.getState().auth.user.permissions).toEqual([]);
   });
 
   test('refreshMyPermissions hydrates user permissions and updates authCache', async () => {
@@ -317,6 +418,15 @@ describe('authSlice permission hydration, cache cleanup & offline fallback', () 
       rejectedHandler({
         config: { url: '/api/permissions/me' },
         response: { status: 403, data: { code: 'PERMISSION_DENIED' } }
+      })
+    ).rejects.toBeDefined();
+    expect(refreshSpy).toHaveBeenCalledTimes(0);
+
+    // Platform super_admin tenant-isolation denials must never trigger permission refresh.
+    await expect(
+      rejectedHandler({
+        config: { url: '/api/platform/tenants' },
+        response: { status: 403, data: { code: 'SUPER_ADMIN_TENANT_FORBIDDEN' } }
       })
     ).rejects.toBeDefined();
     expect(refreshSpy).toHaveBeenCalledTimes(0);

@@ -139,6 +139,9 @@ export const refreshMyPermissions = createAsyncThunk(
     if (!token || !user) {
       return rejectWithValue('No active session');
     }
+    if (user.role === 'super_admin' && !user.isEmployee) {
+      return rejectWithValue('Platform super_admin does not use tenant permission hydration');
+    }
 
     try {
       const response = await permissionsAPI.getMyPermissions();

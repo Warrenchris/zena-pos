@@ -35,6 +35,7 @@ describe('Permission Hydration: GET /api/permissions/me, login/profile, role par
   let shopB;
   let cashierEmpB;
   let cashierTokenB;
+  let superAdminA;
 
   const createdOrgs = [];
   let createdCreditSalePerm = false;
@@ -51,6 +52,16 @@ describe('Permission Hydration: GET /api/permissions/me, login/profile, role par
       defaults: { name: 'credit.sale', description: 'Authorize & Issue Customer Credit Sales' }
     });
     createdCreditSalePerm = created;
+
+    superAdminA = await User.create({
+      name: 'Platform Super Admin',
+      email: `permme_super_admin_${ts}@test.com`,
+      password: 'Password123!',
+      role: 'super_admin',
+      shopId: null,
+      active: true,
+      emailVerifiedAt: new Date()
+    });
 
     // --- Organization A ---
     orgA = await Organization.create({
@@ -197,6 +208,9 @@ describe('Permission Hydration: GET /api/permissions/me, login/profile, role par
   });
 
   afterAll(async () => {
+    if (superAdminA) {
+      await User.destroy({ where: { id: superAdminA.id } }).catch(() => {});
+    }
     for (const org of createdOrgs) {
       await RolePermission.destroy({ where: { organizationId: org.id } }).catch(() => {});
       await OrganizationMembership.destroy({ where: { organizationId: org.id } }).catch(() => {});
@@ -259,6 +273,60 @@ describe('Permission Hydration: GET /api/permissions/me, login/profile, role par
     expect(empMe.status).toBe(200);
     expect(empMe.body.role).toBe('cashier');
     expect(empMe.body.permissions).toEqual(cashierMe.body.permissions);
+  });
+
+  it('returns empty login/profile permissions and preserves platform super_admin tenant isolation', async () => {
+    const loginAs = (email) => request(app)
+      .post('/api/auth/login')
+      .send({ email, password: 'Password123!' });
+
+    const superAdminLogin = await loginAs(superAdminA.email);
+    expect(superAdminLogin.status).toBe(200);
+    expect(superAdminLogin.body.user.permissions).toEqual([]);
+    expect(superAdminLogin.body.user.managedPermissions).toEqual([...UI_AUTHORITATIVE_PERMISSIONS]);
+
+    const superAdminAuth = `Bearer ${superAdminLogin.body.token}`;
+    const [superAdminProfile, superAdminMe] = await Promise.all([
+      request(app).get('/api/auth/profile').set('Authorization', superAdminAuth),
+      request(app).get('/api/permissions/me').set('Authorization', superAdminAuth)
+    ]);
+
+    expect(superAdminProfile.status).toBe(200);
+    expect(superAdminProfile.body.user.permissions).toEqual([]);
+    expect(superAdminMe.status).toBe(403);
+    expect(superAdminMe.body.code).toBe('SUPER_ADMIN_TENANT_FORBIDDEN');
+    expect(superAdminLogin.body.user.permissions).toEqual(superAdminProfile.body.user.permissions);
+
+    const [ownerLogin, orgAdminLogin, managerLogin, cashierLogin] = await Promise.all([
+      loginAs(ownerA.email),
+      loginAs(orgAdminEmpA.email),
+      loginAs(managerEmpA.email),
+      loginAs(cashierEmpA.email)
+    ]);
+    for (const login of [ownerLogin, orgAdminLogin, managerLogin, cashierLogin]) {
+      expect(login.status).toBe(200);
+    }
+
+    const [ownerMe, orgAdminMe, managerMe, cashierMe] = await Promise.all([
+      request(app).get('/api/permissions/me').set('Authorization', `Bearer ${ownerLogin.body.token}`),
+      request(app).get('/api/permissions/me').set('Authorization', `Bearer ${orgAdminLogin.body.token}`),
+      request(app).get('/api/permissions/me').set('Authorization', `Bearer ${managerLogin.body.token}`),
+      request(app).get('/api/permissions/me').set('Authorization', `Bearer ${cashierLogin.body.token}`)
+    ]);
+
+    expect(ownerLogin.body.user.permissions).toEqual(['all']);
+    expect(ownerMe.status).toBe(200);
+    expect(ownerMe.body.permissions).toEqual(['all']);
+
+    expect(orgAdminMe.status).toBe(200);
+    expect(orgAdminMe.body.role).toBe('org_admin');
+    expect(orgAdminLogin.body.user.permissions).toEqual(managerMe.body.permissions);
+    expect(orgAdminMe.body.permissions).toEqual(managerMe.body.permissions);
+
+    expect(managerMe.status).toBe(200);
+    expect(managerLogin.body.user.permissions).toEqual(managerMe.body.permissions);
+    expect(cashierMe.status).toBe(200);
+    expect(cashierLogin.body.user.permissions).toEqual(cashierMe.body.permissions);
   });
 
   it('rejects unauthenticated GET /api/permissions/me with 401', async () => {

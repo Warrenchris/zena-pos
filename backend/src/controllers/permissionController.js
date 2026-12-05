@@ -58,7 +58,7 @@ exports.getMyPermissions = async (req, res) => {
         success: true,
         role: 'super_admin',
         organizationId: null,
-        permissions: ['all'],
+        permissions: [],
         managedPermissions: [...UI_AUTHORITATIVE_PERMISSIONS]
       });
     }

@@ -179,6 +179,7 @@ api.interceptors.response.use(
     const data = error.response?.data;
     const isPermissionDenial =
       status === 403 &&
+      data?.code !== 'SUPER_ADMIN_TENANT_FORBIDDEN' &&
       (data?.code === 'PERMISSION_DENIED' ||
         /permission/i.test(String(data?.error || data?.message || '')));
 
