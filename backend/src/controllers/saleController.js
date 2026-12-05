@@ -43,7 +43,7 @@ const {
 } = require('../utils/idempotencyUtils');
 const { isIntegerId } = require('../utils/idKind');
 const { REALIZED_SALE_FILTER, withSaleFilter } = require('../constants/saleFilters');
-const { summarizeSalesAndCredit, fetchCreditRepayments } = require('../utils/salesCashCreditSummary');
+const { summarizeSalesAndCredit, fetchCreditRepayments, fetchCreditWriteOffs } = require('../utils/salesCashCreditSummary');
 const { generateNextInvoiceNumber } = require('../utils/invoiceSequence');
 const { aggregateAndLockInventory, decrementAggregatedInventory } = require('../utils/inventoryHelpers');
 
@@ -2304,21 +2304,32 @@ exports.getCashierStats = async (req, res) => {
       : (employeeId || null);
     const repaymentStart = start < weekStart ? start : weekStart;
     const repaymentEnd = end > todayEnd ? end : todayEnd;
-    const allRepayments = await fetchCreditRepayments({
-      shopId: req.user.shopId,
-      startDate: repaymentStart,
-      endDate: repaymentEnd,
-      actorId: actorScopeId
-    });
+    const [allRepayments, allWriteOffs] = await Promise.all([
+      fetchCreditRepayments({
+        shopId: req.user.shopId,
+        startDate: repaymentStart,
+        endDate: repaymentEnd,
+        actorId: actorScopeId
+      }),
+      fetchCreditWriteOffs({
+        shopId: req.user.shopId,
+        startDate: repaymentStart,
+        endDate: repaymentEnd
+      })
+    ]);
     const filterRepayments = (winStart, winEnd) => allRepayments.filter((r) => {
       const paidAt = new Date(r.paidAt);
       return paidAt >= winStart && paidAt <= winEnd;
     });
+    const filterWriteOffs = (winStart, winEnd) => allWriteOffs.filter((w) => {
+      const created = new Date(w.createdAt);
+      return created >= winStart && created <= winEnd;
+    });
 
     const [periodSplit, todaySplit, weekSplit] = await Promise.all([
-      summarizeSalesAndCredit({ sales, repayments: filterRepayments(start, end) }),
-      summarizeSalesAndCredit({ sales: todaySales, repayments: filterRepayments(todayStart, todayEnd) }),
-      summarizeSalesAndCredit({ sales: weekSales, repayments: filterRepayments(weekStart, weekEnd) })
+      summarizeSalesAndCredit({ sales, repayments: filterRepayments(start, end), writeOffs: filterWriteOffs(start, end) }),
+      summarizeSalesAndCredit({ sales: todaySales, repayments: filterRepayments(todayStart, todayEnd), writeOffs: filterWriteOffs(todayStart, todayEnd) }),
+      summarizeSalesAndCredit({ sales: weekSales, repayments: filterRepayments(weekStart, weekEnd), writeOffs: filterWriteOffs(weekStart, weekEnd) })
     ]);
 
     res.json({
@@ -2328,6 +2339,7 @@ exports.getCashierStats = async (req, res) => {
         itemCount: todayItemCount,
         salesIssued: todaySplit.salesIssued,
         creditIssued: todaySplit.creditIssued,
+        badDebtWrittenOff: todaySplit.badDebtWrittenOff,
         cashCollectedFromSales: todaySplit.cashCollectedFromSales,
         collectedFromSales: todaySplit.collectedFromSales,
         creditRepaymentsCollected: todaySplit.creditRepaymentsCollected,
@@ -2339,6 +2351,7 @@ exports.getCashierStats = async (req, res) => {
         orderCount: weekCount,
         salesIssued: weekSplit.salesIssued,
         creditIssued: weekSplit.creditIssued,
+        badDebtWrittenOff: weekSplit.badDebtWrittenOff,
         cashCollectedFromSales: weekSplit.cashCollectedFromSales,
         collectedFromSales: weekSplit.collectedFromSales,
         creditRepaymentsCollected: weekSplit.creditRepaymentsCollected,
@@ -2352,6 +2365,7 @@ exports.getCashierStats = async (req, res) => {
         endDate: end,
         salesIssued: periodSplit.salesIssued,
         creditIssued: periodSplit.creditIssued,
+        badDebtWrittenOff: periodSplit.badDebtWrittenOff,
         cashCollectedFromSales: periodSplit.cashCollectedFromSales,
         collectedFromSales: periodSplit.collectedFromSales,
         creditRepaymentsCollected: periodSplit.creditRepaymentsCollected,
@@ -2533,7 +2547,9 @@ exports.getSalesStatistics = async (req, res) => {
     };
 
     if (shouldIncludeCreditSplit) {
-      const [realizedSalesForSplit, statsRepayments] = await Promise.all([
+      const statsStart = baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[0] : null;
+      const statsEnd = baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[1] : null;
+      const [realizedSalesForSplit, statsRepayments, statsWriteOffs] = await Promise.all([
         Sale.findAll({
           where: whereClause,
           attributes: ['id', 'total', 'paymentMethod'],
@@ -2541,18 +2557,25 @@ exports.getSalesStatistics = async (req, res) => {
         }),
         fetchCreditRepayments({
           shopId: req.user.shopId,
-          startDate: baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[0] : null,
-          endDate: baseWhere.createdAt ? baseWhere.createdAt[Op.between]?.[1] : null,
+          startDate: statsStart,
+          endDate: statsEnd,
           actorId: cashierId || null
+        }),
+        fetchCreditWriteOffs({
+          shopId: req.user.shopId,
+          startDate: statsStart,
+          endDate: statsEnd
         })
       ]);
       const creditSplitSummary = await summarizeSalesAndCredit({
         sales: realizedSalesForSplit,
-        repayments: statsRepayments
+        repayments: statsRepayments,
+        writeOffs: statsWriteOffs
       });
 
       response.salesIssued = creditSplitSummary.salesIssued;
       response.creditIssued = creditSplitSummary.creditIssued;
+      response.badDebtWrittenOff = creditSplitSummary.badDebtWrittenOff;
       response.cashCollectedFromSales = creditSplitSummary.cashCollectedFromSales;
       response.collectedFromSales = creditSplitSummary.collectedFromSales;
       response.collectedRevenue = creditSplitSummary.collectedRevenue;

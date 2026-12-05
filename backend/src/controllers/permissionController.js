@@ -21,7 +21,8 @@ const ENFORCED_PERMISSIONS = [
   'credit.limit.manage',
   'credit.sale',
   'credit.repayment.collect',
-  'credit.payment.allocate'
+  'credit.payment.allocate',
+  'credit.writeoff'
 ];
 
 exports.UI_AUTHORITATIVE_PERMISSIONS = UI_AUTHORITATIVE_PERMISSIONS;

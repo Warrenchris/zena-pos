@@ -16,8 +16,7 @@ const {
   ShopAccess,
   Customer,
   Plan,
-  Subscription,
-  CustomerCreditAccount
+  Subscription
 } = require('../src/models');
 const { ensureOrgRolePermissionsSeeded } = require('../src/services/rolePermissionSeeder');
 const { invalidateOrgEntitlements } = require('../src/services/entitlementService');
@@ -42,7 +41,7 @@ describe('Stage 2A: Customer Credit Route Authorization Integration Tests', () =
   let shopA1, shopA2, shopB1;
   let ownerUserA, delegatedAdminA, managerA1, cashierA1, employeeA1;
   let managerB1;
-  let customerA1, customerB1;
+  let customerA1;
   let planEnterprise;
 
   beforeAll(async () => {
@@ -296,14 +295,6 @@ describe('Stage 2A: Customer Credit Route Authorization Integration Tests', () =
       active: true
     });
 
-    customerB1 = await Customer.create({
-      name: 'Brian Otieno',
-      email: `brian.otieno.${ts}@example.com`,
-      phone: `+254713${Math.floor(100000 + Math.random() * 900000)}`,
-      organizationId: orgB.id,
-      shopId: shopB1.id,
-      active: true
-    });
   });
 
   const tokenOwnerA = () => tokenFor({
@@ -677,10 +668,11 @@ describe('Stage 2A: Customer Credit Route Authorization Integration Tests', () =
       'credit.limit.manage',
       'credit.sale',
       'credit.repayment.collect',
-      'credit.payment.allocate'
+      'credit.payment.allocate',
+      'credit.writeoff'
     ];
 
-    it('GET /api/permissions/matrix returns enforced: true for the six credit permissions', async () => {
+    it('GET /api/permissions/matrix returns enforced: true for all seven credit permissions', async () => {
       const res = await request(app)
         .get('/api/permissions/matrix')
         .set('Authorization', tokenOwnerA());
@@ -695,12 +687,9 @@ describe('Stage 2A: Customer Credit Route Authorization Integration Tests', () =
         expect(typeof byName[name].description).toBe('string');
         expect(byName[name].description.length).toBeGreaterThan(0);
       }
-      if (byName['credit.writeoff']) {
-        expect(byName['credit.writeoff'].enforced).toBe(false);
-      }
     });
 
-    it('PUT /api/permissions/matrix accepts updates to the six credit permissions and ignores unknown permission names', async () => {
+    it('PUT /api/permissions/matrix lets the owner opt a manager into write-offs and ignores unknown permission names', async () => {
       try {
         const grantRes = await request(app)
           .put('/api/permissions/matrix')
@@ -708,6 +697,7 @@ describe('Stage 2A: Customer Credit Route Authorization Integration Tests', () =
           .send({
             updates: [
               { role: 'cashier', permissionName: 'credit.sale', enabled: true },
+              { role: 'manager', permissionName: 'credit.writeoff', enabled: true },
               { role: 'cashier', permissionName: 'credit.unknown_fake_perm', enabled: true }
             ]
           });
@@ -715,13 +705,17 @@ describe('Stage 2A: Customer Credit Route Authorization Integration Tests', () =
         expect(grantRes.status).toBe(200);
         expect(grantRes.body.success).toBe(true);
         expect(grantRes.body.matrix.cashier['credit.sale']).toBe(true);
+        expect(grantRes.body.matrix.manager['credit.writeoff']).toBe(true);
         expect(grantRes.body.matrix.cashier['credit.unknown_fake_perm']).toBeUndefined();
       } finally {
         await request(app)
           .put('/api/permissions/matrix')
           .set('Authorization', tokenOwnerA())
           .send({
-            updates: [{ role: 'cashier', permissionName: 'credit.sale', enabled: false }]
+            updates: [
+              { role: 'cashier', permissionName: 'credit.sale', enabled: false },
+              { role: 'manager', permissionName: 'credit.writeoff', enabled: false }
+            ]
           });
       }
     });

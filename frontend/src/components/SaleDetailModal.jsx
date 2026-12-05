@@ -264,6 +264,12 @@ const SaleDetailModal = ({ sale, isOpen, onClose, onPrint, shopName, shop }) => 
                 <span>{formatCurrency(parseFloat(sale.amountDue))}</span>
               </div>
             )}
+            {parseFloat(sale.metadata?.writtenOffAmount || 0) > 0 && (
+              <div className="flex justify-between text-amber-700 dark:text-amber-300 font-semibold">
+                <span>Written Off (Bad Debt)</span>
+                <span>{formatCurrency(parseFloat(sale.metadata.writtenOffAmount))}</span>
+              </div>
+            )}
             {sale.paymentAmount && parseFloat(sale.paymentAmount) !== total && (
               <div className="flex justify-between text-text-secondary">
                 <span>Received</span>

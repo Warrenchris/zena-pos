@@ -269,26 +269,36 @@ export default function CustomerCreditStatementModal({
               </div>
 
               {isOrgWide ? (
-                <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-                  {[
-                    ['Opening balance', formatSignedBalance(statement.summary.openingBalance)],
-                    ['Total debits', formatCurrency(statement.summary.totalDebits)],
-                    ['Total credits', formatCurrency(statement.summary.totalCredits)],
-                    [
-                      Number(statement.summary.closingBalance) < 0 ? 'Closing (Prepaid credit)' : 'Closing balance',
-                      formatSignedBalance(statement.summary.closingBalance)
-                    ]
-                  ].map(([label, formattedValue]) => (
-                    <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{label}</div>
-                      <div className="mt-1 text-sm font-bold text-slate-900">{formattedValue}</div>
+                <>
+                  <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+                    {[
+                      ['Opening balance', formatSignedBalance(statement.summary.openingBalance)],
+                      ['Total debits', formatCurrency(statement.summary.totalDebits)],
+                      ['Total credits', formatCurrency(statement.summary.totalCredits)],
+                      [
+                        Number(statement.summary.closingBalance) < 0 ? 'Closing (Prepaid credit)' : 'Closing balance',
+                        formatSignedBalance(statement.summary.closingBalance)
+                      ]
+                    ].map(([label, formattedValue]) => (
+                      <div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{label}</div>
+                        <div className="mt-1 text-sm font-bold text-slate-900">{formattedValue}</div>
+                      </div>
+                    ))}
+                  </div>
+                  {Number(statement.summary.totalWrittenOff) > 0 && (
+                    <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      Bad-debt write-offs in period: <strong>{formatCurrency(statement.summary.totalWrittenOff)}</strong> (excluded from repayments collected)
                     </div>
-                  ))}
-                </div>
+                  )}
+                </>
               ) : (
                 <div className="mb-5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
                   Branch-scoped activity only. Organization-wide opening, running and closing balances are intentionally not shown because this statement excludes other branches.
-                  <div className="mt-2 font-semibold">Debits: {formatCurrency(statement.summary.totalDebits)} · Credits: {formatCurrency(statement.summary.totalCredits)} · Net movement: {formatCurrency(statement.summary.netMovement)}</div>
+                  <div className="mt-2 font-semibold">
+                    Debits: {formatCurrency(statement.summary.totalDebits)} · Credits: {formatCurrency(statement.summary.totalCredits)} · Net movement: {formatCurrency(statement.summary.netMovement)}
+                    {Number(statement.summary.totalWrittenOff) > 0 ? ` · Written off: ${formatCurrency(statement.summary.totalWrittenOff)}` : ''}
+                  </div>
                 </div>
               )}
 
