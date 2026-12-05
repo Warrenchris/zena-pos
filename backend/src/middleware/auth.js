@@ -3,6 +3,30 @@ const tokenRevocationService = require('../services/tokenRevocationService');
 const { verifyRequestJwt } = require('../utils/requestAuthState');
 const authzContext = require('./authzContext');
 
+// Authenticated self-service routes permitted for platform super_admin outside /api/platform.
+// Unauthenticated auth routes (/login, /forgot-password, /reset-password, /verify-email)
+// do not pass through `auth`.
+const SUPER_ADMIN_SELF_SERVICE_ALLOWLIST = Object.freeze([
+  { method: 'POST', path: '/api/auth/logout' },
+  { method: 'GET', path: '/api/auth/profile' },
+  { method: 'POST', path: '/api/auth/change-password' },
+  { method: 'POST', path: '/api/auth/resend-verification' }
+]);
+
+function isSuperAdminAllowedPath(req) {
+  const rawPath = (req.originalUrl || `${req.baseUrl || ''}${req.path || ''}`)
+    .split('?')[0]
+    .toLowerCase()
+    .replace(/\/+$/, '') || '/';
+  if (rawPath === '/api/platform' || rawPath.startsWith('/api/platform/')) {
+    return true;
+  }
+  const method = (req.method || '').toUpperCase();
+  return SUPER_ADMIN_SELF_SERVICE_ALLOWLIST.some(
+    (entry) => entry.method === method && entry.path === rawPath
+  );
+}
+
 const auth = async (req, res, next) => {
   try {
     const token = req.header('Authorization')?.replace('Bearer ', '');
@@ -45,6 +69,26 @@ const auth = async (req, res, next) => {
       }
     }
 
+    // If token is expired, return 401
+    if (decoded.exp && Date.now() >= decoded.exp * 1000) {
+      return res.status(401).json({ error: 'Token expired.' });
+    }
+
+    // Central chokepoint (defense in depth): platform super_admin is never permitted
+    // on tenant operational routes, even if a route omits authorize().
+    if (decoded.role === 'super_admin' && !decoded.isEmployee) {
+      if (!isSuperAdminAllowedPath(req)) {
+        return res.status(403).json({
+          error: 'Access denied: Platform super admin cannot access tenant routes.',
+          code: 'SUPER_ADMIN_TENANT_FORBIDDEN'
+        });
+      }
+      req.user = decoded;
+      req.shopId = null;
+      req.organizationId = null;
+      return authzContext(req, res, next);
+    }
+
     req.user = decoded;
     req.shopId = decoded.shopId;
 
@@ -74,6 +118,12 @@ const auth = async (req, res, next) => {
     // 3. Check organization suspension status (AUTH-01)
     if (req.organizationId) {
       const orgStatus = await tokenRevocationService.getOrgStatus(req.organizationId, req);
+      if (orgStatus === 'unavailable') {
+        return res.status(503).json({
+          error: 'Organization status check temporarily unavailable. Please retry shortly.',
+          code: 'STATUS_UNAVAILABLE'
+        });
+      }
       if (orgStatus === 'deleted') {
         return res.status(403).json({
           error: 'Organization has been deactivated or deleted.',
@@ -139,9 +189,11 @@ const checkRole = (roles) => {
 
 // Middleware to ensure shop isolation - adds shopId to query conditions
 const ensureShopIsolation = (req, res, next) => {
-  // Skip shop isolation for super admins
   if (req.user && req.user.role === 'super_admin') {
-    return next();
+    return res.status(403).json({
+      error: 'Access denied: Platform super admin cannot access tenant routes.',
+      code: 'SUPER_ADMIN_TENANT_FORBIDDEN'
+    });
   }
   
   if (!req.shopId) {
@@ -158,4 +210,11 @@ const ensureShopIsolation = (req, res, next) => {
 
 const authorize = require('./authorize');
 
-module.exports = { auth, checkRole, ensureShopIsolation, authzContext, authorize };
+module.exports = {
+  auth,
+  checkRole,
+  ensureShopIsolation,
+  authzContext,
+  authorize,
+  SUPER_ADMIN_SELF_SERVICE_ALLOWLIST
+};

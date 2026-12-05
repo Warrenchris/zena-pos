@@ -1,7 +1,7 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getCurrentUser, logout, CONNECTIVITY_ERROR } from '../store/slices/authSlice';
+import { getCurrentUser, refreshMyPermissions, logout, CONNECTIVITY_ERROR } from '../store/slices/authSlice';
 import ConnectionProblem from './ConnectionProblem';
 
 export default function PrivateRoute({ children }) {
@@ -10,6 +10,7 @@ export default function PrivateRoute({ children }) {
   const [attempt, setAttempt] = useState(0);
   const location = useLocation();
   const authCheckRef = useRef(false);
+  const permSyncRef = useRef(false);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -45,6 +46,21 @@ export default function PrivateRoute({ children }) {
 
     checkAuth();
   }, [token, user, dispatch, attempt]);
+
+  // Hydrate fresh effective permissions in the background on boot when restored from cached profile
+  const hasUser = Boolean(user);
+  const userId = user?.id;
+  const userOrganizationId = user?.organizationId;
+  useEffect(() => {
+    if (!token || !hasUser) {
+      permSyncRef.current = false;
+      return;
+    }
+    if (!permSyncRef.current) {
+      permSyncRef.current = true;
+      dispatch(refreshMyPermissions());
+    }
+  }, [token, hasUser, userId, userOrganizationId, dispatch]);
 
   // The server can't be reached but the sign-in is still valid: wait here instead of bouncing to /login
   // (which would bounce straight back and loop).

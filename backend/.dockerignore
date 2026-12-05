@@ -21,3 +21,10 @@ __tests__/
 dist/
 build/
 
+uploads/
+backups/
+tests/
+*.sql
+*.sql.gz
+.git
+.env.*

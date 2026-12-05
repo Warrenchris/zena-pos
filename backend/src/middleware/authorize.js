@@ -54,23 +54,23 @@ async function evaluateAuthorization(req, options = {}) {
     return { allowed: true };
   }
 
-  // If caller is platform super_admin operating outside tenant scope
+  // Platform super_admin is strictly isolated from tenant operational routes.
+  // Allowed ONLY via options.platformOnly (handled above) or an explicit
+  // roles/role list containing 'super_admin'. Denied by default otherwise.
   if (authz.role.effectiveRole === 'super_admin') {
-    // Platform super_admin is not an operational tenant role
     if (options.roles || options.role) {
       const rawRoles = options.roles || options.role;
       const allowedRoles = Array.isArray(rawRoles) ? rawRoles : [rawRoles];
-      if (!allowedRoles.includes('super_admin')) {
-        return {
-          allowed: false,
-          status: 403,
-          code: 'INSUFFICIENT_ROLE',
-          message: 'Access denied: Super admin is not an authorized tenant operational role.'
-        };
+      if (allowedRoles.includes('super_admin')) {
+        return { allowed: true };
       }
     }
-    // Super admin has universal bypass for permissions and tenant scope
-    return { allowed: true };
+    return {
+      allowed: false,
+      status: 403,
+      code: 'SUPER_ADMIN_TENANT_FORBIDDEN',
+      message: 'Access denied: Platform super admin cannot access tenant routes.'
+    };
   }
 
   // 4. Tenant Scope Verification

@@ -5,6 +5,7 @@ const tokenRevocationService = require('../services/tokenRevocationService');
 const permissionCache = require('../services/permissionCache');
 const authzContextCacheService = require('../services/authzContextCacheService');
 const { getRequestActor } = require('../utils/requestAuthState');
+const { resolveEffectiveRole, resolveEffectivePermissions } = require('../utils/authzRoleNormalization');
 const {
   Organization,
   OrganizationMembership,
@@ -107,18 +108,18 @@ async function authzContext(req, res, next) {
             homeShopId: null,
             accessibleShopIds: [],
             inactiveAccessibleShopIds: [],
-            hasShopAccess: () => true,
+            hasShopAccess: () => false,
             isInactiveAccessibleShop: () => false
           }),
           permissions: Object.freeze({
-            granted: new Set(['*']),
-            has: () => true,
-            hasAny: () => true,
-            hasAll: () => true
+            granted: new Set(),
+            has: () => false,
+            hasAny: () => false,
+            hasAll: () => false
           }),
           ownership: Object.freeze({
-            isOwnerOf: () => true,
-            canManage: () => true
+            isOwnerOf: () => false,
+            canManage: () => false
           })
         };
 
@@ -151,6 +152,12 @@ async function authzContext(req, res, next) {
 
       // Live check organization status (never cached)
       const orgStatus = await tokenRevocationService.getOrgStatus(cached.tenant.organizationId, req);
+      if (orgStatus === 'unavailable') {
+        return res.status(503).json({
+          error: 'Organization status check temporarily unavailable. Please retry shortly.',
+          code: 'STATUS_UNAVAILABLE'
+        });
+      }
       if (orgStatus === 'deleted') {
         return res.status(403).json({
           error: 'Organization has been deactivated or deleted.',
@@ -207,22 +214,11 @@ async function authzContext(req, res, next) {
       };
 
       // Resolve permissions
-      let permissionList = [];
-      if (effectiveRole === 'admin' || orgRole === 'owner') {
-        permissionList = ['all'];
-      } else if (effectiveRole === 'billing_admin') {
-        permissionList = ['view_invoices', 'manage_billing'];
-      } else {
-        try {
-          permissionList = await permissionCache.getRolePermissions(effectiveRole, cached.tenant.organizationId);
-        } catch (err) {
-          logger.warn(`[AUTHZ] Error getting permissions for ${effectiveRole}:`, err.message);
-        }
-        if (!permissionList || permissionList.length === 0) {
-          const { ROLE_PERMISSIONS } = require('./rolePermissions');
-          permissionList = ROLE_PERMISSIONS[effectiveRole] || [];
-        }
-      }
+      const permissionList = await resolveEffectivePermissions({
+        effectiveRole,
+        orgRole,
+        organizationId: cached.tenant.organizationId
+      });
 
       const grantedSet = new Set(permissionList);
       const hasPermission = (p) => {
@@ -371,18 +367,18 @@ async function authzContext(req, res, next) {
           homeShopId: null,
           accessibleShopIds: [],
           inactiveAccessibleShopIds: [],
-          hasShopAccess: () => true,
+          hasShopAccess: () => false,
           isInactiveAccessibleShop: () => false
         }),
         permissions: Object.freeze({
-          granted: new Set(['*']),
-          has: () => true,
-          hasAny: () => true,
-          hasAll: () => true
+          granted: new Set(),
+          has: () => false,
+          hasAny: () => false,
+          hasAll: () => false
         }),
         ownership: Object.freeze({
-          isOwnerOf: () => true,
-          canManage: () => true
+          isOwnerOf: () => false,
+          canManage: () => false
         })
       };
 
@@ -559,6 +555,12 @@ async function authzContext(req, res, next) {
     }
 
     const orgStatus = await tokenRevocationService.getOrgStatus(organization.id, req);
+    if (orgStatus === 'unavailable') {
+      return res.status(503).json({
+        error: 'Organization status check temporarily unavailable. Please retry shortly.',
+        code: 'STATUS_UNAVAILABLE'
+      });
+    }
     if (orgStatus === 'deleted') {
       return res.status(403).json({
         error: 'Organization has been deactivated or deleted.',
@@ -577,24 +579,7 @@ async function authzContext(req, res, next) {
 
     // 6. Resolve Roles (Governance & Operational)
     const orgRole = membership.orgRole; // 'owner' | 'admin' | 'member' | 'billing_admin'
-    if (tokenRole === 'customer') {
-      effectiveRole = 'customer';
-    } else if (orgRole === 'owner') {
-      effectiveRole = 'admin';
-    } else if (orgRole === 'admin') {
-      effectiveRole = 'org_admin';
-    } else if (orgRole === 'billing_admin') {
-      effectiveRole = 'billing_admin';
-    } else if (orgRole === 'member') {
-      const lowerRaw = String(rawRole).toLowerCase();
-      if (lowerRaw === 'manager') {
-        effectiveRole = 'manager';
-      } else {
-        effectiveRole = 'cashier';
-      }
-    } else {
-      effectiveRole = String(rawRole).toLowerCase();
-    }
+    effectiveRole = resolveEffectiveRole({ tokenRole, orgRole, rawRole });
 
     // 7. Resolve Shop Access & Scope
     const activeShopId = req.shopId || tokenShopId || null;
@@ -646,22 +631,11 @@ async function authzContext(req, res, next) {
     };
 
     // 8. Resolve Permissions
-    let permissionList = [];
-    if (effectiveRole === 'admin' || orgRole === 'owner') {
-      permissionList = ['all'];
-    } else if (effectiveRole === 'billing_admin') {
-      permissionList = ['view_invoices', 'manage_billing'];
-    } else {
-      try {
-        permissionList = await permissionCache.getRolePermissions(effectiveRole, organization.id);
-      } catch (err) {
-        logger.warn(`[AUTHZ] Error getting permissions for ${effectiveRole}:`, err.message);
-      }
-      if (!permissionList || permissionList.length === 0) {
-        const { ROLE_PERMISSIONS } = require('./rolePermissions');
-        permissionList = ROLE_PERMISSIONS[effectiveRole] || [];
-      }
-    }
+    const permissionList = await resolveEffectivePermissions({
+      effectiveRole,
+      orgRole,
+      organizationId: organization.id
+    });
 
     const grantedSet = new Set(permissionList);
     const hasPermission = (p) => {

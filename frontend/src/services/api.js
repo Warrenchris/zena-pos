@@ -156,6 +156,53 @@ api.interceptors.response.use(
   }
 );
 
+// Throttled, non-looping 403 permission refresh hook
+export const PERMISSION_REFRESH_COOLDOWN_MS = 15000;
+let permissionRefreshHandler = null;
+let permissionRefreshInFlight = false;
+let lastPermissionRefreshAt = 0;
+
+export function registerPermissionRefreshHandler(handler) {
+  permissionRefreshHandler = typeof handler === 'function' ? handler : null;
+}
+
+export function resetPermissionRefreshThrottle() {
+  permissionRefreshInFlight = false;
+  lastPermissionRefreshAt = 0;
+}
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error.response?.status;
+    const url = typeof error.config?.url === 'string' ? error.config.url : '';
+    const data = error.response?.data;
+    const isPermissionDenial =
+      status === 403 &&
+      (data?.code === 'PERMISSION_DENIED' ||
+        /permission/i.test(String(data?.error || data?.message || '')));
+
+    if (
+      isPermissionDenial &&
+      permissionRefreshHandler &&
+      !url.includes('/api/permissions/me') &&
+      !error.config?._skipPermissionRefresh &&
+      !permissionRefreshInFlight &&
+      Date.now() - lastPermissionRefreshAt >= PERMISSION_REFRESH_COOLDOWN_MS
+    ) {
+      permissionRefreshInFlight = true;
+      lastPermissionRefreshAt = Date.now();
+      Promise.resolve(permissionRefreshHandler())
+        .catch(() => {})
+        .finally(() => {
+          permissionRefreshInFlight = false;
+        });
+    }
+
+    return Promise.reject(error);
+  }
+);
+
 // Add diagnostic breadcrumbs for unexpected 5xx / network failures (ignore expected 4xx)
 api.interceptors.response.use(
   (response) => response,
@@ -605,6 +652,7 @@ export const settingsAPI = {
 };
 
 export const permissionsAPI = {
+  getMyPermissions: () => api.get('/api/permissions/me', { skipCache: true, _skipPermissionRefresh: true }),
   getMatrix: () => api.get('/api/permissions/matrix'),
   updateMatrix: (updates) => api.put('/api/permissions/matrix', { updates }),
 };
