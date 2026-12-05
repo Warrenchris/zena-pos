@@ -19,3 +19,11 @@ __tests__/
 *.spec.js
 *.spec.tsx
 
+uploads/
+backups/
+logs/
+tests/
+*.sql
+*.sql.gz
+.git
+.env.*
