@@ -152,6 +152,10 @@ services:
       APPEND_ONLY_TABLES: "CustomerCreditLedgerEntries PlatformAuditLogs"
     volumes:
       - ./scripts/db-grants.sh:/scripts/db-grants.sh:ro
+    # The mysql:8.4 image declares VOLUME /var/lib/mysql; this client-only container must not
+    # create an orphaned anonymous volume on every run.
+    tmpfs:
+      - /var/lib/mysql
     depends_on:
       backend-migrate:
         condition: service_completed_successfully
