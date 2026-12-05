@@ -59,4 +59,4 @@ jobs:
           VITE_SENTRY_RELEASE: zana-pos-frontend@${{ github.sha }}
 
       - name: Build production frontend Docker image
-        run: docker build -f Dockerfile.prod -t zana-frontend-prod-ci .
+        run: docker build -f Dockerfile.prod --build-arg VITE_API_URL=https://api.example.test --build-arg VITE_PUBLIC_APP_URL=https://app.example.test -t zana-frontend-prod-ci .

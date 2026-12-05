@@ -9,44 +9,115 @@ const { getRequestActor, getRequestOrgStatus } = require('../utils/requestAuthSt
 
 const STATUS_CACHE_TTL = 300; // 5 minutes for active status
 const TOMBSTONE_CACHE_TTL = 86400; // 24 hours for inactive/suspended status
+const IN_MEMORY_REVOKED_MAX_SIZE = 10000;
 const inMemoryCutoffs = new Map();
 const inMemoryAuthzVersions = new Map();
+const inMemoryRevokedJtis = new Map(); // jti -> expiresAtMs
+
+function pruneInMemoryRevokedJtis(nowMs = Date.now()) {
+  for (const [key, expiresAt] of inMemoryRevokedJtis.entries()) {
+    if (expiresAt <= nowMs) {
+      inMemoryRevokedJtis.delete(key);
+    }
+  }
+}
+
+function recordInMemoryRevokedJti(jti, ttlSeconds) {
+  const nowMs = Date.now();
+  if (inMemoryRevokedJtis.size >= IN_MEMORY_REVOKED_MAX_SIZE) {
+    pruneInMemoryRevokedJtis(nowMs);
+    if (inMemoryRevokedJtis.size >= IN_MEMORY_REVOKED_MAX_SIZE) {
+      const oldestKey = inMemoryRevokedJtis.keys().next().value;
+      if (oldestKey !== undefined) inMemoryRevokedJtis.delete(oldestKey);
+    }
+  }
+  inMemoryRevokedJtis.set(jti, nowMs + Math.max(1, ttlSeconds) * 1000);
+}
+
+function isInMemoryRevokedJti(jti) {
+  const expiresAt = inMemoryRevokedJtis.get(jti);
+  if (expiresAt === undefined) return false;
+  if (expiresAt <= Date.now()) {
+    inMemoryRevokedJtis.delete(jti);
+    return false;
+  }
+  return true;
+}
 
 const tokenRevocationService = {
   /**
-   * Revoke a specific token JTI in Redis with TTL until token expiration.
+   * Revoke a specific token JTI in Redis (and bounded in-process denylist) with TTL until token expiration.
    */
   async revokeToken(jti, exp = null) {
-    if (!jti) return;
+    if (!jti) return { synced: false };
+    let ttl = TOMBSTONE_CACHE_TTL;
+    if (exp) {
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      ttl = Math.max(1, exp - nowSeconds);
+    }
+
+    // Always record in bounded local process denylist so logout/revocation works even if Redis is down
+    recordInMemoryRevokedJti(jti, ttl);
+
     try {
       if (redisClient && redisClient.status === 'ready') {
-        let ttl = TOMBSTONE_CACHE_TTL;
-        if (exp) {
-          const nowSeconds = Math.floor(Date.now() / 1000);
-          ttl = Math.max(1, exp - nowSeconds);
-        }
         await redisClient.setex(`revoked_token:${jti}`, ttl, 'revoked');
         logger.info(`[AUTH-01] Token JTI ${jti} revoked in Redis (TTL: ${ttl}s).`);
+        return { synced: true };
       }
+      logger.error(`[AUTH-01][ALERT] Redis unavailable during revokeToken for ${jti} (status=${redisClient?.status || 'missing'}); recorded in local denylist only.`);
+      return { synced: false };
     } catch (err) {
-      logger.warn(`[AUTH-01] Redis error revoking token ${jti}:`, err.message);
+      logger.error(`[AUTH-01][ALERT] Redis error revoking token ${jti}; recorded in local denylist only:`, err.message);
+      return { synced: false };
     }
   },
 
   /**
    * Check if a token JTI has been revoked.
+   * When options.strict === true (platform/super_admin routes), throws REVOCATION_STORE_UNAVAILABLE
+   * if Redis cannot be consulted so the caller can fail closed with HTTP 503.
+   * For tenant routes (default), checks bounded in-process denylist and fails open on Redis outage
+   * with an ALERT log to avoid a total tenant outage.
    */
-  async isTokenRevoked(jti) {
+  async isTokenRevoked(jti, options = {}) {
     if (!jti) return false;
+    if (isInMemoryRevokedJti(jti)) {
+      return true;
+    }
+
+    const strict = Boolean(options && options.strict);
     try {
       if (redisClient && redisClient.status === 'ready') {
         const val = await redisClient.get(`revoked_token:${jti}`);
         return val === 'revoked' || val === 'used';
       }
+      logger.error(`[AUTH-01][ALERT] Redis unavailable checking revoked token ${jti} (status=${redisClient?.status || 'missing'}, strict=${strict}).`);
+      if (strict) {
+        const unavailableErr = new Error('Token revocation store unavailable');
+        unavailableErr.code = 'REVOCATION_STORE_UNAVAILABLE';
+        throw unavailableErr;
+      }
+      return false;
     } catch (err) {
-      logger.warn(`[AUTH-01] Redis error checking revoked token ${jti}:`, err.message);
+      if (err && err.code === 'REVOCATION_STORE_UNAVAILABLE') {
+        throw err;
+      }
+      logger.error(`[AUTH-01][ALERT] Redis error checking revoked token ${jti} (strict=${strict}):`, err.message);
+      if (strict) {
+        const unavailableErr = new Error('Token revocation store unavailable');
+        unavailableErr.code = 'REVOCATION_STORE_UNAVAILABLE';
+        throw unavailableErr;
+      }
+      return false;
     }
-    return false;
+  },
+
+  /**
+   * Clear bounded in-process JTI denylist (primarily for testing cleanup).
+   */
+  clearInMemoryRevokedTokens() {
+    inMemoryRevokedJtis.clear();
   },
 
   /**
@@ -217,23 +288,29 @@ const tokenRevocationService = {
 
   /**
    * Mark organization status in Redis (e.g. trialing, active, suspended, canceled).
+   * Returns { synced: boolean } so callers can detect cache drift without throwing 500.
    */
   async setOrgStatus(orgId, status) {
-    if (!orgId) return;
+    if (!orgId) return { synced: false };
     try {
       if (redisClient && redisClient.status === 'ready') {
         const key = `auth_status:org:${orgId}`;
         const ttl = status === 'active' || status === 'trialing' ? STATUS_CACHE_TTL : TOMBSTONE_CACHE_TTL;
         await redisClient.setex(key, ttl, status);
         logger.info(`[AUTH-01] Updated cached status for org ${orgId} to '${status}'.`);
+        return { synced: true };
       }
+      logger.error(`[AUTH-01][ALERT] Redis unavailable setting org status for ${orgId} to '${status}' (status=${redisClient?.status || 'missing'}).`);
+      return { synced: false };
     } catch (err) {
-      logger.warn(`[AUTH-01] Redis error setting org status for ${orgId}:`, err.message);
+      logger.error(`[AUTH-01][ALERT] Redis error setting org status for ${orgId} to '${status}':`, err.message);
+      return { synced: false };
     }
   },
 
   /**
    * Internal resolver for organization status (Redis first, then DB fallback).
+   * Fails closed to 'suspended' on missing organization or DB errors (never defaults to 'active').
    */
   async _resolveOrgStatus(orgId) {
     if (!orgId) return null;
@@ -249,25 +326,34 @@ const tokenRevocationService = {
     }
 
     try {
-      let status = 'active';
+      let status = null;
       const entitlementService = require('./entitlementService');
       const entitlements = await entitlementService.getOrganizationEntitlements(orgId);
       if (entitlements?.subscription) {
         status = entitlementService.getEffectiveSubscriptionStatus(entitlements.subscription);
       } else {
         const org = await Organization.findByPk(orgId, { attributes: ['id', 'status'] });
-        status = org?.status || 'active';
+        status = org?.status || null;
       }
 
-      if (redisClient && redisClient.status === 'ready') {
-        const ttl = status === 'active' || status === 'trialing' ? STATUS_CACHE_TTL : TOMBSTONE_CACHE_TTL;
-        await redisClient.setex(key, ttl, status);
+      if (!status) {
+        logger.error(`[AUTH-01][ALERT] Missing organization or status for org ${orgId}; failing closed to 'suspended'.`);
+        return 'suspended';
+      }
+
+      try {
+        if (redisClient && redisClient.status === 'ready') {
+          const ttl = status === 'active' || status === 'trialing' ? STATUS_CACHE_TTL : TOMBSTONE_CACHE_TTL;
+          await redisClient.setex(key, ttl, status);
+        }
+      } catch (cacheErr) {
+        logger.warn(`[AUTH-01] Redis error caching resolved org status for ${orgId}:`, cacheErr.message);
       }
 
       return status;
     } catch (err) {
-      logger.warn(`[AUTH-01] Error getting organization status for ${orgId}:`, err.message);
-      return 'active';
+      logger.error(`[AUTH-01][ALERT] DB error getting organization status for ${orgId}; failing closed with STATUS_UNAVAILABLE:`, err.message);
+      return 'unavailable';
     }
   },
 

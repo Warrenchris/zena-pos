@@ -7,28 +7,10 @@ const { createDistributedRateLimiter } = require('../utils/distributedRateLimite
 const getClientIp = require('../utils/getClientIp');
 const logger = require('../utils/logger');
 
-// Local in-memory cache for verified super-admin IDs (never reverts)
-const verifiedCache = new Map();
-const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-
-function getCachedVerification(userId) {
-  const record = verifiedCache.get(userId);
-  if (!record) return null;
-  if (record.expiresAt <= Date.now()) {
-    verifiedCache.delete(userId);
-    return null;
-  }
-  return record.verified;
-}
-
-function setCachedVerification(userId, verified) {
-  if (verifiedCache.size > 5000) verifiedCache.clear();
-  verifiedCache.set(userId, { verified, expiresAt: Date.now() + CACHE_TTL_MS });
-}
-
-function clearVerifiedCache() {
-  verifiedCache.clear();
-}
+// Deprecated no-op kept for backward compatibility with existing callers/tests.
+// Super-admin status, role, email verification, and authzVersion are always
+// verified authoritatively against the database on every request (H3).
+function clearVerifiedCache() {}
 
 /**
  * Distributed rate limiter for platform operator endpoints.
@@ -76,9 +58,25 @@ async function requirePlatformSuperAdmin(req, res, next) {
       return res.status(401).json({ error: 'Invalid token purpose: reset tokens cannot be used for session authentication.' });
     }
 
-    // 1. Token revocation check
+    // 1. Token revocation check (fail closed with 503 if revocation store is unavailable on platform routes)
     if (decoded.jti) {
-      const isRevoked = await tokenRevocationService.isTokenRevoked(decoded.jti);
+      let isRevoked;
+      try {
+        isRevoked = await tokenRevocationService.isTokenRevoked(decoded.jti, { strict: true });
+      } catch (revErr) {
+        if (revErr && revErr.code === 'REVOCATION_STORE_UNAVAILABLE') {
+          logger.error('[PLATFORM-AUTH][ALERT] Token revocation store unavailable; failing closed on platform route', {
+            userId: decoded.id,
+            jti: decoded.jti,
+            error: revErr.message
+          });
+          return res.status(503).json({
+            error: 'Authentication revocation service temporarily unavailable. Please retry shortly.',
+            code: 'REVOCATION_STORE_UNAVAILABLE'
+          });
+        }
+        throw revErr;
+      }
       if (isRevoked) {
         return res.status(401).json({ error: 'Token has been revoked. Please log in again.' });
       }
@@ -100,36 +98,46 @@ async function requirePlatformSuperAdmin(req, res, next) {
       return res.status(403).json({ error: 'Access denied: platform super-admin privileges required.' });
     }
 
-    // 3. Database authoritative role, status, and email verification check
-    const isCachedVerified = getCachedVerification(decoded.id);
-    let user;
+    // 3. Database authoritative role, status, email verification, and authzVersion check (no local cache)
+    const user = await User.findByPk(decoded.id, {
+      attributes: ['id', 'email', 'role', 'active', 'emailVerifiedAt', 'authzVersion']
+    });
 
-    if (!isCachedVerified) {
-      user = await User.findByPk(decoded.id, {
-        attributes: ['id', 'email', 'role', 'active', 'emailVerifiedAt']
+    if (!user) {
+      return res.status(401).json({ error: 'User does not exist.' });
+    }
+
+    if (!user.active) {
+      return res.status(401).json({ error: 'Account is deactivated.' });
+    }
+
+    if (user.role !== 'super_admin') {
+      return res.status(403).json({ error: 'Access denied: platform super-admin privileges required.' });
+    }
+
+    // 4. Mandatory verified email (NO grace period)
+    if (!user.emailVerifiedAt) {
+      return res.status(403).json({
+        error: 'Super-admin email must be verified before accessing platform operations.',
+        code: 'EMAIL_VERIFICATION_REQUIRED'
       });
+    }
 
-      if (!user) {
-        return res.status(401).json({ error: 'User does not exist.' });
-      }
-
-      if (!user.active) {
-        return res.status(401).json({ error: 'Account is deactivated.' });
-      }
-
-      if (user.role !== 'super_admin') {
-        return res.status(403).json({ error: 'Access denied: platform super-admin privileges required.' });
-      }
-
-      // 4. Mandatory verified email (NO grace period)
-      if (!user.emailVerifiedAt) {
-        return res.status(403).json({
-          error: 'Super-admin email must be verified before accessing platform operations.',
-          code: 'EMAIL_VERIFICATION_REQUIRED'
-        });
-      }
-
-      setCachedVerification(user.id, true);
+    // 5. Authoritative authzVersion epoch check (parity with authzContext)
+    const currentVersion = Number(user.authzVersion || 1);
+    const sessionVersion = decoded.authzVersion !== undefined && decoded.authzVersion !== null
+      ? Number(decoded.authzVersion)
+      : 1;
+    if (sessionVersion < currentVersion) {
+      logger.warn('[PLATFORM-AUTH] Stale authzVersion detected for super_admin', {
+        userId: user.id,
+        sessionVersion,
+        currentVersion
+      });
+      return res.status(401).json({
+        error: 'Authorization epoch stale. Session has been invalidated.',
+        code: 'AUTHZ_VERSION_STALE'
+      });
     }
 
     // 5. Tenant context isolation: explicitly nullify tenant scoping

@@ -525,6 +525,41 @@ function validateLifecycleReason(reason) {
 }
 
 /**
+ * Syncs organization status and invalidates entitlements in Redis with one retry.
+ * Never throws so callers can report cacheSynced + warning without returning 500.
+ */
+async function syncOrgLifecycleCaches(orgId, targetStatus) {
+  let statusSynced = false;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const res = await tokenRevocationService.setOrgStatus(orgId, targetStatus);
+      if (res && res.synced) {
+        statusSynced = true;
+        break;
+      }
+    } catch (err) {
+      logger.error(`[PLATFORM-LIFECYCLE][ALERT] Attempt ${attempt} failed updating cached status for org ${orgId} (${targetStatus}):`, err);
+    }
+  }
+
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      await entitlementService.invalidateOrgEntitlements(orgId);
+      break;
+    } catch (err) {
+      logger.error(`[PLATFORM-LIFECYCLE][ALERT] Attempt ${attempt} failed invalidating entitlements for org ${orgId}:`, err);
+    }
+  }
+
+  return {
+    cacheSynced: statusSynced,
+    ...(statusSynced ? {} : {
+      warning: 'Organization state updated in database, but Redis cache synchronization failed. Retry with refreshCache: true once Redis recovers.'
+    })
+  };
+}
+
+/**
  * POST /api/platform/organizations/:id/suspend
  * Suspends an organization and its subscription with a manual hold.
  */
@@ -607,19 +642,12 @@ router.post('/organizations/:id/suspend', async (req, res) => {
     return res.status(500).json({ error: 'Failed to suspend organization' });
   }
 
-  try {
-    await tokenRevocationService.setOrgStatus(org.id, 'suspended');
-  } catch (err) {
-    logger.error('Failed to update cached status for suspended org ' + org.id + ':', err);
-  }
-  try {
-    await entitlementService.invalidateOrgEntitlements(org.id);
-  } catch (err) {
-    logger.error('Failed to invalidate entitlements for suspended org ' + org.id + ':', err);
-  }
+  const { cacheSynced, warning } = await syncOrgLifecycleCaches(org.id, 'suspended');
 
   return res.status(200).json({
     message: 'Organization suspended successfully.',
+    cacheSynced,
+    ...(warning ? { warning } : {}),
     organization: {
       id: org.id,
       name: org.name,
@@ -713,19 +741,12 @@ router.post('/organizations/:id/deactivate', async (req, res) => {
     return res.status(500).json({ error: 'Failed to deactivate organization' });
   }
 
-  try {
-    await tokenRevocationService.setOrgStatus(org.id, 'canceled');
-  } catch (err) {
-    logger.error('Failed to update cached status for deactivated org ' + org.id + ':', err);
-  }
-  try {
-    await entitlementService.invalidateOrgEntitlements(org.id);
-  } catch (err) {
-    logger.error('Failed to invalidate entitlements for deactivated org ' + org.id + ':', err);
-  }
+  const { cacheSynced, warning } = await syncOrgLifecycleCaches(org.id, 'canceled');
 
   return res.status(200).json({
     message: 'Organization deactivated successfully.',
+    cacheSynced,
+    ...(warning ? { warning } : {}),
     organization: {
       id: org.id,
       name: org.name,
@@ -782,6 +803,26 @@ router.post('/organizations/:id/reactivate', async (req, res) => {
 
     if (org.status === 'active' && sub?.status === 'active' && sub?.manualHold === false) {
       await t.rollback();
+      if (req.body?.refreshCache === true) {
+        const { cacheSynced, warning } = await syncOrgLifecycleCaches(org.id, 'active');
+        return res.status(200).json({
+          message: 'Organization is already active; caches refreshed from database.',
+          alreadyActive: true,
+          cacheSynced,
+          ...(warning ? { warning } : {}),
+          organization: {
+            id: org.id,
+            name: org.name,
+            status: 'active'
+          },
+          subscription: sub ? {
+            id: sub.id,
+            status: sub.status,
+            manualHold: sub.manualHold,
+            currentPeriodEnd: sub.currentPeriodEnd
+          } : null
+        });
+      }
       return res.status(409).json({ error: 'Organization is already active and not on hold.' });
     }
 
@@ -850,16 +891,7 @@ router.post('/organizations/:id/reactivate', async (req, res) => {
     return res.status(500).json({ error: 'Failed to reactivate organization' });
   }
 
-  try {
-    await tokenRevocationService.setOrgStatus(org.id, 'active');
-  } catch (err) {
-    logger.error('Failed to update cached status for reactivated org ' + org.id + ':', err);
-  }
-  try {
-    await entitlementService.invalidateOrgEntitlements(org.id);
-  } catch (err) {
-    logger.error('Failed to invalidate entitlements for reactivated org ' + org.id + ':', err);
-  }
+  const { cacheSynced, warning } = await syncOrgLifecycleCaches(org.id, 'active');
 
   try {
     billingNotificationService.notifyAccountReactivated({
@@ -872,6 +904,8 @@ router.post('/organizations/:id/reactivate', async (req, res) => {
 
   return res.status(200).json({
     message: 'Organization reactivated successfully.',
+    cacheSynced,
+    ...(warning ? { warning } : {}),
     organization: {
       id: org.id,
       name: org.name,
