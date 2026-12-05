@@ -1,33 +1,42 @@
 # syntax=docker/dockerfile:1
-FROM node:20-alpine AS base
+#
+# Requires backend/.dockerignore to exclude at least:
+#   node_modules  .env  .env.*  uploads  backups  logs  tests  *.sql  *.sql.gz  .git
+# Without it, a developer's .env (SMTP password etc.) or host node_modules is copied into
+# the image. Build deployment images on the droplet from a fresh clone, not on a dev machine.
+#
+# The Alpine "mysql-client" package is MariaDB's client and fails against MySQL 8.4, so it is
+# gone from this image. Backups use their own image (Dockerfile.backup).
+# Before merging: grep backend/src for mysqldump/mysql child processes to confirm nothing
+# in the web app shells out to a MySQL client.
 
-# Install necessary build tools and client utilities
-RUN apk add --no-cache python3 make g++ wget curl mysql-client
-
+# ---- Stage 1: production dependencies (build tools stay in this stage only) ----
+FROM node:20-alpine AS deps
+RUN apk add --no-cache python3 make g++
 WORKDIR /app
-
-# Install production dependencies only
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-# Copy source code
-COPY . .
+# ---- Stage 2: runtime ----
+FROM node:20-alpine AS runner
+WORKDIR /app
 
-# Ensure runtime directories exist and are writable by the non-root node user
-RUN mkdir -p /app/logs /app/uploads && chown -R node:node /app/logs /app/uploads
-
-# Set environment
 ENV NODE_ENV=production
 ENV PORT=5000
 
-# Use non-root node user
+COPY --chown=node:node . .
+COPY --from=deps --chown=node:node /app/node_modules ./node_modules
+
+# Runtime directories (backed by named volumes in compose); uploads/updates holds the OTA manifest.
+RUN mkdir -p /app/logs /app/uploads/updates /app/backups \
+ && chown -R node:node /app/logs /app/uploads /app/backups
+
 USER node
 
 EXPOSE 5000
 
-# Container healthcheck
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD wget -qO- http://localhost:5000/ || exit 1
+# busybox wget ships with Alpine. 127.0.0.1, not "localhost" (which may resolve to ::1).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:5000/ || exit 1
 
-# Start production server directly with node
 CMD ["node", "src/server.js"]
