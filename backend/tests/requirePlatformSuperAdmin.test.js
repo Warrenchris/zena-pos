@@ -154,4 +154,111 @@ describe('Phase 7B Step 2: requirePlatformSuperAdmin Middleware Suite', () => {
     expect(req.shopId).toBeNull();
     expect(req.organizationId).toBeNull();
   });
+
+  describe('H3: Authoritative DB re-check without verifiedCache', () => {
+    let dynamicSuperAdmin;
+
+    beforeEach(async () => {
+      dynamicSuperAdmin = await User.create({
+        name: 'Dynamic SuperAdmin',
+        email: `sa-dynamic-${Date.now()}-${Math.random().toString(36).slice(2)}@test.com`,
+        password: 'password123',
+        role: 'super_admin',
+        shopId: null,
+        active: true,
+        emailVerifiedAt: new Date(),
+        authzVersion: 1
+      });
+    });
+
+    afterEach(async () => {
+      if (dynamicSuperAdmin) {
+        await dynamicSuperAdmin.destroy();
+        dynamicSuperAdmin = null;
+      }
+    });
+
+    function makeMockReqRes(token) {
+      const mockReq = {
+        header: jest.fn().mockReturnValue(`Bearer ${token}`),
+        shopId: 123,
+        organizationId: 456
+      };
+      const mockRes = {
+        status: jest.fn().mockReturnThis(),
+        json: jest.fn().mockReturnThis()
+      };
+      const mockNext = jest.fn();
+      return { mockReq, mockRes, mockNext };
+    }
+
+    it('immediately returns 401 after deactivation without calling clearVerifiedCache()', async () => {
+      const token = generateToken({
+        id: dynamicSuperAdmin.id,
+        role: 'super_admin',
+        shopId: null,
+        authzVersion: 1
+      });
+
+      const first = makeMockReqRes(token);
+      await requirePlatformSuperAdmin(first.mockReq, first.mockRes, first.mockNext);
+      expect(first.mockNext).toHaveBeenCalledTimes(1);
+
+      await dynamicSuperAdmin.update({ active: false });
+
+      const second = makeMockReqRes(token);
+      await requirePlatformSuperAdmin(second.mockReq, second.mockRes, second.mockNext);
+      expect(second.mockNext).not.toHaveBeenCalled();
+      expect(second.mockRes.status).toHaveBeenCalledWith(401);
+      expect(second.mockRes.json).toHaveBeenCalledWith(expect.objectContaining({
+        error: 'Account is deactivated.'
+      }));
+    });
+
+    it('immediately returns 403 after role demotion without calling clearVerifiedCache()', async () => {
+      const token = generateToken({
+        id: dynamicSuperAdmin.id,
+        role: 'super_admin',
+        shopId: null,
+        authzVersion: 1
+      });
+
+      const first = makeMockReqRes(token);
+      await requirePlatformSuperAdmin(first.mockReq, first.mockRes, first.mockNext);
+      expect(first.mockNext).toHaveBeenCalledTimes(1);
+
+      await dynamicSuperAdmin.update({ role: 'admin', shopId: 1 });
+
+      const second = makeMockReqRes(token);
+      await requirePlatformSuperAdmin(second.mockReq, second.mockRes, second.mockNext);
+      expect(second.mockNext).not.toHaveBeenCalled();
+      expect(second.mockRes.status).toHaveBeenCalledWith(403);
+      expect(second.mockRes.json).toHaveBeenCalledWith(expect.objectContaining({
+        error: 'Access denied: platform super-admin privileges required.'
+      }));
+    });
+
+    it('immediately returns 401 AUTHZ_VERSION_STALE after authzVersion bump without calling clearVerifiedCache()', async () => {
+      const token = generateToken({
+        id: dynamicSuperAdmin.id,
+        role: 'super_admin',
+        shopId: null,
+        authzVersion: 1
+      });
+
+      const first = makeMockReqRes(token);
+      await requirePlatformSuperAdmin(first.mockReq, first.mockRes, first.mockNext);
+      expect(first.mockNext).toHaveBeenCalledTimes(1);
+
+      await dynamicSuperAdmin.update({ authzVersion: 2 });
+
+      const second = makeMockReqRes(token);
+      await requirePlatformSuperAdmin(second.mockReq, second.mockRes, second.mockNext);
+      expect(second.mockNext).not.toHaveBeenCalled();
+      expect(second.mockRes.status).toHaveBeenCalledWith(401);
+      expect(second.mockRes.json).toHaveBeenCalledWith(expect.objectContaining({
+        code: 'AUTHZ_VERSION_STALE'
+      }));
+    });
+  });
 });
