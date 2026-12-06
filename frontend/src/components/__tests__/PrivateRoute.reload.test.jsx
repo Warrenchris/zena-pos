@@ -1,15 +1,16 @@
 /* eslint-env jest */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { configureStore } from '@reduxjs/toolkit';
 import authReducer from '../../store/slices/authSlice';
-import { authAPI } from '../../services/api';
+import { authAPI, permissionsAPI } from '../../services/api';
 import PrivateRoute from '../PrivateRoute';
 
 jest.mock('../../services/api', () => ({
   authAPI: { getProfile: jest.fn(), login: jest.fn() },
+  permissionsAPI: { getMyPermissions: jest.fn() },
 }));
 
 const TOKEN = 'valid.jwt.token';
@@ -51,6 +52,7 @@ function renderApp(preloadedAuthState) {
 beforeEach(() => {
   window.localStorage.clear();
   authAPI.getProfile.mockReset();
+  permissionsAPI.getMyPermissions.mockReset();
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -109,6 +111,19 @@ describe('PrivateRoute hard-reload and tri-state initialization', () => {
     expect(screen.getByTestId('login-page')).toBeInTheDocument();
     expect(screen.getByTestId('where')).toHaveTextContent('/login');
     expect(authAPI.getProfile).not.toHaveBeenCalled();
+  });
+
+  it('skips boot permission hydration for a platform super_admin', async () => {
+    renderApp({
+      user: { id: 'platform-root', role: 'super_admin', isEmployee: false, permissions: [] },
+      shop: null,
+      token: TOKEN,
+      loading: false,
+      error: null,
+    });
+
+    expect(await screen.findByTestId('protected-content')).toBeInTheDocument();
+    expect(permissionsAPI.getMyPermissions).not.toHaveBeenCalled();
   });
 
   it('redirects to /login if token verification fails with 401 session expired', async () => {

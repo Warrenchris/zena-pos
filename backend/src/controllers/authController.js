@@ -24,7 +24,7 @@ async function resolveAuthPermissionsSafe({ isEmployee = false, tokenRole, orgRo
   try {
     if (tokenRole === 'super_admin' && !isEmployee) {
       return {
-        permissions: ['all'],
+        permissions: [],
         managedPermissions: [...UI_AUTHORITATIVE_PERMISSIONS]
       };
     }

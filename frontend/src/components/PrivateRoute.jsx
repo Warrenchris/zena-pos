@@ -51,8 +51,9 @@ export default function PrivateRoute({ children }) {
   const hasUser = Boolean(user);
   const userId = user?.id;
   const userOrganizationId = user?.organizationId;
+  const isPlatformSuperAdmin = user?.role === 'super_admin' && !user?.isEmployee;
   useEffect(() => {
-    if (!token || !hasUser) {
+    if (!token || !hasUser || isPlatformSuperAdmin) {
       permSyncRef.current = false;
       return;
     }
@@ -60,7 +61,7 @@ export default function PrivateRoute({ children }) {
       permSyncRef.current = true;
       dispatch(refreshMyPermissions());
     }
-  }, [token, hasUser, userId, userOrganizationId, dispatch]);
+  }, [token, hasUser, userId, userOrganizationId, isPlatformSuperAdmin, dispatch]);
 
   // The server can't be reached but the sign-in is still valid: wait here instead of bouncing to /login
   // (which would bounce straight back and loop).
