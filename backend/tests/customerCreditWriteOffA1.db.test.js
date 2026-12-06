@@ -465,8 +465,17 @@ describe('Phase A1: Customer Credit Bad-Debt Write-Off Integrity', () => {
     expect(dtoSale1.metadata).toBeUndefined();
     expect(dtoSale2.metadata).toBeUndefined();
 
+    const addCalendarDays = (dateStr, days) => {
+      const [year, month, day] = dateStr.split('-').map(Number);
+      return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+    };
+    // Span Nairobi yesterday through tomorrow so date-only bounds include records
+    // created shortly after Nairobi midnight even when the server runs in UTC.
+    const reportStartDate = addCalendarDays(todayStr, -1);
+    const reportEndDate = addCalendarDays(todayStr, 1);
+
     const summaryRes = await request(app)
-      .get(`/api/reports/sales-summary?startDate=${todayStr}&endDate=${todayStr}`)
+      .get(`/api/reports/sales-summary?startDate=${reportStartDate}&endDate=${reportEndDate}`)
       .set('Authorization', ownerAToken());
     expect(summaryRes.status).toBe(200);
     expect(summaryRes.body.kpis.badDebtWrittenOff).toBeGreaterThanOrEqual(350);
