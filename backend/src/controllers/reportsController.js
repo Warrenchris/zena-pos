@@ -16,7 +16,7 @@ const {
   buildNonCancelledSaleSqlCondition
 } = require('../constants/saleFilters');
 const { operatingExpenseCategoryFilter } = require('../utils/expenseScope');
-const { summarizeSalesAndCredit, fetchCreditRepayments } = require('../utils/salesCashCreditSummary');
+const { summarizeSalesAndCredit, fetchCreditRepayments, fetchCreditWriteOffs } = require('../utils/salesCashCreditSummary');
 
 const round2 = (num) => Math.round((parseFloat(num || 0) + Number.EPSILON) * 100) / 100;
 
@@ -341,6 +341,7 @@ exports.getSalesSummary = async (req, res) => {
     let zReportSummary = {
       salesIssued: totRevenue,
       creditIssued: 0,
+      badDebtWrittenOff: 0,
       cashCollectedFromSales: 0,
       collectedFromSales: 0,
       collectedRevenue: 0,
@@ -350,7 +351,9 @@ exports.getSalesSummary = async (req, res) => {
       totalCollected: 0
     };
     try {
-      const [summarySales, summaryRepayments] = await Promise.all([
+      const rangeStart = where.createdAt?.[Op.between]?.[0] || null;
+      const rangeEnd = where.createdAt?.[Op.between]?.[1] || null;
+      const [summarySales, summaryRepayments, summaryWriteOffs] = await Promise.all([
         Sale.findAll({
           where,
           attributes: ['id', 'total', 'paymentMethod'],
@@ -358,13 +361,19 @@ exports.getSalesSummary = async (req, res) => {
         }),
         fetchCreditRepayments({
           shopId,
-          startDate: where.createdAt?.[Op.between]?.[0] || null,
-          endDate: where.createdAt?.[Op.between]?.[1] || null
+          startDate: rangeStart,
+          endDate: rangeEnd
+        }),
+        fetchCreditWriteOffs({
+          shopId,
+          startDate: rangeStart,
+          endDate: rangeEnd
         })
       ]);
       zReportSummary = await summarizeSalesAndCredit({
         sales: summarySales,
-        repayments: summaryRepayments
+        repayments: summaryRepayments,
+        writeOffs: summaryWriteOffs
       });
     } catch (zErr) {
       console.warn('Z-report credit/cash separation summary failed:', zErr?.message);
@@ -382,6 +391,7 @@ exports.getSalesSummary = async (req, res) => {
         refundRate,
         salesIssued: zReportSummary.salesIssued,
         creditIssued: zReportSummary.creditIssued,
+        badDebtWrittenOff: zReportSummary.badDebtWrittenOff,
         cashCollectedFromSales: zReportSummary.cashCollectedFromSales,
         collectedFromSales: zReportSummary.collectedFromSales,
         collectedRevenue: zReportSummary.collectedRevenue,

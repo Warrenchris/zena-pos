@@ -27,6 +27,7 @@ import SaleDetailModal from './SaleDetailModal';
 import CustomerCreditRepaymentModal from './CustomerCreditRepaymentModal';
 import CustomerCreditMpesaClaimModal from './CustomerCreditMpesaClaimModal';
 import CustomerCreditStatementModal from './CustomerCreditStatementModal';
+import CustomerWriteOffModal from './CustomerWriteOffModal';
 import CustomerCreditInitModal from './CustomerCreditInitModal';
 import { resolveBusinessIdentity } from '../utils/businessIdentity';
 import { usePermissions } from '../hooks/usePermissions';
@@ -63,6 +64,7 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
   const [showRepaymentModal, setShowRepaymentModal] = useState(false);
   const [showMpesaClaimModal, setShowMpesaClaimModal] = useState(false);
   const [showCreditStatementModal, setShowCreditStatementModal] = useState(false);
+  const [showWriteOffModal, setShowWriteOffModal] = useState(false);
   const [showInitCreditModal, setShowInitCreditModal] = useState(false);
   const [editingTerms, setEditingTerms] = useState(false);
   const [termsInput, setTermsInput] = useState('30');
@@ -614,6 +616,16 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
                                 Claim M-Pesa Repayment
                               </button>
                             )}
+                            {hasPermission('credit.writeoff') && Number(creditAccount.currentBalance) > 0 && creditAccount.status !== 'closed' && (
+                              <button
+                                type="button"
+                                onClick={() => setShowWriteOffModal(true)}
+                                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm font-semibold text-amber-700 transition-colors hover:bg-amber-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40 dark:text-amber-300"
+                              >
+                                <ExclamationTriangleIcon className="h-4 w-4" />
+                                Write Off Debt
+                              </button>
+                            )}
                           </div>
                           <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
                             {/* Card 1: Account Status */}
@@ -963,12 +975,24 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
                                               {formatCurrency(sale.amountDue)}
                                             </td>
                                             <td className="px-4 py-3 whitespace-nowrap">
-                                              <Badge
-                                                variant={sale.paymentStatus === 'completed' ? 'success' : (sale.paymentStatus === 'partially_paid' ? 'warning' : 'danger')}
-                                                size="sm"
-                                              >
-                                                {sale.paymentStatus === 'completed' ? 'PAID' : (sale.paymentStatus === 'partially_paid' ? 'PARTIAL' : 'UNPAID')}
-                                              </Badge>
+                                              {(() => {
+                                                const writtenOffAmt = Number(sale.writtenOffAmount || 0);
+                                                const remainingDue = Number(sale.amountDue || 0);
+                                                if (writtenOffAmt > 0 && remainingDue <= 0) {
+                                                  return <Badge variant="neutral" size="sm">WRITTEN OFF</Badge>;
+                                                }
+                                                if (writtenOffAmt > 0 && remainingDue > 0) {
+                                                  return <Badge variant="warning" size="sm">PARTIAL WRITE-OFF</Badge>;
+                                                }
+                                                return (
+                                                  <Badge
+                                                    variant={sale.paymentStatus === 'completed' ? 'success' : (sale.paymentStatus === 'partially_paid' ? 'warning' : 'danger')}
+                                                    size="sm"
+                                                  >
+                                                    {sale.paymentStatus === 'completed' ? 'PAID' : (sale.paymentStatus === 'partially_paid' ? 'PARTIAL' : 'UNPAID')}
+                                                  </Badge>
+                                                );
+                                              })()}
                                             </td>
                                             <td className="px-4 py-3 text-right whitespace-nowrap">
                                               <button
@@ -1075,6 +1099,18 @@ export default function CustomerDetailsCard({ customer, onClose, initialTab = 'o
         identity={businessIdentity}
         formatCurrency={formatCurrency}
         onClose={() => setShowCreditStatementModal(false)}
+      />
+
+      <CustomerWriteOffModal
+        isOpen={showWriteOffModal}
+        customer={activeCustomer}
+        account={creditAccount}
+        onClose={() => setShowWriteOffModal(false)}
+        onSuccess={() => {
+          fetchCreditAccount(customer.id);
+          fetchCreditSales(customer.id, creditSalesPage, creditSalesFilter);
+          fetchCreditRepayments(customer.id);
+        }}
       />
 
       <CustomerCreditRepaymentModal
